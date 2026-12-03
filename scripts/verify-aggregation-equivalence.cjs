@@ -1,0 +1,129 @@
+// Differential check: runs a reference AggregationRepository (from a git revision) and the
+// working copy on identical in-memory databases, then compares every derived table after
+// each step. Timestamps that depend on the wall clock are excluded.
+// Usage: node scripts/verify-aggregation-equivalence.cjs [git-ref=HEAD]
+const assert = require('node:assert/strict');
+const { DatabaseSync } = require('node:sqlite');
+const { readFileSync } = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+const root = path.resolve(__dirname, '..');
+const ref = process.argv[2] ?? 'HEAD';
+const target = 'src/repositories/AggregationRepository.ts';
+const referenceSource = execFileSync('git', ['show', `${ref}:${target}`], { cwd: root, encoding: 'utf8' });
+
+function instance(source) {
+  const db = new DatabaseSync(':memory:');
+  const adapter = {
+    getAllAsync: async (sql, ...a) => db.prepare(sql).all(...a),
+    getFirstAsync: async (sql, ...a) => db.prepare(sql).get(...a) ?? null,
+    runAsync: async (sql, ...a) => db.prepare(sql).run(...a),
+    withTransactionAsync: async fn => { db.exec('BEGIN'); try { const r = await fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } },
+  };
+  adapter.withExclusiveTransactionAsync = fn => adapter.withTransactionAsync(() => fn(adapter));
+  const modules = new Map();
+  const load = file => {
+    const filename = path.resolve(root, file);
+    if (modules.has(filename)) return modules.get(filename);
+    const exports = {}; modules.set(filename, exports);
+    const text = file === target && source ? source : readFileSync(filename, 'utf8');
+    const code = ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+    vm.runInNewContext(code, { exports, console, setTimeout, clearTimeout, URL, AbortSignal, __DEV__: false, require(request) {
+      if (request.includes('storage/database')) return { getDatabase: async () => adapter };
+      if (request.includes('storage/catalogParental')) return { catalogParental: { allowed: () => false } };
+      if (request.includes('storage/metadataAccess')) return { enrichMetadata: async () => ({ status: 'disabled' }), metadataRequestCount: () => 0 };
+      if (request.includes('storage/liveCatalogPreferences')) return { liveCatalogPreferences: { read: () => ({}), revision: () => 0 } };
+      if (request.includes('catalogInvalidation')) return { invalidateCatalogData() {} };
+      if (!request.startsWith('.')) throw new Error(`Unmocked dependency: ${request}`);
+      return load(path.relative(root, path.resolve(path.dirname(filename), request + '.ts')));
+    } }, { filename });
+    return exports;
+  };
+  const migrations = load('src/storage/migrations.ts');
+  for (let v = 1; v <= migrations.DATABASE_VERSION; v++) db.exec(migrations[`migrationV${v}`]);
+  db.exec('PRAGMA foreign_keys=ON');
+  return { db, repository: new (load(target).AggregationRepository)() };
+}
+
+const tables = {
+  canonical_contents: 'id,kind,title,search_key,release_year,parent_id,season_number,episode_number,episode_end,metadata_json,status,adult',
+  aggregation_sources: 'id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,provider_id,canonical_id,available,priority,raw_json,normalized_json,decision_json,fingerprint',
+  canonical_assignments: 'canonical_id,category_id,origin,confidence',
+  canonical_user_state: 'canonical_id,is_favorite,position,duration,progress_updated_at IS NOT NULL AS has_progress',
+  canonical_overrides: '*', aggregation_materialized: '*', movies: 'id,playlist_id,name,display_name,sort_name,stream_url,release_year,is_favorite',
+  series: 'id,playlist_id,name,display_name,sort_name', episodes: 'id,series_id,season_number,episode_number,name,stream_url', watch_progress: 'media_id,media_kind,position_seconds,duration_seconds',
+};
+const dump = db => Object.fromEntries(Object.entries(tables).map(([t, c]) => [t, db.prepare(`SELECT ${c} FROM ${t}`).all().map(r => JSON.stringify(r)).sort()]));
+
+// Small dictionary on purpose: many identical titles exceed the 8-candidate lookup limit.
+let seed = 7; const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+const pick = list => list[Math.floor(rand() * list.length)];
+const words = ['Night', 'Star', 'River', 'Shadow', 'Ocean', 'Empire'];
+const q = s => `'${String(s).replace(/'/g, "''")}'`;
+// Reviewed directory names: quality variants of one national edition merge automatically.
+const known = ['TF1', 'TMC', 'M6', 'W9', 'Gulli', 'LCI', 'CNEWS', 'BBC News', 'BBC One', 'beIN Sports 1', 'beIN Sports 2', 'Canal+ Sport', 'Nat Geo'];
+function syntheticSql(playlist, offset, count, m3u = false) {
+  const rows = [];
+  for (let i = 0; i < count; i++) {
+    const title = `${pick(words)} ${pick(words)}`, id = offset + i;
+    if (m3u) {
+      // M3U channels whose names are films or episodes are materialized into VOD rows.
+      const name = i % 2 ? `${title}.S0${1 + (i % 2)}E0${1 + (i % 5)}.FRENCH` : `${title}.${2000 + (i % 4)}.MULTI.1080p`;
+      rows.push(`INSERT INTO channels(id,playlist_id,name,stream_url) VALUES(${q(`${playlist}-m3u${id}`)},${q(playlist)},${q(name)},${q(`https://example.org/m3u/${id}.mp4`)})`);
+      continue;
+    }
+    if (i % 4 === 0) rows.push(`INSERT INTO channels(id,playlist_id,name,stream_url,tvg_id,language,country) VALUES(${q(`${playlist}-ch${id}`)},${q(playlist)},${q(`${pick(['FR', 'FR', 'UK', 'AR'])} | ${rand() < 0.5 ? pick(known) : title} ${pick(['HD', 'FHD', 'SD', ''])}`)},${q(`https://example.org/live/${id}`)},${rand() < 0.2 ? q(`guide-${pick(known)}-${i % 2}`) : 'NULL'},'fr','FR')`);
+    else if (i % 4 === 1) rows.push(`INSERT INTO movies(id,playlist_id,name,stream_url,release_year,genre,is_favorite) VALUES(${q(`${playlist}-mv${id}`)},${q(playlist)},${q(`${title} (${2000 + (i % 4)})`)},${q(`https://example.org/movie/${id}.mp4`)},${2000 + (i % 4)},${q(pick(['Action', 'Drama', 'Comedy', '']))},${i % 50 === 1 ? 1 : 0})`);
+    else if (i % 4 === 2) rows.push(`INSERT INTO series(id,playlist_id,name,release_year,genre) VALUES(${q(`${playlist}-sr${id}`)},${q(playlist)},${q(title)},${2010 + (i % 3)},${q(pick(['Drama', 'Kids', '']))})`);
+    else rows.push(`INSERT INTO episodes(id,series_id,season_number,episode_number,name,stream_url) VALUES(${q(`${playlist}-ep${id}`)},${q(`${playlist}-sr${id - 1}`)},${1 + (i % 2)},${1 + (i % 6)},${q(`Episode ${i}`)},${q(`xtream://series/${id}.mp4`)})`);
+    if (i % 97 === 5) rows.push(`INSERT OR REPLACE INTO watch_progress VALUES(${q(`${playlist}-mv${id - 4}`)},'movie',${i},5400,'2026-11-0${1 + (i % 8)}T00:00:00Z')`);
+  }
+  return rows.join(';');
+}
+
+const steps = [
+  ['base fixtures', `INSERT INTO playlists(id,name,source_kind,created_at,updated_at) VALUES('a','Source A','xtream','now','now'),('b','Source B','m3u-url','now','now'),('c','Source C','xtream','now','now');
+    INSERT INTO movies(id,playlist_id,name,stream_url,release_year,is_favorite) VALUES('dune84','a','Dune (1984)','xtream://movie/1.mp4',1984,1),('dune21','a','Dune (2021)','xtream://movie/2.mp4',2021,0);
+    INSERT INTO watch_progress VALUES('dune84','movie',500,7200,'2026-11-06T00:00:00Z');
+    INSERT INTO categories(id,playlist_id,name,kind) VALUES('films','b','FR | FILMS ACTION 4K','live');
+    INSERT INTO channels(id,playlist_id,category_id,name,stream_url) VALUES('oppenheimer','b','films','Oppenheimer.2023.MULTI.2160p','https://private.example/movie/42.mp4'),
+      ('bb1','b',NULL,'Breaking.Bad.S01E01.FRENCH','https://private.example/series/1.mp4'),('bb2','b',NULL,'Breaking.Bad.S01E02.FRENCH','https://private.example/series/2.mp4'),('bb3','b',NULL,'Breaking.Bad.S02E01.FRENCH','https://private.example/series/3.mp4');
+    INSERT INTO channels(id,playlist_id,name,stream_url,language,country) VALUES('tf1hd','b','FR | TF1 HD','https://example.org/1','fr','FR'),('tf1fhd','b','FR | TF1 FHD','https://example.org/2','fr','FR'),('beinarhd','b','AR | beIN Sports 1 HD','https://example.org/3','ar',NULL),('beinar','b','AR | beIN Sports 1','https://example.org/4','ar',NULL),('beinfr','b','FR | beIN Sports 1','https://example.org/5','fr','FR');
+    INSERT INTO channels(id,playlist_id,name,stream_url,tvg_id,country,language) VALUES('bbc-a','b','BBC News HD','https://example.org/bbca','guide-a','GB','en'),('bbc-b','b','BBC News FHD','https://example.org/bbcb','guide-b','GB','en');
+    INSERT INTO series(id,playlist_id,name) VALUES('series-copy','a','Breaking Bad');
+    INSERT INTO episodes(id,series_id,season_number,episode_number,name,stream_url) VALUES('copy2','series-copy',1,2,'Episode 2','xtream://series/2.mp4'),('copy3','series-copy',2,1,'Episode 3','xtream://series/3.mp4')`],
+  ['synthetic duplicates A', syntheticSql('a', 0, 900)],
+  ['synthetic duplicates C', syntheticSql('c', 5000, 900)],
+  ['synthetic M3U films and episodes', syntheticSql('b', 9000, 300, true)],
+  ['user state', null, async (repository, db) => {
+    const movie = db.prepare("SELECT id FROM movies WHERE playlist_id='c' ORDER BY id LIMIT 1").get().id;
+    await repository.favorite('movie', movie, true);
+    await repository.progress('movie', movie, 300, 6000);
+    await repository.override('movie', 'dune21', { title: 'My Dune', genres: ['action', 'drama'] });
+    db.exec("UPDATE movies SET name='Dune UHD (1984)' WHERE id='dune84'; UPDATE aggregation_clock SET value=value+1");
+  }],
+  ['renames and removals', "UPDATE movies SET name=name||' Remastered' WHERE id IN(SELECT id FROM movies WHERE playlist_id='a' ORDER BY id LIMIT 40); DELETE FROM channels WHERE id IN('bbc-a','bb1'); DELETE FROM movies WHERE id IN(SELECT id FROM movies WHERE playlist_id='c' ORDER BY id LIMIT 25)"],
+  ['new source with copies', `INSERT INTO playlists(id,name,source_kind,created_at,updated_at) VALUES('d','Source D','xtream','now','now');
+    INSERT INTO movies(id,playlist_id,name,stream_url,release_year,genre) SELECT 'd-'||id,'d',name,'https://example.org/d/'||id,release_year,genre FROM movies WHERE playlist_id='a' ORDER BY id LIMIT 300`],
+];
+
+(async () => {
+  const reference = instance(referenceSource), current = instance(null);
+  for (const [name, sql, action] of steps) {
+    for (const side of [reference, current]) {
+      if (sql) side.db.exec(sql);
+      if (action) await action(side.repository, side.db);
+      await side.repository.ensure();
+    }
+    const [left, right] = [dump(reference.db), dump(current.db)];
+    for (const table of Object.keys(tables)) {
+      try { assert.deepEqual(right[table], left[table]); }
+      catch { const missing = left[table].filter(r => !right[table].includes(r)).slice(0, 3), extra = right[table].filter(r => !left[table].includes(r)).slice(0, 3);
+        console.error(JSON.stringify({ step: name, table, reference: left[table].length, current: right[table].length, missing, extra }, null, 1)); process.exit(1); }
+    }
+    console.log(`${name}: identical (${left.canonical_contents.length} identities, ${left.aggregation_sources.length} sources, ${left.canonical_assignments.length} assignments)`);
+  }
+  console.log(`Aggregation equivalence OK against ${ref}.`);
+})().catch(error => { console.error(error); process.exitCode = 1; });
