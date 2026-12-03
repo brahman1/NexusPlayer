@@ -76,10 +76,39 @@ en debug. **Non remesuré sur émulateur après J1 étape 1.**
   produites avec une version git de référence (doublons, M3U, épisodes, état utilisateur,
   renommages, suppressions, nouvelle source). Identique à `46764aa`.
 
+## Mesure émulateur — 3 décembre 2026 (`4f5bfaf`)
+
+Build **release** Android TV (API 36, x86, émulateur sur ce PC), données de l'app vidées,
+catalogue synthétique scale=1 servi par `node scripts/fake-xtream-server.cjs` (43 Mo, réseau
+local via `adb reverse`). Temps lus dans logcat (`adb logcat -s ReactNativeJS | grep perf:import`),
+depuis l'appui sur « Connecter ».
+
+| Étape | Temps |
+|---|---:|
+| Compte vérifié | 0,2 s |
+| Live téléchargé et validé (44 167) | 11,6 s |
+| **Live disponible** (bouton « Regarder le Live ») | **22,9 s** |
+| Films disponibles (131 030) | 100,6 s |
+| **Import complet** (28 335 séries) | **114,9 s** |
+| Indexation (agrégation, 203 532 contenus) | +327 s (fin à 442 s) |
+
+- Référence précédente : import seul ≈ 338 s (émulateur, **debug**) ; les mesures ne sont pas
+  strictement comparables (release ici), mais l'import est ~3× plus court.
+- 765 propositions de fusion, identiques au banc PC.
+- L'agrégation ne fait plus que 25 k appels SQLite : sur l'appareil, son temps vient désormais
+  du calcul JS (normalisation, JSON, décisions), ~12× plus lent que sur PC.
+- Écran Live : pendant 20 à 50 s après l'import, il affiche « Ajoutez une source » au lieu d'un
+  état de chargement (le catalogue Live se construit). Aucun plantage pendant la mesure.
+
 ## Reste à gagner (J1 suite)
 
-- Mesure réelle sur émulateur Android (réseau + pont natif) : le pont ne devrait plus dominer.
-- Normalisation (worker) et JSON : désormais la majorité du temps PC restant.
+- Agrégation sur appareil (327 s) : profiler la normalisation et les décisions de fusion.
+- Films/séries : 78 s pour 131 k films → écriture et validation JSON à profiler.
+- Live : 11 s de téléchargement/validation + 11 s d'écriture pour 44 k chaînes.
+- Écran Live vide trompeur pendant la construction du catalogue.
+- Risque mémoire : `LiveCatalogRepository` met tout le catalogue Live en cache dans une seule
+  chaîne JSON passée à SQLite (un `OutOfMemoryError` natif a été observé avec l'ancienne app de
+  dev et les anciennes données de l'émulateur ; non reproduit en release).
 
 ## Cibles J1
 
@@ -87,5 +116,6 @@ en debug. **Non remesuré sur émulateur après J1 étape 1.**
 |---|---:|---:|---:|
 | Appels SQLite totaux (scale=1) | 2,46 M | **25,6 k** ✅ | < 250 k |
 | Total PC (scale=1) | 109 s | 38 s | < 20 s |
-| Live navigable (émulateur) | > 338 s | à mesurer | < 15 s |
-| Catalogue complet (émulateur) | > 338 s | à mesurer | < 60 s |
+| Live navigable (émulateur) | > 338 s | 22,9 s | < 15 s |
+| Catalogue importé (émulateur) | > 338 s | 114,9 s | < 60 s |
+| Indexation terminée (émulateur) | non mesuré | 442 s | à fixer |
