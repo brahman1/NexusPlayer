@@ -329,6 +329,10 @@ class AggregationBatch {
       await runValues(this.db, 'WITH t(cid,origin,confidence) AS (VALUES', ops.flatMap(([id, op]) => op.type === 'sources' ? [[id, op.origin, op.confidence]] : []),
         `) INSERT OR IGNORE INTO canonical_assignments(canonical_id,category_id,origin,confidence)
         SELECT DISTINCT t.cid,j.value,t.origin,t.confidence FROM t JOIN aggregation_sources s ON s.canonical_id=t.cid AND s.available=1,json_each(s.normalized_json,'$.genres') j`);
+      // A copy classified elsewhere (`PT/BR - TERROR`) classifies the whole identity: drop `other`.
+      const merged = ops.flatMap(([id, op]) => op.type === 'sources' ? [id] : []);
+      if (merged.length) await this.db.runAsync(`DELETE FROM canonical_assignments WHERE category_id='other' AND canonical_id IN(${merged.map(() => '?').join(',')})
+        AND EXISTS(SELECT 1 FROM canonical_assignments b JOIN canonical_categories k ON k.id=b.category_id WHERE b.canonical_id=canonical_assignments.canonical_id AND k.axis IN('theme','genre','custom') AND b.category_id<>'other')`, ...merged);
     }
     this.time('writeGenres', at);
   }
@@ -434,7 +438,7 @@ export class AggregationRepository {
       WHERE c.kind=? AND ${catalogParental.allowed()?'1=1':'c.adult=0'} AND category.hidden=0 AND target.hidden=0
       AND NOT EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)
       AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND s.available=1)
-      GROUP BY COALESCE(category.merged_into,category.id) ORDER BY count DESC,id LIMIT 32`, language, kind);
+      GROUP BY COALESCE(category.merged_into,category.id) ORDER BY COALESCE(category.merged_into,category.id)='other',count DESC,id LIMIT 32`, language, kind);
     const groups = [];
     for (const category of categories) groups.push({ ...category, categoryIds: [category.id], preview: (await this.catalogPage(kind, { categoryId: category.id }, 0, 12)).items });
     const recent = await this.catalogPage(kind, { recent: true }, 0, 18);
@@ -474,7 +478,7 @@ export class AggregationRepository {
     const metrics = emptyMetrics(), started = Date.now(), preferredLanguage = getAppLanguage();
     const legacyCorrections = liveCatalogPreferences.read();
     let cursor = job?.revision === current && job.status === 'running' ? job.cursor : '';
-    for (const category of aggregationRules.categories) await db.runAsync(`INSERT INTO canonical_categories(id,label_fr,label_en,axis) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING`, category.id, category.fr, category.en, category.axis);
+    for (const category of aggregationRules.categories) await db.runAsync(`INSERT INTO canonical_categories(id,label_fr,label_en,axis,hidden) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, category.id, category.fr, category.en, category.axis, category.axis === 'system' ? 1 : 0);
     await db.runAsync(`UPDATE aggregation_jobs SET revision=?,cursor=?,status='running' WHERE id=1`, current, cursor);
     let expectedRevision = await revision(db);
     // Reads, parsing and worker normalization of a page: pure with respect to the batch being
@@ -562,6 +566,10 @@ export class AggregationRepository {
             value.genres = [reference.theme, ...value.genres.filter(g => g !== 'other' && g !== reference.theme)];
             value.metadata.title = { value: value.title, origin: 'directory', confidence: 95, verified: false };
           }
+          // Group headers (`##### SPORTS #####`) without a guide id or a known channel, and empty
+          // event slots, are kept as sources but only in hidden system categories.
+          if (value.kind === 'live' && value.metadata.placeholder) value.genres = ['placeholder'];
+          else if (value.kind === 'live' && value.metadata.separator && !reference && !raw.tvgId) value.genres = ['separator'];
           lookups.push({ kind: value.kind, key: value.key, ref: providerRef(value) });
           ids.push(`canonical:${raw.sourceId}`, `canonical-split:${raw.sourceId}`, ...previous ? [previous.canonical_id] : []);
         }

@@ -2,7 +2,7 @@ import { processBatch } from '../aggregation/pipeline';
 import { aggregationRules } from '../aggregation/rules';
 import { decideMatch } from '../aggregation/matching';
 import { fixtureRaw, referenceFixtures } from '../aggregation/referenceFixtures';
-import type { CanonicalContent } from '../aggregation/models';
+import type { CanonicalContent, RawContent } from '../aggregation/models';
 import { matchingReference } from '../aggregation/matchingReference';
 
 describe('Hand-labeled synthetic aggregation reference',()=>{
@@ -75,6 +75,26 @@ describe('Hand-labeled synthetic aggregation reference',()=>{
   test('genres are multiple; country and quality are independent axes',()=>{
     const value=processBatch([fixtureRaw({legacyKind:'movie',name:'FR | Film (2023) 4K',genre:'Action / Thriller'})],aggregationRules).contents[0]!;
     expect(value.genres).toEqual(expect.arrayContaining(['action','thriller']));expect(value.genres).not.toContain('FR');expect(value.country).toBe('FR');
+  });
+  test('genres in many languages, film folders and platform collections',()=>{
+    const vod=(input:Partial<RawContent>)=>processBatch([fixtureRaw({legacyKind:'movie',...input})],aggregationRules).contents[0]!.genres;
+    expect(vod({legacyKind:'series',name:'Show',genre:'Komödie, Krimi'})).toEqual(['comedy','crime']);
+    expect(vod({legacyKind:'series',name:'Show',genre:'Akcja i Przygoda'})).toEqual(['action','adventure']);
+    expect(vod({name:'Film',category:'PT/BR - TERROR'})).toEqual(['horror']);
+    expect(vod({name:'Film',category:'DE - KINDER FILME'})).toEqual(['kids']);
+    expect(vod({name:'Match',category:'SOCCER FOOTBALL'})).toEqual(['sports']);
+    // A brand folder is a collection, not a genre: `DISNEY+` is not only for children.
+    expect(vod({name:'D+ - Film',category:'DISNEY+ MOVIES'})).toEqual(['other','platform:disney']);
+    expect(vod({name:'NF - Film',genre:'Drama'})).toEqual(['drama','platform:netflix']);
+  });
+  test('live channels: generic words, then names, then folders, then brands',()=>{
+    const live=(name:string,category='')=>processBatch([fixtureRaw({name,category})],aggregationRules).contents[0]!.genres;
+    expect(live('AT&T: ESPN 2','US| AT&T')).toEqual(['sports']);
+    expect(live('US: FOX SPORTS 1','US| FOX')).toEqual(['sports']);
+    expect(live('US: FOX 5 NEW YORK','US| LOCALS')).toEqual(['general']);
+    expect(live('France 3 Bretagne','Local')).toEqual(['local']);
+    expect(live('Unknown 1','US| ESPN+ PPV')).toEqual(['sports']);
+    expect(live('Unknown 2','AL| ALBANIA')).toEqual(['other']);
   });
   test('adult flag or explicit folder is retained without interpreting arbitrary title substrings',()=>{
     expect(processBatch([fixtureRaw({category:'XXX'})],aggregationRules).contents[0]?.adult).toBe(true);

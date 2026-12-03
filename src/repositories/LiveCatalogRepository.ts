@@ -18,6 +18,8 @@ export function staleLiveCatalog() { return cached?.resolved ?? previous; }
 export function clearLiveCatalogCache() { cached = null; previous = null; }
 const INDEX_VERSION = 6;
 const METADATA_PAGE_SIZE = 1024;
+/** Provider group headers and empty event slots, classified by aggregation, are not channels. */
+const hiddenBySystem = (genres: string | null | undefined) => Boolean(genres && /(?:^|,)(?:separator|placeholder)(?:,|$)/.test(genres));
 
 function validSnapshot(value: unknown): value is LiveCatalog {
   if (!value || typeof value !== 'object') return false;
@@ -76,7 +78,7 @@ export class LiveCatalogRepository {
         );
         if (!streamCount) onProgress?.('grouping');
         for (const row of rows) counts.set(row.playlistId, (counts.get(row.playlistId) ?? 0) + 1);
-        const liveRows = rows.filter(row => (!row.canonicalKind || row.canonicalKind === 'live' || row.canonicalKind === 'unresolved') && !row.hidden && (catalogParental.allowed() || !row.adult && !/(?:^|[\s|:/_-])(?:XXX|ADULTS?|ADULTES?|18\+)(?:$|[\s|:/_-])/i.test(row.categoryName)));
+        const liveRows = rows.filter(row => (!row.canonicalKind || row.canonicalKind === 'live' || row.canonicalKind === 'unresolved') && !row.hidden && !hiddenBySystem(row.canonicalGenres) && (catalogParental.allowed() || !row.adult && !/(?:^|[\s|:/_-])(?:XXX|ADULTS?|ADULTES?|18\+)(?:$|[\s|:/_-])/i.test(row.categoryName)));
         for (const row of liveRows) if (row.canonicalId) canonical.set(row.id, { id: row.canonicalId, genres: row.canonicalGenres?.split(',') ?? [] });
         streamCount += liveRows.length;
         for (let offset = 0; offset < liveRows.length; offset += 32) {
@@ -101,7 +103,8 @@ export class LiveCatalogRepository {
         const existing = grouped.get(id);
         if (existing) { existing.variants.push(variant); existing.isFavorite ||= variant.isFavorite; if ((variant.lastWatchedAt ?? '') > (existing.lastWatchedAt ?? '')) existing.lastWatchedAt = variant.lastWatchedAt; }
         else grouped.set(id, { ...station, id, variants: [variant], isFavorite: variant.isFavorite, lastWatchedAt: variant.lastWatchedAt,
-          theme: custom?.theme ?? identity?.genres.find(isContentThemeId) ?? station.theme });
+          // `other` from aggregation must not hide what the name or network says (`ESPN` -> sports).
+          theme: custom?.theme ?? identity?.genres.filter(isContentThemeId).find(genre => genre !== 'other') ?? station.theme });
       }
       const stations = [...grouped.values()];
       if (__DEV__) console.info('[NexusPlayer live catalog]', { stage: 'index-ready', channels: stations.length, elapsedMs: Date.now() - started });

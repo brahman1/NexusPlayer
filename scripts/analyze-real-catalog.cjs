@@ -77,7 +77,9 @@ async function analyse() {
   const metrics = await new (load('src/repositories/AggregationRepository.ts').AggregationRepository)().ensure();
   const all = sql => db.prepare(sql).all();
 
-  const kinds = all(`SELECT kind, COUNT(*) n, SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id<>'other') THEN 1 ELSE 0 END) unclassified
+  // Unclassified: no genre or theme (platform collections and hidden system categories do not count).
+  const kinds = all(`SELECT kind, COUNT(*) n, SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM canonical_assignments a JOIN canonical_categories k ON k.id=a.category_id WHERE a.canonical_id=c.id AND a.category_id<>'other' AND k.axis IN('theme','genre','custom')) THEN 1 ELSE 0 END) unclassified,
+    SUM(CASE WHEN EXISTS(SELECT 1 FROM canonical_assignments a JOIN canonical_categories k ON k.id=a.category_id WHERE a.canonical_id=c.id AND k.axis='system') THEN 1 ELSE 0 END) hidden
     FROM canonical_contents c GROUP BY kind`).map(r => ({ ...r, unclassifiedPct: share(r.unclassified, r.n) }));
   const genres = all(`SELECT c.kind, a.category_id genre, COUNT(DISTINCT c.id) n FROM canonical_contents c JOIN canonical_assignments a ON a.canonical_id=c.id GROUP BY c.kind, a.category_id ORDER BY c.kind, n DESC`);
   // Provider folders with what aggregation made of them: the main input to improve rules.

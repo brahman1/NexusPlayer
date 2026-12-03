@@ -12,7 +12,10 @@ export type CatalogGroup = { id: string; name: string; count: number; categoryId
 export type CatalogFacet = { id: string; name: string; count: number; categoryIds: string[] };
 export type CatalogFilter = { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; availability?: 'available' | 'unavailable' | 'all' };
 function localizedCard(card: CatalogCard): CatalogCard {
-  return { ...card,name:localizePresentationName(card.name,getAppLanguage()), genre: card.genre?.split(',').map(id => { const category = aggregationRules.categories.find(c => c.id === id); return category ? getAppLanguage() === 'fr' ? category.fr : category.en : id; }).join(', ') ?? null };
+  return { ...card,name:localizePresentationName(card.name,getAppLanguage()), genre: card.genre?.split(',').flatMap(id => { const category = aggregationRules.categories.find(c => c.id === id);
+    // Platforms are collections, not genres; system categories never reach cards.
+    if (category?.axis === 'platform' || category?.axis === 'system') return [];
+    return [category ? getAppLanguage() === 'fr' ? category.fr : category.en : id]; }).join(', ') || null };
 }
 export type CatalogPage = { items: CatalogCard[]; total: number };
 export type CatalogOverview = { total: number; groups: CatalogGroup[]; collections: CatalogGroup[]; recent: CatalogCard[]; themes?: CatalogFacet[]; countries?: CatalogFacet[] };
