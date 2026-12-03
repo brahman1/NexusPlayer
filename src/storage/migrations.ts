@@ -1,4 +1,9 @@
-export const DATABASE_VERSION = 15;
+export const DATABASE_VERSION = 16;
+// V16: lookups used once per aggregation batch instead of once per row.
+export const migrationV16 = `
+  CREATE INDEX IF NOT EXISTS canonical_verified ON canonical_contents(id) WHERE status='verified';
+  CREATE INDEX IF NOT EXISTS aggregation_payload_legacy ON aggregation_payloads(legacy_id, kind);
+`;
 
 // Additive identity layer. The playback tables and their IDs remain intact.
 export const migrationV15 = `

@@ -39,8 +39,10 @@ export function legacyCatalogVisibility(alias:string,kind:'movie'|'series'|'chan
   const label=`(' '||UPPER(${folder})||' ')`;
   return `NOT EXISTS(SELECT 1 FROM categories category WHERE category.id=${alias}.category_id AND (${['XXX','ADULT','ADULTS','ADULTE','ADULTES','18+'].map(word=>`${label} LIKE '% ${word} %'`).join(' OR ')})) AND NOT EXISTS(SELECT 1 FROM aggregation_payloads raw WHERE raw.legacy_id=${alias}.id AND raw.kind='${kind}' AND json_extract(raw.payload,'$.is_adult') IN(1,'1'))`;
 }
-export const providerPayloadSql = `INSERT INTO aggregation_payloads(playlist_id,kind,legacy_id,payload) VALUES(?,?,?,?)
-    ON CONFLICT(playlist_id,kind,legacy_id) DO UPDATE SET payload=excluded.payload`;
+export const providerPayloadHead = 'INSERT INTO aggregation_payloads(playlist_id,kind,legacy_id,payload)';
+export const providerPayloadConflict = 'ON CONFLICT(playlist_id,kind,legacy_id) DO UPDATE SET payload=excluded.payload';
+export const providerPayloadSql = `${providerPayloadHead} VALUES(?,?,?,?)
+    ${providerPayloadConflict}`;
 export function serializeProviderPayload(payload: unknown) {
   const value = JSON.stringify(payload);
   if (value.length > 128_000) throw new Error('Provider metadata record exceeds limit');
@@ -48,6 +50,13 @@ export function serializeProviderPayload(payload: unknown) {
 }
 export async function retainProviderPayload(db: DB, playlist: string, kind: string, id: string, payload: unknown) {
   await db.runAsync(providerPayloadSql, playlist, kind, id, serializeProviderPayload(payload));
+}
+
+async function insertAssignments(db: DB, id: string, genres: readonly string[], origin: string, confidence: number) {
+  const unique = [...new Set(genres)];
+  if (!unique.length) return;
+  await db.runAsync(`INSERT OR IGNORE INTO canonical_assignments(canonical_id,category_id,origin,confidence) VALUES${unique.map(() => '(?,?,?,?)').join(',')}`,
+    ...unique.flatMap(genre => [id, genre, origin, confidence]));
 }
 
 function parsePayload(value: string | null): Record<string, unknown> {
@@ -93,8 +102,9 @@ function rawContent(row: Row): RawContent {
     year: row.year, genre: row.genre, season: row.season, episode: row.episode,
     duration: row.duration, parentId: row.parent_id, payload: { ...payload, parentName: row.parent_name } };
 }
-async function insertCanonical(db: DB, id: string, value: NormalizedContent, parent: string | null) {
-  const existing = await db.getFirstAsync<{ status: string; metadata_json: string }>('SELECT status,metadata_json FROM canonical_contents WHERE id=?', id);
+// `verified` lets batch callers skip the per-row lookup: only verified rows keep fields.
+async function insertCanonical(db: DB, id: string, value: NormalizedContent, parent: string | null, verified?: ReadonlySet<string>) {
+  const existing = verified && !verified.has(id) ? null : await db.getFirstAsync<{ status: string; metadata_json: string }>('SELECT status,metadata_json FROM canonical_contents WHERE id=?', id);
   if (existing?.status === 'verified') {
     const verified = JSON.parse(existing.metadata_json) as NormalizedContent;
     for (const [key, field] of Object.entries(verified.metadata)) if (field.verified && value.metadata[key]?.origin !== 'user') value.metadata[key] = field;
@@ -259,6 +269,11 @@ export class AggregationRepository {
           await tx.runAsync("UPDATE aggregation_jobs SET cursor='',status='pending' WHERE id=1");
           throw new Error('Catalog changed during aggregation');
         }
+        // One read per batch instead of one per row. Overrides bump the aggregation
+        // revision (checked above) and rebuild never verifies identities itself.
+        const verified = new Set((await tx.getAllAsync<{ id: string }>("SELECT id FROM canonical_contents WHERE status='verified'")).map(r => r.id));
+        const overrides = new Map((await tx.getAllAsync<{ canonical_id: string; value_json: string }>('SELECT canonical_id,value_json FROM canonical_overrides')).map(r => [r.canonical_id, r.value_json]));
+        const progressKeys = new Set((await tx.getAllAsync<{ media_id: string; media_kind: string }>(`SELECT media_id,media_kind FROM watch_progress WHERE media_id IN(${raws.map(()=>'?').join(',')})`, ...raws.map(raw => raw.legacyId))).map(r => `${r.media_kind}:${r.media_id}`));
         for (let i = 0; i < raws.length; i++) {
           const raw = raws[i]!, row = rows[i]!;
           let previous=previousById.get(raw.sourceId)??null;
@@ -284,12 +299,12 @@ export class AggregationRepository {
               // M3U episodes only share a parent within this source and exact parsed title/year.
               const priorParent=previous?await tx.getFirstAsync<{id:string;release_year:number|null}>(`SELECT p.id,p.release_year FROM canonical_contents episode JOIN canonical_contents p ON p.id=episode.parent_id WHERE episode.id=?`,previous.canonical_id):null;
               parent = priorParent&&(value.year===null||priorParent.release_year===null||value.year===priorParent.release_year)?priorParent.id:`canonical-series:${JSON.stringify([raw.playlistId, raw.category, seriesTitle, value.year])}`;
-              const personalRow=await tx.getFirstAsync<{value_json:string}>('SELECT value_json FROM canonical_overrides WHERE canonical_id=?',parent);
-              const personal=personalRow?JSON.parse(personalRow.value_json) as UserOverride:{};
+              const personalJson=overrides.get(parent);
+              const personal=personalJson?JSON.parse(personalJson) as UserOverride:{};
               const parentValue={ ...value,metadata:{...value.metadata}, kind: 'series' as const, title:personal.title??seriesTitle,key:value.key, season: null, episode: null, episodeEnd: null,genres:personal.genres??value.genres,adult:personal.adult??value.adult };
               if(personal.title)parentValue.metadata.title={value:personal.title,origin:'user',confidence:100,verified:false};
-              await insertCanonical(tx, parent,parentValue,null);
-              for(const genre of parentValue.genres)await tx.runAsync('INSERT OR IGNORE INTO canonical_assignments VALUES(?,?,?,?)',parent,genre,personal.genres?'user':'folder',personal.genres?100:60);
+              await insertCanonical(tx, parent,parentValue,null,verified);
+              await insertAssignments(tx,parent,parentValue.genres,personal.genres?'user':'folder',personal.genres?100:60);
             }
           }
           let replacementId: string | null = null;
@@ -330,8 +345,8 @@ export class AggregationRepository {
             if (match.level === 'MEDIUM') { decision = match; metrics.proposed++; }
           }
           metrics.stages.deduplication=(metrics.stages.deduplication??0)+Date.now()-matchAt;
-          const overrideRow = await tx.getFirstAsync<{ value_json: string }>('SELECT value_json FROM canonical_overrides WHERE canonical_id=?', canonicalId);
-          const override = overrideRow ? JSON.parse(overrideRow.value_json) as UserOverride : legacyCorrection ? {
+          const overrideJson = overrides.get(canonicalId);
+          const override = overrideJson ? JSON.parse(overrideJson) as UserOverride : legacyCorrection ? {
             title: legacyCorrection.name, genres: legacyCorrection.theme ? [legacyCorrection.theme] : undefined,
             language: legacyCorrection.language, country: legacyCorrection.country,
           } : null;
@@ -343,7 +358,7 @@ export class AggregationRepository {
           if (raw.tvgId) value.metadata.epg = { value: raw.tvgId, origin: 'provider', confidence: 90, verified: false };
           if (!previous && canonicalId === `canonical:${raw.sourceId}`) metrics.created++;
           if (!decision.apply || !previous) metrics.unresolved++;
-          await insertCanonical(tx, canonicalId, value, parent);
+          await insertCanonical(tx, canonicalId, value, parent, verified);
           if (reference) await tx.runAsync(`UPDATE canonical_contents SET status=CASE WHEN status='verified' THEN status ELSE 'identified' END WHERE id=?`, canonicalId);
           const legacy = await materializeM3u(tx, raw, value, canonicalId, parent);
           await tx.runAsync(`INSERT INTO aggregation_sources(id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,provider_id,canonical_id,raw_json,normalized_json,decision_json,fingerprint,available)
@@ -353,11 +368,15 @@ export class AggregationRepository {
           raw.sourceId, raw.playlistId, raw.legacyKind, raw.legacyId, legacy.kind, legacy.id, raw.providerId, canonicalId,
           JSON.stringify(raw), JSON.stringify(value), JSON.stringify(decision), fingerprint);
           await tx.runAsync(`DELETE FROM canonical_assignments WHERE canonical_id=? AND ${override?.genres?"origin<>'user'":"origin NOT IN('user','tmdb')"}`,canonicalId);
-          const genres=override?.genres??(await tx.getAllAsync<{genre:string}>(`SELECT DISTINCT j.value AS genre FROM aggregation_sources s,json_each(s.normalized_json,'$.genres') j WHERE s.canonical_id=? AND s.available=1`,canonicalId)).map(g=>g.genre);
-          for (const genre of genres) await tx.runAsync(`INSERT OR IGNORE INTO canonical_assignments(canonical_id,category_id,origin,confidence) VALUES(?,?,?,?)`, canonicalId, genre, override?.genres ? 'user' : raw.genre ? 'provider' : 'folder', raw.genre ? 90 : 60);
+          // Genres of every available source of this identity, read and written in one statement.
+          if (override?.genres) await insertAssignments(tx, canonicalId, override.genres, 'user', raw.genre ? 90 : 60);
+          else await tx.runAsync(`INSERT OR IGNORE INTO canonical_assignments(canonical_id,category_id,origin,confidence)
+            SELECT DISTINCT ?,j.value,?,? FROM aggregation_sources s,json_each(s.normalized_json,'$.genres') j WHERE s.canonical_id=? AND s.available=1`,
+            canonicalId, raw.genre ? 'provider' : 'folder', raw.genre ? 90 : 60, canonicalId);
           if(!override?.genres&&value.metadata.enrichment?.verified)await assignVerifiedGenres(tx,canonicalId,(value.metadata.enrichment.value as Record<string,unknown>)?.genres);
-          await tx.runAsync(`INSERT INTO canonical_user_state(canonical_id,is_favorite) VALUES(?,?) ON CONFLICT(canonical_id) DO UPDATE SET is_favorite=MAX(canonical_user_state.is_favorite,excluded.is_favorite)`, canonicalId, row.is_favorite);
-          await tx.runAsync(`INSERT INTO canonical_user_state(canonical_id,position,duration,progress_updated_at)
+          // MAX(existing,0) never changes a row, and rows without favorite/progress are never read.
+          if (row.is_favorite) await tx.runAsync(`INSERT INTO canonical_user_state(canonical_id,is_favorite) VALUES(?,?) ON CONFLICT(canonical_id) DO UPDATE SET is_favorite=MAX(canonical_user_state.is_favorite,excluded.is_favorite)`, canonicalId, row.is_favorite);
+          if (legacy.id !== raw.legacyId || legacy.kind !== raw.legacyKind || progressKeys.has(`${legacy.kind}:${legacy.id}`)) await tx.runAsync(`INSERT INTO canonical_user_state(canonical_id,position,duration,progress_updated_at)
             SELECT ?,position_seconds,duration_seconds,updated_at FROM watch_progress WHERE media_id=? AND media_kind=?
             ON CONFLICT(canonical_id) DO UPDATE SET
               position=CASE WHEN excluded.progress_updated_at>COALESCE(canonical_user_state.progress_updated_at,'') THEN excluded.position ELSE canonical_user_state.position END,
