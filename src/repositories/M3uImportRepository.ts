@@ -5,6 +5,8 @@ import { stableId } from '../utils/ids';
 import type { ParsedM3uChannel } from '../services/m3uParser';
 import type { HttpValidators } from '../services/httpValidators';
 import { categoryDisplayName, categorySortKey, channelDisplayName, inferChannelMetadata, naturalSortKey } from '../services/channelPresentation';
+import { aggregationRepository, retainProviderPayload } from './AggregationRepository';
+import { invalidateCatalogData } from '../services/catalogInvalidation';
 import {
   createPlaylistSyncReport,
   type ExistingChannelSnapshot,
@@ -57,8 +59,9 @@ async function insertChannels(
   playlistId: string,
   channels: ParsedM3uChannel[],
   preserved = new Map<string, ExistingChannelSnapshot>(),
+  database?: Awaited<ReturnType<typeof getDatabase>>,
 ) {
-  const database = await getDatabase();
+  database ??= await getDatabase();
   const categoryStatement = await database.prepareAsync(
     `INSERT INTO categories (id, playlist_id, name, display_name, sort_name, kind, position)
      VALUES (?, ?, ?, ?, ?, 'live', ?)`,
@@ -91,7 +94,7 @@ async function insertChannels(
       const displayName = channelDisplayName(channel.name);
       const metadata = inferChannelMetadata(channel.name, channel.groupTitle, channel.language, channel.country);
       await channelStatement.executeAsync(
-        stableId('channel', `${playlistId}:${channel.streamUrl}`),
+        stableId('channel', `${playlistId}:${channel.entryKey ?? channel.streamUrl}`),
         playlistId,
         categoryId,
         channel.name,
@@ -106,6 +109,8 @@ async function insertChannels(
         previous?.isFavorite ? 1 : 0,
         previous?.lastWatchedAt ?? null,
       );
+      await retainProviderPayload(database, playlistId, 'channel', stableId('channel', `${playlistId}:${channel.entryKey ?? channel.streamUrl}`),
+        { ...channel.attributes, rawLine: channel.rawLine, original: channel });
     }
   } finally {
     await categoryStatement.finalizeAsync();
@@ -144,7 +149,7 @@ export async function storeM3uImport(input: StoreM3uImportInput) {
 
   const database = await getDatabase();
   const now = new Date().toISOString();
-  await database.withTransactionAsync(async () => {
+  await database.withExclusiveTransactionAsync(async (database) => {
     await database.runAsync(
       `INSERT INTO playlists (
         id, name, source_kind, endpoint, source_fingerprint, created_at, updated_at,
@@ -162,8 +167,9 @@ export async function storeM3uImport(input: StoreM3uImportInput) {
       input.httpValidators?.etag ?? null,
       input.httpValidators?.lastModified ?? null,
     );
-    await insertChannels(input.playlistId, input.channels);
+    await insertChannels(input.playlistId, input.channels, undefined, database);
   });
+  invalidateCatalogData();
 }
 
 export async function setPlaylistSyncing(playlistId: string) {
@@ -189,6 +195,7 @@ export async function replaceM3uContent(
   channels: ParsedM3uChannel[],
   httpValidators?: HttpValidators,
 ): Promise<PlaylistSyncReport> {
+  await aggregationRepository.ensure();
   const database = await getDatabase();
   const rows = await database.getAllAsync<ExistingChannelRow>(
     `SELECT ch.name, ch.stream_url, c.name AS group_title, ch.tvg_id, ch.tvg_name,
@@ -202,10 +209,10 @@ export async function replaceM3uContent(
   const preserved = new Map(existing.map((channel) => [channel.streamUrl, channel]));
   const now = new Date().toISOString();
 
-  await database.withTransactionAsync(async () => {
+  await database.withExclusiveTransactionAsync(async (database) => {
     await database.runAsync('DELETE FROM channels WHERE playlist_id = ?', playlistId);
     await database.runAsync('DELETE FROM categories WHERE playlist_id = ?', playlistId);
-    await insertChannels(playlistId, channels, preserved);
+    await insertChannels(playlistId, channels, preserved, database);
     await database.runAsync(
       `UPDATE playlists SET channel_count = ?, sync_status = 'ready', last_error = NULL,
        last_synced_at = ?, updated_at = ?, http_etag = ?, http_last_modified = ? WHERE id = ?`,
@@ -218,6 +225,7 @@ export async function replaceM3uContent(
     );
   });
 
+  invalidateCatalogData();
   return report;
 }
 

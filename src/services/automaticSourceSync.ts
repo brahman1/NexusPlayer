@@ -29,6 +29,7 @@ async function performAutomaticSourceSync(now: number): Promise<AutomaticSyncRep
   // Run sequentially: IPTV providers often throttle parallel catalog requests.
   for (const source of sources) {
     try {
+      if (source.sourceKind === 'demo' || source.sourceKind === 'm3u-file') continue;
       if (source.sourceKind === 'xtream') await refreshXtreamPlaylist(source);
       else await refreshM3uPlaylist(source);
       report.refreshed += 1;

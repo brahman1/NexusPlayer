@@ -1,12 +1,15 @@
 import type { XtreamCredentials } from '../types/domain';
 import { translate } from '../i18n';
+import { withHttpResponse } from './httpRequest';
+import { readResponseTextProgressively } from './progressiveText';
+import { readCatalogJson } from './streamingCatalogJson';
 
 export type XtreamLiveCategory = { category_id: string; category_name: string };
 export type XtreamVodCategory = XtreamLiveCategory;
 export type XtreamSeriesCategory = XtreamLiveCategory;
 export type XtreamLiveStream = { stream_id: number; name: string; category_id?: string; stream_icon?: string; epg_channel_id?: string; container_extension?: string };
-export type XtreamVodStream = { stream_id: number; name: string; category_id?: string; stream_icon?: string; plot?: string; releaseDate?: string; container_extension?: string };
-export type XtreamSeriesItem = { series_id: number; name: string; category_id?: string; cover?: string; plot?: string };
+export type XtreamVodStream = { stream_id: number; name: string; category_id?: string; stream_icon?: string; plot?: string; releaseDate?: string; container_extension?: string; genre?: string; rating?: string | number; backdrop_path?: string[] | string; added?: string };
+export type XtreamSeriesItem = { series_id: number; name: string; category_id?: string; cover?: string; plot?: string; genre?: string; rating?: string | number; backdrop_path?: string[] | string; releaseDate?: string; last_modified?: string };
 export type XtreamCatalog = {
   liveCategories: XtreamLiveCategory[];
   liveStreams: XtreamLiveStream[];
@@ -39,8 +42,51 @@ export function deduplicateXtreamCatalog(catalog: XtreamCatalog): XtreamCatalog 
 
 export function normalizeXtreamServer(value: string) {
   const url = new URL(value.trim());
+  if (!['http:', 'https:'].includes(url.protocol)) throw new Error(translate('Utilisez une adresse de serveur HTTP ou HTTPS.', 'Use an HTTP or HTTPS server address.'));
   url.username = ''; url.password = ''; url.search = ''; url.hash = '';
   return url.toString().replace(/\/$/, '');
+}
+
+export function xtreamArtwork(value: string[] | string | undefined) {
+  if (Array.isArray(value)) return value.find((item) => typeof item === 'string' && item.trim())?.trim() ?? null;
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+export function xtreamRating(value: string | number | undefined) {
+  const rating = Number(value);
+  return Number.isFinite(rating) && rating >= 0 && rating <= 10 ? rating : null;
+}
+
+export function xtreamTimestamp(value: string | number | undefined) {
+  const text = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+  if (!text) return null;
+  if (/^\d+$/.test(text)) {
+    const date = new Date(Number(text) * 1000);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+  const date = new Date(text);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const isId = (value: unknown) => typeof value === 'number' ? Number.isSafeInteger(value) && value >= 0 : typeof value === 'string' && /^\d+$/.test(value);
+const optionalText = (value: unknown) => typeof value === 'string' ? value : typeof value === 'number' && Number.isFinite(value) ? String(value) : undefined;
+function invalidCatalog(): never {
+  throw new Error(translate('Le serveur a renvoyé un catalogue Xtream invalide. Réessayez sans supprimer votre source.', 'The server returned an invalid Xtream catalog. Retry without deleting your source.'));
+}
+function readCatalogItems(value: unknown, idKey: 'category_id' | 'stream_id' | 'series_id') {
+  if (!Array.isArray(value)) return invalidCatalog();
+  return value.map((item: unknown) => {
+    if (!isRecord(item) || !isId(item[idKey]) || typeof item[idKey === 'category_id' ? 'category_name' : 'name'] !== 'string') return invalidCatalog();
+    if (idKey === 'category_id') return { category_id: String(item.category_id), category_name: item.category_name };
+    const result: Record<string, unknown> = { ...item };
+    result.rawPayload = item;
+    for (const key of ['category_id', 'stream_icon', 'epg_channel_id', 'cover', 'plot', 'releaseDate', 'genre', 'added', 'last_modified']) result[key] = optionalText(item[key]);
+    const extension = optionalText(item.container_extension);
+    if (extension && !/^[a-z\d]{1,10}$/i.test(extension)) return invalidCatalog();
+    result.container_extension = extension;
+    return result;
+  });
 }
 
 async function apiRequest<T>(serverUrl: string, credentials: XtreamCredentials, action?: string, extra: Record<string, string> = {}): Promise<T> {
@@ -49,19 +95,38 @@ async function apiRequest<T>(serverUrl: string, credentials: XtreamCredentials, 
   url.searchParams.set('password', credentials.password);
   if (action) url.searchParams.set('action', action);
   for (const [key, value] of Object.entries(extra)) url.searchParams.set(key, value);
-  const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
-  if (!response.ok) throw new Error(translate(`Le serveur Xtream a répondu avec le statut ${response.status}.`, `The Xtream server responded with status ${response.status}.`));
-  return response.json() as Promise<T>;
+  const largeCatalog=action==='get_live_streams'||action==='get_vod_streams'||action==='get_series';
+  const label=action==='get_live_streams'?translate('Chaînes','Channels'):action==='get_vod_streams'?translate('Films','Movies'):translate('Séries','Series');
+  return withHttpResponse(url.toString(), async (response,progress) => {
+    if (!response.ok) throw new Error(translate(`Le serveur Xtream a répondu avec le statut ${response.status}.`, `The Xtream server responded with status ${response.status}.`));
+    if(largeCatalog)return await readCatalogJson(response,undefined,progress) as T;
+    const maxBytes=25*1024*1024;
+    const announced = Number(response.headers.get('content-length') ?? 0);
+    if (announced > maxBytes) throw new Error(translate('La réponse de métadonnées Xtream est trop volumineuse.','The Xtream metadata response is too large.'));
+    const text = await readResponseTextProgressively(response, maxBytes);
+    try { return JSON.parse(text) as T; }
+    catch { throw new Error(translate('Réponse Xtream invalide. Le catalogue existant est conservé.', 'Invalid Xtream response. The existing catalog is preserved.')); }
+  }, { headers: { Accept: 'application/json' },timeoutMs:largeCatalog?300000:30000,idleTimeoutMs:largeCatalog?60000:undefined,timeoutMessage:largeCatalog?translate(`${label} : import interrompu après une minute sans données ou cinq minutes au total. Réessayez.`,`${label}: import stopped after one minute without data or five minutes in total. Retry.`):undefined });
 }
 
 export async function fetchXtreamCatalog(serverUrl: string, credentials: XtreamCredentials): Promise<XtreamCatalog> {
   const account = await apiRequest<{ user_info?: { auth?: number | string; status?: string }; server_info?: { url?: string } }>(serverUrl, credentials);
-  if (Number(account.user_info?.auth) !== 1 || account.user_info?.status === 'Disabled' || account.user_info?.status === 'Banned') {
+  if (!account || Number(account.user_info?.auth) !== 1 || (account.user_info?.status !== undefined && (typeof account.user_info.status !== 'string' || account.user_info.status.toLowerCase() !== 'active'))) {
     throw new Error(translate('Connexion Xtream refusée. Vérifiez l’adresse et les identifiants.', 'Xtream connection denied. Check the address and credentials.'));
   }
   const actions = ['get_live_categories', 'get_live_streams', 'get_vod_categories', 'get_vod_streams', 'get_series_categories', 'get_series'] as const;
-  const [liveCategories, liveStreams, vodCategories, vodStreams, seriesCategories, series] = await Promise.all(actions.map((action) => apiRequest<unknown[]>(serverUrl, credentials, action)));
-  return { liveCategories: liveCategories as XtreamLiveCategory[], liveStreams: liveStreams as XtreamLiveStream[], vodCategories: vodCategories as XtreamVodCategory[], vodStreams: vodStreams as XtreamVodStream[], seriesCategories: seriesCategories as XtreamSeriesCategory[], series: series as XtreamSeriesItem[] };
+  // Avoid downloading six bodies and parsing three large catalogs simultaneously on TV.
+  const responses:unknown[][]=[];
+  for(const action of actions)responses.push(await apiRequest<unknown[]>(serverUrl,credentials,action));
+  const [liveCategories, liveStreams, vodCategories, vodStreams, seriesCategories, series] = responses;
+  return {
+    liveCategories: readCatalogItems(liveCategories, 'category_id') as XtreamLiveCategory[],
+    liveStreams: readCatalogItems(liveStreams, 'stream_id') as XtreamLiveStream[],
+    vodCategories: readCatalogItems(vodCategories, 'category_id') as XtreamVodCategory[],
+    vodStreams: readCatalogItems(vodStreams, 'stream_id') as XtreamVodStream[],
+    seriesCategories: readCatalogItems(seriesCategories, 'category_id') as XtreamSeriesCategory[],
+    series: readCatalogItems(series, 'series_id') as XtreamSeriesItem[],
+  };
 }
 
 export function xtreamMediaUrl(serverUrl: string, credentials: XtreamCredentials, marker: string) {
@@ -71,14 +136,29 @@ export function xtreamMediaUrl(serverUrl: string, credentials: XtreamCredentials
   return `${normalizeXtreamServer(serverUrl)}/${match[1]}/${encodeURIComponent(credentials.username)}/${encodeURIComponent(credentials.password)}/${match[2]}${extension}`;
 }
 
-export type XtreamEpisode = { id: string; season: number; episode: number; name: string; extension: string; durationSeconds: number | null };
+export type XtreamEpisode = { id: string; season: number; episode: number; name: string; extension: string; durationSeconds: number | null; rawPayload?: Record<string, unknown> };
 export async function fetchXtreamSeriesEpisodes(serverUrl: string, credentials: XtreamCredentials, seriesId: string): Promise<XtreamEpisode[]> {
   const payload = await apiRequest<{ episodes?: Record<string, { id?: string | number; episode_num?: number; title?: string; container_extension?: string; info?: { duration_secs?: number } }[]> }>(serverUrl, credentials, 'get_series_info', { series_id: seriesId });
   const result: XtreamEpisode[] = [];
-  for (const [seasonKey, episodes] of Object.entries(payload.episodes ?? {})) {
+  if (isRecord(payload) && Array.isArray(payload.episodes) && payload.episodes.length === 0) return result;
+  if (!isRecord(payload) || !isRecord(payload.episodes)) return invalidCatalog();
+  const seenIds = new Set<string>();
+  for (const [seasonKey, episodes] of Object.entries(payload.episodes)) {
+    if (!Array.isArray(episodes)) return invalidCatalog();
     for (const item of episodes ?? []) {
-      if (item.id === undefined || item.id === null) continue;
-      result.push({ id: String(item.id), season: Number(seasonKey) || 0, episode: Number(item.episode_num) || 0, name: item.title?.trim() || translate(`Épisode ${item.episode_num ?? ''}`.trim(), `Episode ${item.episode_num ?? ''}`.trim()), extension: item.container_extension || 'mp4', durationSeconds: Number(item.info?.duration_secs) || null });
+      if (!isRecord(item) || !isId(item.id)) return invalidCatalog();
+      const id = String(item.id);
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      const extension = optionalText(item.container_extension) || 'mp4';
+      if (!/^[a-z\d]{1,10}$/i.test(extension)) return invalidCatalog();
+      const knownInteger = (value: unknown, minimum: number) => { const numeric = Number(value); return value !== undefined && value !== null && Number.isInteger(numeric) && numeric >= minimum ? numeric : -1; };
+      const episode = knownInteger(item.episode_num, 1);
+      const duration = isRecord(item.info) ? Number(item.info.duration_secs) : 0;
+      result.push({ id, season: knownInteger((item as { season?: unknown }).season ?? seasonKey, 0), episode,
+        rawPayload: item,
+        name: optionalText(item.title)?.trim() || (episode < 0 ? translate('Épisode non numéroté', 'Unnumbered episode') : translate(`Épisode ${episode}`, `Episode ${episode}`)), extension,
+        durationSeconds: Number.isFinite(duration) && duration > 0 ? duration : null });
     }
   }
   return result;

@@ -1,4 +1,7 @@
 export type ParsedM3uChannel = {
+  rawLine?: string;
+  attributes?: Record<string, string>;
+  entryKey?: string;
   name: string;
   streamUrl: string;
   groupTitle: string;
@@ -19,9 +22,9 @@ export type M3uParseResult = {
 type PendingMetadata = Omit<ParsedM3uChannel, 'streamUrl'>;
 
 const DEFAULT_GROUP = 'Sans catégorie';
-const SUPPORTED_PROTOCOLS = new Set(['http:', 'https:']);
 
 function readAttributes(line: string) {
+  'worklet';
   const attributes = new Map<string, string>();
   const pattern = /([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,]+))/g;
   let match: RegExpExecArray | null;
@@ -34,6 +37,7 @@ function readAttributes(line: string) {
 }
 
 function titleAfterComma(line: string) {
+  'worklet';
   let quote: string | null = null;
 
   for (let index = 0; index < line.length; index += 1) {
@@ -49,11 +53,14 @@ function titleAfterComma(line: string) {
 }
 
 function metadataFromExtinf(line: string): PendingMetadata {
+  'worklet';
   const attributes = readAttributes(line);
   const tvgName = attributes.get('tvg-name')?.trim() || null;
   const name = titleAfterComma(line) || tvgName || 'Chaîne sans nom';
 
   return {
+    rawLine: line,
+    attributes: Object.fromEntries(attributes),
     name,
     groupTitle: attributes.get('group-title')?.trim() || DEFAULT_GROUP,
     tvgId: attributes.get('tvg-id')?.trim() || null,
@@ -65,34 +72,37 @@ function metadataFromExtinf(line: string): PendingMetadata {
 }
 
 function isSupportedStreamUrl(value: string) {
-  try {
-    return SUPPORTED_PROTOCOLS.has(new URL(value).protocol);
-  } catch {
-    return false;
-  }
+  'worklet';
+  if (/[\u0000-\u0020<>"{}|\\^`]/.test(value)) return false;
+  const match = value.match(/^https?:\/\/(?:[^\s@/?#]+@)?(?:\[[a-f\d:]+\]|[\p{L}\p{N}._%-]+)(?::(\d{1,5}))?(?:[/?#].*)?$/iu);
+  return Boolean(match && (!match[1] || Number(match[1]) <= 65535));
 }
 
-function forEachLine(content: string, callback: (line: string) => void) {
+function forEachLine(content: string, callback: (line: string, original: string) => void) {
+  'worklet';
   let start = 0;
 
   for (let index = 0; index <= content.length; index += 1) {
     if (index === content.length || content.charCodeAt(index) === 10) {
       const end = index > start && content.charCodeAt(index - 1) === 13 ? index - 1 : index;
-      callback(content.slice(start, end).trim());
+      const original = content.slice(start, end);
+      callback(original.trim(), original);
       start = index + 1;
     }
   }
 }
 
 export function parseM3u(content: string): M3uParseResult {
+  'worklet';
   const channels: ParsedM3uChannel[] = [];
   const streamUrls = new Set<string>();
+  const entries = new Set<string>();
   let pending: PendingMetadata | null = null;
   let duplicateCount = 0;
   let ignoredCount = 0;
   const epgUrls: string[] = [];
 
-  forEachLine(content.replace(/^\uFEFF/, ''), (line) => {
+  forEachLine(content.replace(/^\uFEFF/, ''), (line, original) => {
     if (!line) return;
 
     if (line.startsWith('#EXTM3U')) {
@@ -109,6 +119,7 @@ export function parseM3u(content: string): M3uParseResult {
     if (line.startsWith('#EXTINF:')) {
       if (pending) ignoredCount += 1;
       pending = metadataFromExtinf(line);
+      pending.rawLine = original;
       return;
     }
 
@@ -120,7 +131,8 @@ export function parseM3u(content: string): M3uParseResult {
       return;
     }
 
-    if (streamUrls.has(line)) {
+    const signature = JSON.stringify([line, pending?.name ?? '', pending?.tvgId ?? '', pending?.groupTitle ?? '']);
+    if (entries.has(signature)) {
       duplicateCount += 1;
       pending = null;
       return;
@@ -128,12 +140,15 @@ export function parseM3u(content: string): M3uParseResult {
 
     const fallbackName = (() => {
       try {
-        return decodeURIComponent(new URL(line).pathname.split('/').filter(Boolean).pop() || 'Chaîne sans nom');
+        const tail = line.replace(/^https?:\/\/[^/?#]+/i, '');
+        const pathname = tail.startsWith('/') ? tail.split(/[?#]/)[0]! : '';
+        return decodeURIComponent(pathname.split('/').filter(Boolean).pop() || 'Chaîne sans nom');
       } catch {
         return 'Chaîne sans nom';
       }
     })();
 
+    const repeatedUrl = streamUrls.has(line);
     streamUrls.add(line);
     channels.push({
       ...(pending ?? {
@@ -146,7 +161,9 @@ export function parseM3u(content: string): M3uParseResult {
         country: null,
       }),
       streamUrl: line,
+      ...(repeatedUrl ? { entryKey: signature } : {}),
     });
+    entries.add(signature);
     pending = null;
   });
 

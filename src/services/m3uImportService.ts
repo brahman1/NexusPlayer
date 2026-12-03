@@ -15,11 +15,13 @@ import {
   readHttpValidators,
   type HttpValidators,
 } from './httpValidators';
-import { parseM3u, type M3uParseResult } from './m3uParser';
-import { fingerprintLocalContent, fingerprintRemoteEndpoint } from './sourceIdentity';
+import { type M3uParseResult } from './m3uParser';
+import { parseM3uBytesOffThread } from '../aggregation/worker';
+import { fingerprintRemoteEndpoint } from './sourceIdentity';
 import { importXmltv } from './epgService';
-import { readResponseTextProgressively } from './progressiveText';
+import { readResponseBytesProgressively } from './progressiveText';
 import { translate } from '../i18n';
+import { safeErrorMessage } from './safeError';
 
 const MAX_PLAYLIST_BYTES = 25 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
@@ -32,11 +34,12 @@ function assertUsableResult(result: M3uParseResult) {
   }
 }
 
-function parseContent(content: string) {
-  if (content.length > MAX_PLAYLIST_BYTES) {
+async function parseContent(content: Uint8Array,charset?:string|null) {
+  if (content.byteLength > MAX_PLAYLIST_BYTES) {
     throw new Error(translate('La playlist dépasse la taille maximale de 25 Mo.', 'The playlist exceeds the maximum size of 25 MB.'));
   }
-  const result = parseM3u(content);
+  let result:Awaited<ReturnType<typeof parseM3uBytesOffThread>>;
+  try{result=await parseM3uBytesOffThread(content,charset);}catch{throw new Error(translate('Playlist illisible ou encodage non pris en charge. Enregistrez le fichier en UTF-8.','Unreadable playlist or unsupported encoding. Save the file as UTF-8.'));}
   assertUsableResult(result);
   return result;
 }
@@ -72,7 +75,8 @@ async function downloadM3u(
     }
     return {
       kind: 'content' as const,
-      content: await readResponseTextProgressively(response, MAX_PLAYLIST_BYTES),
+      content: await readResponseBytesProgressively(response, MAX_PLAYLIST_BYTES),
+      charset:response.headers.get('content-type')?.match(/charset\s*=\s*["']?([^;"'\s]+)/i)?.[1],
       httpValidators,
     };
   } catch (error) {
@@ -92,7 +96,7 @@ export async function importM3uFromUrl(name: string, url: string, signal?: Abort
   if (download.kind === 'not-modified') {
     throw new Error(translate('Le serveur a refusé de renvoyer la playlist lors du premier import.', 'The server refused to return the playlist during the first import.'));
   }
-  const result = parseContent(download.content);
+  const result = await parseContent(download.content,download.charset);
   const playlistId = createId('playlist');
   await storeM3uImport({
     playlistId,
@@ -111,15 +115,17 @@ export async function importM3uFromUrl(name: string, url: string, signal?: Abort
 
 export async function importM3uFromFile(name: string, uri: string, size?: number) {
   if (size && size > MAX_PLAYLIST_BYTES) throw new Error(translate('Le fichier dépasse la taille maximale de 25 Mo.', 'The file exceeds the maximum size of 25 MB.'));
-  const content = await new File(uri).text();
-  const result = parseContent(content);
+  const file=new File(uri);
+  if(file.size>MAX_PLAYLIST_BYTES)throw new Error(translate('Le fichier dépasse la taille maximale de 25 Mo.','The file exceeds the maximum size of 25 MB.'));
+  const content = await file.bytes();
+  const result = await parseContent(content);
   const playlistId = createId('playlist');
   await storeM3uImport({
     playlistId,
     name,
     sourceKind: 'm3u-file',
     endpoint: uri,
-    sourceFingerprint: fingerprintLocalContent(content),
+    sourceFingerprint: result.fingerprint,
     channels: result.channels,
   });
   if (result.epgUrls[0]) {
@@ -150,7 +156,7 @@ export async function refreshM3uPlaylist(playlist: Playlist, signal?: AbortSigna
         notModified: true,
       };
     }
-    const result = parseContent(download.content);
+    const result = await parseContent(download.content,download.charset);
     const report = await replaceM3uContent(
       playlist.id,
       result.channels,
@@ -158,7 +164,7 @@ export async function refreshM3uPlaylist(playlist: Playlist, signal?: AbortSigna
     );
     return { ...report, total: result.channels.length, notModified: false };
   } catch (error) {
-    const message = error instanceof Error ? error.message : translate('Échec de l’actualisation.', 'Refresh failed.');
+    const message = safeErrorMessage(error);
     await markPlaylistSyncFailed(playlist.id, message);
     throw error;
   }

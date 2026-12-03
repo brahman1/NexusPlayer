@@ -2,6 +2,7 @@ import { getDatabase } from '../storage/database';
 import { translate } from '../i18n';
 import type { Playlist } from '../types/domain';
 import type { CreatePlaylistInput, PlaylistRepository } from './PlaylistRepository';
+import { safeErrorMessage } from '../services/safeError';
 
 type PlaylistRow = {
   id: string;
@@ -29,7 +30,7 @@ function mapPlaylist(row: PlaylistRow): Playlist {
     lastSyncedAt: row.last_synced_at,
     channelCount: row.channel_count,
     syncStatus: row.sync_status,
-    lastError: row.last_error,
+    lastError: row.last_error ? safeErrorMessage(new Error(row.last_error)) : null,
     httpEtag: row.http_etag,
     httpLastModified: row.http_last_modified,
   };
@@ -90,6 +91,11 @@ export class SQLitePlaylistRepository implements PlaylistRepository {
 
   async remove(id: string) {
     const database = await getDatabase();
-    await database.runAsync('DELETE FROM playlists WHERE id = ?', id);
+    await database.withExclusiveTransactionAsync(async (database) => {
+      await database.runAsync("DELETE FROM watch_progress WHERE (media_kind = 'movie' AND media_id IN (SELECT id FROM movies WHERE playlist_id = ?)) OR (media_kind = 'episode' AND media_id IN (SELECT e.id FROM episodes e JOIN series s ON s.id = e.series_id WHERE s.playlist_id = ?))", id, id);
+      await database.runAsync('DELETE FROM playlists WHERE id = ?', id);
+      // Derived snapshots can still contain deleted titles until next focus.
+      await database.runAsync('DELETE FROM catalog_snapshots');
+    });
   }
 }

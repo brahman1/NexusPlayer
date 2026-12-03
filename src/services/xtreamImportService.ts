@@ -3,12 +3,14 @@ import { syncXtreamCatalog } from '../repositories/XtreamSyncRepository';
 import { Platform } from 'react-native';
 import { deleteCredentials, loadCredentials, saveCredentials } from '../storage/credentialVault';
 import { getDatabase } from '../storage/database';
-import { createId, stableId } from '../utils/ids';
+import { createId, stableId, xtreamId } from '../utils/ids';
 import { fetchXtreamCatalog, fetchXtreamSeriesEpisodes, normalizeXtreamServer, xtreamMediaUrl } from './xtreamClient';
 import { liveMarkerCandidates } from './playbackStrategy';
 import type { Channel, Playlist, XtreamCredentials } from '../types/domain';
 import { episodeDisplayName, naturalSortKey } from './channelPresentation';
 import { translate } from '../i18n';
+import { invalidateCatalogData } from './catalogInvalidation';
+import { aggregationRepository, retainProviderPayload } from '../repositories/AggregationRepository';
 
 type XtreamAccess = { endpoint: string; credentials: XtreamCredentials };
 const xtreamAccessCache = new Map<string, Promise<XtreamAccess>>();
@@ -38,15 +40,17 @@ async function loadXtreamAccess(playlistId: string): Promise<XtreamAccess> {
 
 export async function importXtream(name: string, serverUrl: string, credentials: XtreamCredentials) {
   const endpoint = normalizeXtreamServer(serverUrl);
-  const playlistId = createId('playlist');
+  const playlistId = createId('playlist2');
   const catalog = await fetchXtreamCatalog(endpoint, credentials);
   const counts = await storeXtreamCatalog(playlistId, name, endpoint, stableId('xtream-source', `${endpoint}\0${credentials.username}`), catalog);
   try { await saveCredentials(playlistId, credentials); cacheXtreamAccess(playlistId, endpoint, credentials); }
   catch (error) { await getDatabase().then((db) => db.runAsync('DELETE FROM playlists WHERE id = ?', playlistId)); throw error; }
+  invalidateCatalogData();
   return { playlistId, ...counts };
 }
 
 export async function refreshXtreamPlaylist(playlist: Playlist) {
+  await aggregationRepository.ensure();
   if (playlist.sourceKind !== 'xtream' || !playlist.endpoint) throw new Error(translate('Cette source Xtream ne peut pas être actualisée.', 'This Xtream source cannot be refreshed.'));
   const credentials = await loadCredentials(playlist.id);
   if (!credentials || !('username' in credentials)) throw new Error(translate('Identifiants Xtream indisponibles sur cet appareil.', 'Xtream credentials are unavailable on this device.'));
@@ -58,13 +62,15 @@ export async function refreshXtreamPlaylist(playlist: Playlist) {
       `SELECT DISTINCT s.id, s.external_id FROM series s JOIN episodes ep ON ep.series_id = s.id WHERE s.playlist_id = ?`,
       playlist.id,
     );
-    const incomingSeriesIds = new Set(catalog.series.map((item) => stableId('series', `${playlist.id}:${item.series_id}`)));
+    const incomingSeriesIds = new Set(catalog.series.map((item) => xtreamId('series', `${playlist.id}:${item.series_id}`)));
     const episodeCatalogs = new Map<string, Awaited<ReturnType<typeof fetchXtreamSeriesEpisodes>>>();
     for (const item of cachedSeries) {
       if (!item.external_id || !incomingSeriesIds.has(item.id)) continue;
       episodeCatalogs.set(item.id, await fetchXtreamSeriesEpisodes(playlist.endpoint, credentials, item.external_id));
     }
-    return await syncXtreamCatalog(playlist.id, catalog, episodeCatalogs);
+    const result = await syncXtreamCatalog(playlist.id, catalog, episodeCatalogs);
+    invalidateCatalogData();
+    return result;
   } catch (error) {
     await database.runAsync(`UPDATE playlists SET sync_status = 'error', last_error = ? WHERE id = ?`, translate('Synchronisation Xtream impossible. Le dernier catalogue valide a été conservé.', 'Unable to sync Xtream. The latest valid catalog was kept.'), playlist.id);
     throw error;
@@ -114,19 +120,22 @@ export async function syncXtreamSeriesEpisodes(seriesId: string) {
   let externalId = source.external_id;
   if (!externalId) {
     const catalog = await fetchXtreamCatalog(source.endpoint, credentials);
-    const matchingSeries = catalog.series.find((item) => stableId('series', `${source.playlist_id}:${item.series_id}`) === seriesId);
+    const matchingSeries = catalog.series.find((item) => xtreamId('series', `${source.playlist_id}:${item.series_id}`) === seriesId);
     if (!matchingSeries) return 0;
     externalId = String(matchingSeries.series_id);
     await database.runAsync('UPDATE series SET external_id = ? WHERE id = ?', externalId, seriesId);
   }
   const episodes = await fetchXtreamSeriesEpisodes(source.endpoint, credentials, externalId);
-  await database.withTransactionAsync(async () => {
+  await aggregationRepository.ensure();
+  await database.withExclusiveTransactionAsync(async (database) => {
     await database.runAsync('DELETE FROM episodes WHERE series_id = ?', seriesId);
     for (const episode of episodes) {
       const displayName = episodeDisplayName(episode.name, episode.season, episode.episode);
-      await database.runAsync(`INSERT INTO episodes (id, series_id, season_number, episode_number, name, display_name, sort_name, stream_url, duration_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, stableId('episode', `${seriesId}:${episode.id}`), seriesId, episode.season, episode.episode, episode.name, displayName, naturalSortKey(displayName), `xtream://series/${episode.id}.${episode.extension}`, episode.durationSeconds);
+      await database.runAsync(`INSERT INTO episodes (id, series_id, season_number, episode_number, name, display_name, sort_name, stream_url, duration_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, xtreamId('episode', `${seriesId}:${episode.id}`), seriesId, episode.season, episode.episode, episode.name, displayName, naturalSortKey(displayName), `xtream://series/${episode.id}.${episode.extension}`, episode.durationSeconds);
+      await retainProviderPayload(database, source.playlist_id, 'episode', xtreamId('episode', `${seriesId}:${episode.id}`), episode.rawPayload ?? episode);
     }
   });
+  invalidateCatalogData();
   return episodes.length;
 }
 

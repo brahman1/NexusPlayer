@@ -1,13 +1,15 @@
 import { getDatabase } from '../storage/database';
-import { deduplicateXtreamCatalog, type XtreamCatalog, type XtreamEpisode } from '../services/xtreamClient';
+import { providerPayloadSql, serializeProviderPayload } from './AggregationRepository';
+import { withPreparedStatements } from '../storage/preparedStatements';
+import { deduplicateXtreamCatalog, type XtreamCatalog, type XtreamEpisode, xtreamArtwork, xtreamRating, xtreamTimestamp } from '../services/xtreamClient';
 import { createEntitySyncReport, type SyncEntity, type XtreamSyncReport } from '../services/xtreamSync';
 import { categoryDisplayName, categorySortKey, channelDisplayName, episodeDisplayName, inferChannelMetadata, mediaDisplayName, naturalSortKey } from '../services/channelPresentation';
-import { stableId } from '../utils/ids';
+import { xtreamId } from '../utils/ids';
 
 type CategoryRecord = SyncEntity & { name: string; kind: 'live' | 'movie' | 'series'; position: number };
 type ChannelRecord = SyncEntity & { categoryId: string | null; name: string; marker: string; tvgId: string | null; logoUrl: string | null };
-type MovieRecord = SyncEntity & { categoryId: string | null; name: string; marker: string; posterUrl: string | null; plot: string | null; releaseYear: number | null; externalId: string };
-type SeriesRecord = SyncEntity & { categoryId: string | null; name: string; posterUrl: string | null; plot: string | null; externalId: string };
+type MovieRecord = SyncEntity & { categoryId: string | null; name: string; marker: string; posterUrl: string | null; plot: string | null; releaseYear: number | null; externalId: string; genre: string | null; rating: number | null; backdropUrl: string | null; addedAt: string | null };
+type SeriesRecord = SyncEntity & { categoryId: string | null; name: string; posterUrl: string | null; plot: string | null; externalId: string; genre: string | null; rating: number | null; backdropUrl: string | null; releaseYear: number | null; addedAt: string | null };
 type EpisodeRecord = SyncEntity & { seriesId: string; season: number; episode: number; name: string; marker: string; duration: number | null };
 
 const signature = (...values: unknown[]) => JSON.stringify(values);
@@ -18,7 +20,7 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
   const categories: CategoryRecord[] = [];
   const categoryIds = new Map<string, string>();
   const addCategories = (items: { category_id: string; category_name: string }[], kind: CategoryRecord['kind']) => items.forEach((item, position) => {
-    const id = stableId('category', `${playlistId}:${kind}:${item.category_id}`);
+    const id = xtreamId('category', `${playlistId}:${kind}:${item.category_id}`);
     const name = item.category_name || 'Sans catégorie';
     categoryIds.set(`${kind}:${item.category_id}`, id);
     categories.push({ id, name, kind, position, signature: signature(name, kind, position) });
@@ -33,7 +35,7 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
     const marker = `xtream://live/${item.stream_id}.${item.container_extension || 'ts'}`;
     const tvgId = item.epg_channel_id || null;
     const logoUrl = item.stream_icon || null;
-    return { id: stableId('channel', `${playlistId}:live:${item.stream_id}`), categoryId, name: item.name, marker, tvgId, logoUrl, signature: signature(categoryId, item.name, marker, tvgId, item.name, logoUrl) };
+    return { id: xtreamId('channel', `${playlistId}:live:${item.stream_id}`), categoryId, name: item.name, marker, tvgId, logoUrl, signature: signature(categoryId, item.name, marker, tvgId, item.name, logoUrl) };
   });
   const movies: MovieRecord[] = clean.vodStreams.map((item) => {
     const categoryId = categoryIds.get(`movie:${item.category_id}`) ?? null;
@@ -41,32 +43,34 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
     const posterUrl = item.stream_icon || null;
     const plot = item.plot || null;
     const releaseYear = Number.parseInt(item.releaseDate?.slice(0, 4) || '', 10) || null;
-    return { id: stableId('movie', `${playlistId}:${item.stream_id}`), categoryId, name: item.name, marker, posterUrl, plot, releaseYear, externalId: String(item.stream_id), signature: signature(categoryId, item.name, marker, posterUrl, plot, releaseYear, String(item.stream_id)) };
+    const genre = item.genre?.trim() || null; const rating = xtreamRating(item.rating); const backdropUrl = xtreamArtwork(item.backdrop_path); const addedAt = xtreamTimestamp(item.added);
+    return { id: xtreamId('movie', `${playlistId}:${item.stream_id}`), categoryId, name: item.name, marker, posterUrl, plot, releaseYear, externalId: String(item.stream_id), genre, rating, backdropUrl, addedAt, signature: signature(categoryId, item.name, marker, posterUrl, plot, releaseYear, String(item.stream_id), genre, rating, backdropUrl, addedAt) };
   });
   const series: SeriesRecord[] = clean.series.map((item) => {
     const categoryId = categoryIds.get(`series:${item.category_id}`) ?? null;
     const posterUrl = item.cover || null;
     const plot = item.plot || null;
-    return { id: stableId('series', `${playlistId}:${item.series_id}`), categoryId, name: item.name, posterUrl, plot, externalId: String(item.series_id), signature: signature(categoryId, item.name, posterUrl, plot, String(item.series_id)) };
+    const genre = item.genre?.trim() || null; const rating = xtreamRating(item.rating); const backdropUrl = xtreamArtwork(item.backdrop_path); const releaseYear = Number.parseInt(item.releaseDate?.slice(0, 4) || '', 10) || null; const addedAt = xtreamTimestamp(item.last_modified);
+    return { id: xtreamId('series', `${playlistId}:${item.series_id}`), categoryId, name: item.name, posterUrl, plot, externalId: String(item.series_id), genre, rating, backdropUrl, releaseYear, addedAt, signature: signature(categoryId, item.name, posterUrl, plot, String(item.series_id), genre, rating, backdropUrl, releaseYear, addedAt) };
   });
   const episodes: EpisodeRecord[] = [...episodeCatalogs.entries()].flatMap(([seriesId, items]) => items.map((item) => {
     const marker = `xtream://series/${item.id}.${item.extension}`;
-    const id = stableId('episode', `${seriesId}:${item.id}`);
+    const id = xtreamId('episode', `${seriesId}:${item.id}`);
     return { id, seriesId, season: item.season, episode: item.episode, name: item.name, marker, duration: item.durationSeconds, signature: signature(seriesId, item.season, item.episode, item.name, marker, item.durationSeconds) };
   }));
 
   const [existingCategories, existingChannels, existingMovies, existingSeries, existingEpisodes] = await Promise.all([
     database.getAllAsync<{ id: string; name: string; kind: string; position: number }>('SELECT id, name, kind, position FROM categories WHERE playlist_id = ?', playlistId),
     database.getAllAsync<{ id: string; category_id: string | null; name: string; stream_url: string; tvg_id: string | null; tvg_name: string | null; logo_url: string | null }>('SELECT id, category_id, name, stream_url, tvg_id, tvg_name, logo_url FROM channels WHERE playlist_id = ?', playlistId),
-    database.getAllAsync<{ id: string; category_id: string | null; name: string; stream_url: string; poster_url: string | null; plot: string | null; release_year: number | null; external_id: string | null }>('SELECT id, category_id, name, stream_url, poster_url, plot, release_year, external_id FROM movies WHERE playlist_id = ?', playlistId),
-    database.getAllAsync<{ id: string; category_id: string | null; name: string; poster_url: string | null; plot: string | null; external_id: string | null }>('SELECT id, category_id, name, poster_url, plot, external_id FROM series WHERE playlist_id = ?', playlistId),
+    database.getAllAsync<{ id: string; category_id: string | null; name: string; stream_url: string; poster_url: string | null; plot: string | null; release_year: number | null; external_id: string | null; genre: string | null; rating: number | null; backdrop_url: string | null; added_at: string | null }>('SELECT id, category_id, name, stream_url, poster_url, plot, release_year, external_id, genre, rating, backdrop_url, added_at FROM movies WHERE playlist_id = ?', playlistId),
+    database.getAllAsync<{ id: string; category_id: string | null; name: string; poster_url: string | null; plot: string | null; external_id: string | null; genre: string | null; rating: number | null; backdrop_url: string | null; release_year: number | null; added_at: string | null }>('SELECT id, category_id, name, poster_url, plot, external_id, genre, rating, backdrop_url, release_year, added_at FROM series WHERE playlist_id = ?', playlistId),
     database.getAllAsync<{ id: string; series_id: string; season_number: number; episode_number: number; name: string; stream_url: string; duration_seconds: number | null }>('SELECT ep.* FROM episodes ep JOIN series s ON s.id = ep.series_id WHERE s.playlist_id = ?', playlistId),
   ]);
   const snapshots = {
     categories: existingCategories.map((x) => ({ id: x.id, signature: signature(x.name, x.kind, x.position) })),
     channels: existingChannels.map((x) => ({ id: x.id, signature: signature(x.category_id, x.name, x.stream_url, x.tvg_id, x.tvg_name, x.logo_url) })),
-    movies: existingMovies.map((x) => ({ id: x.id, signature: signature(x.category_id, x.name, x.stream_url, x.poster_url, x.plot, x.release_year, x.external_id) })),
-    series: existingSeries.map((x) => ({ id: x.id, signature: signature(x.category_id, x.name, x.poster_url, x.plot, x.external_id) })),
+    movies: existingMovies.map((x) => ({ id: x.id, signature: signature(x.category_id, x.name, x.stream_url, x.poster_url, x.plot, x.release_year, x.external_id, x.genre, x.rating, x.backdrop_url, x.added_at) })),
+    series: existingSeries.map((x) => ({ id: x.id, signature: signature(x.category_id, x.name, x.poster_url, x.plot, x.external_id, x.genre, x.rating, x.backdrop_url, x.release_year, x.added_at) })),
     episodes: existingEpisodes.map((x) => ({ id: x.id, signature: signature(x.series_id, x.season_number, x.episode_number, x.name, x.stream_url, x.duration_seconds) })),
   };
   const report: XtreamSyncReport = {
@@ -78,15 +82,21 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
   };
   const incomingEpisodeIds = new Set(episodes.map((item) => item.id));
 
-  const statements = await Promise.all([
-    database.prepareAsync(`INSERT INTO categories (id, playlist_id, name, display_name, sort_name, kind, position) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, kind=excluded.kind, position=excluded.position`),
-    database.prepareAsync(`INSERT INTO channels (id, playlist_id, category_id, name, display_name, sort_name, stream_url, tvg_id, tvg_name, logo_url, language, country) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, tvg_id=excluded.tvg_id, tvg_name=excluded.tvg_name, logo_url=excluded.logo_url, language=excluded.language, country=excluded.country`),
-    database.prepareAsync(`INSERT INTO movies (id, playlist_id, category_id, name, display_name, sort_name, stream_url, poster_url, plot, release_year, external_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, poster_url=excluded.poster_url, plot=excluded.plot, release_year=excluded.release_year, external_id=excluded.external_id`),
-    database.prepareAsync(`INSERT INTO series (id, playlist_id, category_id, name, display_name, sort_name, poster_url, plot, external_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, poster_url=excluded.poster_url, plot=excluded.plot, external_id=excluded.external_id`),
-    database.prepareAsync(`INSERT INTO episodes (id, series_id, season_number, episode_number, name, display_name, sort_name, stream_url, duration_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET season_number=excluded.season_number, episode_number=excluded.episode_number, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, duration_seconds=excluded.duration_seconds`),
-  ]);
-  try {
-    await database.withTransactionAsync(async () => {
+  const write = async (database: Awaited<ReturnType<typeof getDatabase>>) => withPreparedStatements(database, [
+    `INSERT INTO categories (id, playlist_id, name, display_name, sort_name, kind, position) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, kind=excluded.kind, position=excluded.position`,
+    `INSERT INTO channels (id, playlist_id, category_id, name, display_name, sort_name, stream_url, tvg_id, tvg_name, logo_url, language, country) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, tvg_id=excluded.tvg_id, tvg_name=excluded.tvg_name, logo_url=excluded.logo_url, language=excluded.language, country=excluded.country`,
+    `INSERT INTO movies (id, playlist_id, category_id, name, display_name, sort_name, stream_url, poster_url, plot, release_year, external_id, genre, rating, backdrop_url, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, poster_url=excluded.poster_url, plot=excluded.plot, release_year=excluded.release_year, external_id=excluded.external_id, genre=excluded.genre, rating=excluded.rating, backdrop_url=excluded.backdrop_url, added_at=excluded.added_at`,
+    `INSERT INTO series (id, playlist_id, category_id, name, display_name, sort_name, poster_url, plot, external_id, genre, rating, backdrop_url, release_year, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, poster_url=excluded.poster_url, plot=excluded.plot, external_id=excluded.external_id, genre=excluded.genre, rating=excluded.rating, backdrop_url=excluded.backdrop_url, release_year=excluded.release_year, added_at=excluded.added_at`,
+    `INSERT INTO episodes (id, series_id, season_number, episode_number, name, display_name, sort_name, stream_url, duration_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET season_number=excluded.season_number, episode_number=excluded.episode_number, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, duration_seconds=excluded.duration_seconds`,
+    providerPayloadSql,
+  ], async (statements) => {
+      for (const [kind, items] of [['channel', catalog.liveStreams], ['movie', catalog.vodStreams], ['series', catalog.series]] as const) {
+        for (const item of items) {
+          const provider = 'series_id' in item ? item.series_id : item.stream_id;
+          const id = xtreamId(kind, kind === 'channel' ? `${playlistId}:live:${provider}` : `${playlistId}:${provider}`);
+          await statements[5]!.executeAsync(playlistId, kind, id, serializeProviderPayload((item as unknown as { rawPayload?: unknown }).rawPayload ?? item));
+        }
+      }
       for (const item of categories) await statements[0]!.executeAsync(item.id, playlistId, item.name, categoryDisplayName(item.name, item.kind), categorySortKey(item.name, item.kind), item.kind, item.position);
       for (const item of channels) {
         const displayName = channelDisplayName(item.name);
@@ -96,16 +106,17 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
       }
       for (const item of movies) {
         const displayName = mediaDisplayName(item.name);
-        await statements[2]!.executeAsync(item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.marker, item.posterUrl, item.plot, item.releaseYear, item.externalId);
+        await statements[2]!.executeAsync(item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.marker, item.posterUrl, item.plot, item.releaseYear, item.externalId, item.genre, item.rating, item.backdropUrl, item.addedAt);
       }
       for (const item of series) {
         const displayName = mediaDisplayName(item.name);
-        await statements[3]!.executeAsync(item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.posterUrl, item.plot, item.externalId);
+        await statements[3]!.executeAsync(item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.posterUrl, item.plot, item.externalId, item.genre, item.rating, item.backdropUrl, item.releaseYear, item.addedAt);
       }
       for (const item of episodes) {
         const displayName = episodeDisplayName(item.name, item.season, item.episode);
         await statements[4]!.executeAsync(item.id, item.seriesId, item.season, item.episode, item.name, displayName, naturalSortKey(displayName), item.marker, item.duration);
       }
+      for (const [seriesId, items] of episodeCatalogs) for (const item of items) await statements[5]!.executeAsync(playlistId, 'episode', xtreamId('episode', `${seriesId}:${item.id}`), serializeProviderPayload(item.rawPayload ?? item));
       await deleteMissing(database, 'channels', playlistId, snapshots.channels, new Set(channels.map((x) => x.id)));
       await deleteMissing(database, 'movies', playlistId, snapshots.movies, new Set(movies.map((x) => x.id)));
       await deleteMissing(database, 'series', playlistId, snapshots.series, new Set(series.map((x) => x.id)));
@@ -113,10 +124,9 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
       await deleteMissing(database, 'categories', playlistId, snapshots.categories, new Set(categories.map((x) => x.id)));
       const now = new Date().toISOString();
       await database.runAsync(`UPDATE playlists SET updated_at = ?, last_synced_at = ?, channel_count = ?, sync_status = 'ready', last_error = NULL WHERE id = ?`, now, now, channels.length, playlistId);
-    });
-  } finally {
-    await Promise.all(statements.map((statement) => statement.finalizeAsync()));
-  }
+  });
+  if (database.withExclusiveTransactionAsync) await database.withExclusiveTransactionAsync(tx => write(tx as typeof database));
+  else await database.withTransactionAsync(() => write(database));
   return report;
 }
 

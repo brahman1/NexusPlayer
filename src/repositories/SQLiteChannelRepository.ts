@@ -1,6 +1,6 @@
 import { getDatabase } from '../storage/database';
 import type { Category, Channel } from '../types/domain';
-import { inferChannelMetadata, localizeCategoryDisplayName, localizePresentationName } from '../services/channelPresentation';
+import { channelDisplayName, inferChannelMetadata, localizeCategoryDisplayName, localizePresentationName } from '../services/channelPresentation';
 import { getAppLanguage } from '../i18n';
 import { categorySearchTerms, parseContentSearchIntent, type ContentQuality } from '../services/contentTaxonomy';
 
@@ -92,7 +92,7 @@ function mapChannel(row: ChannelRow): Channel {
     playlistId: row.playlist_id,
     categoryId: row.category_id,
     name: row.name,
-    displayName: localizePresentationName(row.display_name || row.name, getAppLanguage()),
+    displayName: localizePresentationName(channelDisplayName(row.name), getAppLanguage()),
     streamUrl: row.stream_url,
     tvgId: row.tvg_id,
     tvgName: row.tvg_name,
@@ -228,6 +228,18 @@ export class SQLiteChannelRepository {
   async setFavorite(id: string, favorite: boolean) {
     const database = await getDatabase();
     await database.runAsync('UPDATE channels SET is_favorite = ? WHERE id = ?', favorite ? 1 : 0, id);
+  }
+
+  async setFavorites(ids: string[], favorite: boolean) {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return;
+    const database = await getDatabase();
+    await database.withExclusiveTransactionAsync(async (database) => {
+      for (let offset = 0; offset < unique.length; offset += 500) {
+        const chunk = unique.slice(offset, offset + 500);
+        await database.runAsync(`UPDATE channels SET is_favorite = ? WHERE id IN (${chunk.map(() => '?').join(',')})`, favorite ? 1 : 0, ...chunk);
+      }
+    });
   }
 
   async markWatched(id: string) {
