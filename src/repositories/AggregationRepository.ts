@@ -1,0 +1,688 @@
+import { getDatabase } from '../storage/database';
+import { normalizeOffThread } from '../aggregation/worker';
+import { aggregationRules } from '../aggregation/rules';
+import { decideMatch } from '../aggregation/matching';
+import { CHANNEL_DIRECTORY_VERSION, lookupChannel, correctionKey } from '../services/channelDirectory';
+import type { CanonicalContent, MatchDecision, NormalizedContent, RawContent, UserOverride } from '../aggregation/models';
+import { invalidateCatalogData } from '../services/catalogInvalidation';
+import { catalogParental } from '../storage/catalogParental';
+import { enrichMetadata, metadataRequestCount } from '../storage/metadataAccess';
+import type { EnrichmentResult } from '../aggregation/enrichment';
+import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
+import type { CatalogOverview } from './CatalogRepository';
+import { parseContentSearchIntent } from '../services/contentTaxonomy';
+
+type DB = Awaited<ReturnType<typeof getDatabase>>;
+type Row = { id: string; playlist_id: string; name: string; kind: RawContent['legacyKind']; category: string; source_kind: string;
+  url: string | null; provider_id: string | null; language: string | null; country: string | null; year: number | null;
+  genre: string | null; season: number | null; episode: number | null; parent_id: string | null; parent_name: string | null;
+  duration: number | null; tvg_id: string | null; payload: string | null; page_key: string; is_favorite: number };
+export type AggregationMetrics = { processed: number; unchanged: number; created: number; merged: number; proposed: number; unresolved: number;
+  externalRequests: number; elapsedMs: number; stages: Record<string, number>; complete: boolean };
+const emptyMetrics = (): AggregationMetrics => ({ processed: 0, unchanged: 0, created: 0, merged: 0, proposed: 0, unresolved: 0, externalRequests: 0, elapsedMs: 0, stages: {}, complete: false });
+let pending: Promise<AggregationMetrics> | null = null;
+let lastMetrics = emptyMetrics();
+let lastRevision = '';
+let lastProgressAt=0;
+const pause = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+const tmdbGenreIds:Record<number,string>={28:'action',12:'adventure',16:'animation',35:'comedy',80:'crime',99:'documentary',18:'drama',10751:'family',14:'fantasy',36:'history',27:'horror',10402:'music',9648:'thriller',10749:'romance',878:'scifi',53:'thriller',10752:'war',10759:'action',10762:'kids',10765:'scifi',10768:'war'};
+async function assignVerifiedGenres(db:DB,id:string,genres:unknown){
+  if(Array.isArray(genres))for(const genre of genres)if(genre&&typeof genre==='object'&&'id'in genre){const category=tmdbGenreIds[Number(genre.id)];if(category)await db.runAsync("INSERT OR IGNORE INTO canonical_assignments VALUES(?,?,'tmdb',100)",id,category);}
+}
+
+// JSON tuples are collision-free keys; no 32-bit title hash becomes a real identity.
+export const aggregationSourceId = (playlist: string, kind: string, id: string) => JSON.stringify([playlist, kind, id]);
+export function legacyCatalogVisibility(alias:string,kind:'movie'|'series'|'channel'){
+  if(catalogParental.allowed())return'1=1';
+  let folder='category.name';
+  for(const separator of ['#','|',':','/','_','-','[',']'])folder=`REPLACE(${folder},'${separator}',' ')`;
+  const label=`(' '||UPPER(${folder})||' ')`;
+  return `NOT EXISTS(SELECT 1 FROM categories category WHERE category.id=${alias}.category_id AND (${['XXX','ADULT','ADULTS','ADULTE','ADULTES','18+'].map(word=>`${label} LIKE '% ${word} %'`).join(' OR ')})) AND NOT EXISTS(SELECT 1 FROM aggregation_payloads raw WHERE raw.legacy_id=${alias}.id AND raw.kind='${kind}' AND json_extract(raw.payload,'$.is_adult') IN(1,'1'))`;
+}
+export const providerPayloadSql = `INSERT INTO aggregation_payloads(playlist_id,kind,legacy_id,payload) VALUES(?,?,?,?)
+    ON CONFLICT(playlist_id,kind,legacy_id) DO UPDATE SET payload=excluded.payload`;
+export function serializeProviderPayload(payload: unknown) {
+  const value = JSON.stringify(payload);
+  if (value.length > 128_000) throw new Error('Provider metadata record exceeds limit');
+  return value;
+}
+export async function retainProviderPayload(db: DB, playlist: string, kind: string, id: string, payload: unknown) {
+  await db.runAsync(providerPayloadSql, playlist, kind, id, serializeProviderPayload(payload));
+}
+
+function parsePayload(value: string | null): Record<string, unknown> {
+  try { const parsed: unknown = JSON.parse(value ?? '{}'); return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}; } catch { return {}; }
+}
+async function revision(db: DB) {
+  return JSON.stringify([liveCatalogPreferences.revision(), await db.getFirstAsync(`SELECT c.value AS catalog, a.value AS payloads,
+    (SELECT json_group_array(json_object('id',id,'kind',source_kind)) FROM (SELECT id,source_kind FROM playlists ORDER BY id)) AS sources
+    FROM catalog_revision c CROSS JOIN aggregation_clock a`)]);
+}
+const legacySections = [`
+ SELECT '0:'||m.id AS page_key,m.id,m.playlist_id,m.name,'channel' AS kind,m.stream_url AS url,NULL AS provider_id,m.language,m.country,
+   NULL AS year,NULL AS genre,NULL AS season,NULL AS episode,NULL AS parent_id,NULL AS parent_name,NULL AS duration,m.tvg_id,m.is_favorite FROM channels m
+ `,`SELECT '1:'||m.id AS page_key,m.id,m.playlist_id,m.name,'movie' AS kind,m.stream_url AS url,m.external_id AS provider_id,NULL AS language,NULL AS country,m.release_year AS year,m.genre,NULL AS season,NULL AS episode,NULL AS parent_id,NULL AS parent_name,NULL AS duration,NULL AS tvg_id,m.is_favorite FROM movies m
+   WHERE NOT EXISTS(SELECT 1 FROM aggregation_materialized x WHERE x.kind='movie' AND x.legacy_id=m.id)
+ `,`SELECT '2:'||m.id AS page_key,m.id,m.playlist_id,m.name,'series' AS kind,NULL AS url,m.external_id AS provider_id,NULL AS language,NULL AS country,m.release_year AS year,m.genre,NULL AS season,NULL AS episode,NULL AS parent_id,NULL AS parent_name,NULL AS duration,NULL AS tvg_id,m.is_favorite FROM series m
+   WHERE NOT EXISTS(SELECT 1 FROM aggregation_materialized x WHERE x.kind='series' AND x.legacy_id=m.id)
+ `,`SELECT '3:'||m.id AS page_key,m.id,s.playlist_id,m.name,'episode' AS kind,m.stream_url AS url,NULL AS provider_id,NULL AS language,NULL AS country,s.release_year AS year,s.genre,m.season_number AS season,m.episode_number AS episode,m.series_id AS parent_id,s.name AS parent_name,m.duration_seconds AS duration,NULL AS tvg_id,0 AS is_favorite FROM episodes m JOIN series s ON s.id=m.series_id
+   WHERE NOT EXISTS(SELECT 1 FROM aggregation_materialized x WHERE x.kind='episode' AND x.legacy_id=m.id)`];
+
+async function page(db: DB, cursor: string, limit: number): Promise<Row[]> {
+  const rows:Row[]=[];
+  const first=cursor?Number(cursor[0]):0;
+  for(let section=first;section<legacySections.length&&rows.length<limit;section++){
+  const values=await db.getAllAsync<Row>(`WITH raw AS (${legacySections[section]}) SELECT raw.*,p.source_kind,
+    COALESCE(c.name,'') AS category,pl.payload FROM raw JOIN playlists p ON p.id=raw.playlist_id
+    LEFT JOIN aggregation_payloads pl ON pl.playlist_id=raw.playlist_id AND pl.kind=raw.kind AND pl.legacy_id=raw.id
+    LEFT JOIN categories c ON c.id=CASE raw.kind
+      WHEN 'channel' THEN (SELECT category_id FROM channels WHERE id=raw.id)
+      WHEN 'movie' THEN (SELECT category_id FROM movies WHERE id=raw.id)
+      WHEN 'series' THEN (SELECT category_id FROM series WHERE id=raw.id) END
+    WHERE raw.id>? ORDER BY raw.id LIMIT ?`,section===first?cursor.slice(2):'',limit-rows.length);
+    rows.push(...values);
+  }
+  return rows;
+}
+function rawContent(row: Row): RawContent {
+  const payload = parsePayload(row.payload);
+  return { sourceId: aggregationSourceId(row.playlist_id, row.kind, row.id), playlistId: row.playlist_id,
+    legacyKind: row.kind, legacyId: row.id, sourceKind: row.source_kind, providerId: row.provider_id,
+    name: row.name, category: row.category, url: row.url ?? undefined, tvgId: row.tvg_id,
+    language: row.source_kind === 'xtream' ? null : row.language, country:row.source_kind==='xtream'?null:row.country,
+    year: row.year, genre: row.genre, season: row.season, episode: row.episode,
+    duration: row.duration, parentId: row.parent_id, payload: { ...payload, parentName: row.parent_name } };
+}
+async function insertCanonical(db: DB, id: string, value: NormalizedContent, parent: string | null) {
+  const existing = await db.getFirstAsync<{ status: string; metadata_json: string }>('SELECT status,metadata_json FROM canonical_contents WHERE id=?', id);
+  if (existing?.status === 'verified') {
+    const verified = JSON.parse(existing.metadata_json) as NormalizedContent;
+    for (const [key, field] of Object.entries(verified.metadata)) if (field.verified && value.metadata[key]?.origin !== 'user') value.metadata[key] = field;
+    const enriched=verified.metadata.enrichment?.value as Record<string,unknown>|undefined;
+    if(value.metadata.title?.origin!=='user'&&typeof enriched?.title==='string')value.metadata.title={value:enriched.title,origin:'tmdb',confidence:100,verified:true};
+    if (value.metadata.title?.verified) { value.title = String(value.metadata.title.value); value.key = value.title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+    if (value.metadata.year?.verified&&typeof value.metadata.year.value==='number') value.year = value.metadata.year.value;
+  }
+  const now = new Date().toISOString();
+  await db.runAsync(`INSERT INTO canonical_contents(id,kind,title,search_key,release_year,parent_id,season_number,episode_number,episode_end,metadata_json,status,adult,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?, ?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,search_key=excluded.search_key,
+    release_year=excluded.release_year,parent_id=excluded.parent_id,season_number=excluded.season_number,episode_number=excluded.episode_number,
+    episode_end=excluded.episode_end,metadata_json=excluded.metadata_json,adult=excluded.adult,updated_at=excluded.updated_at`,
+  id, value.kind, value.title, value.key, value.year, parent, value.season, value.episode, value.episodeEnd,
+  JSON.stringify(value), 'unresolved', value.adult ? 1 : 0, now, now);
+}
+
+async function materializeM3u(db: DB, raw: RawContent, value: NormalizedContent, canonicalId: string, parent: string | null) {
+  if (raw.legacyKind !== 'channel' || value.kind === 'live' || value.kind === 'unresolved') return { kind: raw.legacyKind, id: raw.legacyId };
+  const id = `m3u-${value.kind}:${raw.legacyId}`;
+  if (value.kind === 'movie') {
+    await db.runAsync(`INSERT INTO movies(id,playlist_id,name,display_name,sort_name,stream_url,release_year) VALUES(?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET name=excluded.name,display_name=excluded.display_name,sort_name=excluded.sort_name,stream_url=excluded.stream_url,release_year=excluded.release_year`,
+    id, raw.playlistId, raw.name, value.title, value.key, raw.url ?? '', value.year);
+  } else if (value.kind === 'series') {
+    await db.runAsync(`INSERT INTO series(id,playlist_id,name,display_name,sort_name) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,display_name=excluded.display_name,sort_name=excluded.sort_name`, id, raw.playlistId, raw.name, value.title, value.key);
+  } else {
+    const linkedSeries=parent?await db.getFirstAsync<{legacy_id:string}>(`SELECT legacy_id FROM aggregation_sources WHERE canonical_id=? AND playlist_id=? AND origin_kind='materialized-series' LIMIT 1`,parent,raw.playlistId):null;
+    const seriesId = linkedSeries?.legacy_id??`m3u-series:${raw.playlistId}:${parent ?? canonicalId}`;
+    await db.runAsync(`INSERT INTO series(id,playlist_id,name,display_name,sort_name) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name`,
+      seriesId, raw.playlistId, value.seriesTitle ?? value.title, value.seriesTitle ?? value.title, value.key);
+    await db.runAsync(`INSERT OR IGNORE INTO aggregation_materialized(kind,legacy_id,source_id) VALUES('series',?,?)`, seriesId, raw.sourceId);
+    if (parent) {
+      const seriesSource = aggregationSourceId(raw.playlistId,'materialized-series',seriesId);
+      await db.runAsync(`INSERT INTO aggregation_sources(id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,canonical_id,raw_json,normalized_json,decision_json,fingerprint)
+        VALUES(?,?,'materialized-series',?,'series',?,?,'{}',?,'{}','') ON CONFLICT(id) DO UPDATE SET available=1,normalized_json=excluded.normalized_json`, seriesSource, raw.playlistId, seriesId, seriesId, parent, JSON.stringify({ ...value, kind: 'series', title: value.seriesTitle ?? value.title }));
+    }
+    await db.runAsync(`INSERT INTO episodes(id,series_id,season_number,episode_number,name,display_name,sort_name,stream_url) VALUES(?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET season_number=excluded.season_number,episode_number=excluded.episode_number,name=excluded.name,display_name=excluded.display_name,stream_url=excluded.stream_url`,
+    id, seriesId, value.season ?? -1, value.episode ?? -1, raw.name, raw.name, value.key, raw.url ?? '');
+  }
+  await db.runAsync(`INSERT OR IGNORE INTO aggregation_materialized(kind,legacy_id,source_id) VALUES(?,?,?)`, value.kind, id, raw.sourceId);
+  return { kind: value.kind as RawContent['legacyKind'], id };
+}
+
+export class AggregationRepository {
+  async ready() {
+    const db = await getDatabase();
+    const job = await db.getFirstAsync<{ status: string; has_index?: number }>('SELECT status,has_index FROM aggregation_jobs WHERE id=1');
+    return Boolean(job?.has_index || job?.status === 'ready');
+  }
+  async catalogPage(kind: 'movie' | 'series', filter: { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; preferredThemes?:string[]; preferredCountries?:string[]; availability?: 'available' | 'unavailable' | 'all' } = {}, offset = 0, limit = 48) {
+    const db = await getDatabase();
+    const clauses = ['c.kind=?', catalogParental.allowed() ? '1=1' : 'c.adult=0', `${filter.hidden?'':'NOT '}EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)`];
+    const params: (string | number)[] = [kind];
+    if (filter.query?.trim()) {
+      const term = filter.query.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      for (const token of term.split(/\s+/).slice(0, 12)) {
+        clauses.push(`(c.search_key LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM aggregation_sources alias WHERE alias.canonical_id=c.id AND json_extract(alias.raw_json,'$.name') LIKE ? ESCAPE '\\'))`);
+        const escaped = `%${token.replace(/[\\%_]/g, '\\$&')}%`; params.push(escaped, escaped);
+      }
+    }
+    const categories = filter.categoryIds ?? (filter.categoryId ? [filter.categoryId] : []);
+    if (categories.length) {
+      clauses.push(`EXISTS(SELECT 1 FROM canonical_assignments a JOIN canonical_categories category ON category.id=a.category_id WHERE a.canonical_id=c.id AND category.hidden=0 AND COALESCE(category.merged_into,category.id) IN (${categories.map(() => '?').join(',')}))`); params.push(...categories);
+    }
+    if (filter.favorites) clauses.push('COALESCE(u.is_favorite,0)=1');
+    if (filter.year) { clauses.push('c.release_year=?'); params.push(filter.year); }
+    if (filter.unclassified) clauses.push(`EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id='other')`);
+    const sourceConditions = [filter.availability === 'all' ? '1=1' : filter.availability === 'unavailable' ? `s.available=0 AND NOT EXISTS(SELECT 1 FROM aggregation_sources online WHERE online.canonical_id=s.canonical_id AND online.available=1)` : 's.available=1'];
+    if (filter.sourceId) { sourceConditions.push('s.playlist_id=?'); params.push(filter.sourceId); }
+    for (const key of ['country', 'language', 'quality'] as const) if (filter[key]) { sourceConditions.push(`json_extract(s.normalized_json,'$.${key}')=?`); params.push(filter[key]!); }
+    const where = `WHERE ${clauses.join(' AND ')}`;
+    const table = kind === 'movie' ? 'movies' : 'series';
+    // A small indexed source lookup per selected identity avoids materializing raw JSON
+    // and ranking every source for every rail/page.
+    const base = `FROM canonical_contents c JOIN aggregation_sources s ON s.id=(SELECT s.id FROM aggregation_sources s WHERE s.canonical_id=c.id AND ${sourceConditions.join(' AND ')} ORDER BY s.available DESC,s.priority DESC,s.id LIMIT 1) LEFT JOIN ${table} m ON m.id=s.legacy_id LEFT JOIN canonical_user_state u ON u.canonical_id=c.id ${where}`;
+    // Parameters in the CTE precede the content filters in SQL.
+    const sourceParams = params.splice(clauses.reduce((count, clause) => count + (clause.match(/\?/g)?.length ?? 0), 0));
+    const bindings = [...sourceParams, ...params];
+    const prefer=filter.preferredThemes?.slice(0,30)??[],countries=filter.preferredCountries?.slice(0,30)??[];
+    const orderParams=[...prefer,...countries];
+    const order=prefer.length||countries.length?`(COALESCE(u.is_favorite,0)*100 + ${prefer.length?`CASE WHEN EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id IN(${prefer.map(()=>'?').join(',')})) THEN 35 ELSE 0 END`:'0'} + ${countries.length?`CASE WHEN json_extract(s.normalized_json,'$.country') IN(${countries.map(()=>'?').join(',')}) THEN 5 ELSE 0 END`:'0'}) DESC,`:'';
+    const [items, count] = await Promise.all([
+      db.getAllAsync<{ id: string; canonicalId: string; name: string; posterUrl: string | null; backdropUrl: string | null; year: number | null; plot: string | null; genre: string | null; rating: number | null; sourceCount: number; available: number; identificationStatus: string }>(`SELECT s.legacy_id AS id,c.id AS canonicalId,c.title AS name,m.poster_url AS posterUrl,m.backdrop_url AS backdropUrl,c.release_year AS year,m.plot,s.available,
+        (SELECT GROUP_CONCAT(DISTINCT a.category_id) FROM canonical_assignments a WHERE a.canonical_id=c.id) AS genre,m.rating,(SELECT COUNT(*) FROM aggregation_sources variants WHERE variants.canonical_id=c.id AND variants.available=1) AS sourceCount,c.status AS identificationStatus ${base}
+        ORDER BY ${order}${filter.recent ? 'c.release_year DESC,c.updated_at DESC,' : ''}c.search_key,c.id LIMIT ? OFFSET ?`, ...bindings,...orderParams, Math.min(200, Math.max(1, limit)), Math.max(0, offset)),
+      db.getFirstAsync<{ total: number }>(`SELECT COUNT(*) AS total FROM canonical_contents c LEFT JOIN canonical_user_state u ON u.canonical_id=c.id ${where} AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND ${sourceConditions.join(' AND ')})`, ...params,...sourceParams),
+    ]);
+    return { items, total: count?.total ?? 0 };
+  }
+  async catalogOverview(kind: 'movie' | 'series', language: 'fr' | 'en'): Promise<CatalogOverview> {
+    const db = await getDatabase();
+    const clock=await db.getFirstAsync<{value:number}>('SELECT value FROM aggregation_presentation_clock WHERE id=1');
+    const cacheKey=`canonical-overview:${kind}:${language}:${catalogParental.allowed()}`;
+    const version=`${aggregationRules.version}:${clock?.value??0}`;
+    try{const cached=await db.getFirstAsync<{payload:string}>('SELECT payload FROM catalog_snapshots WHERE cache_key=? AND revision=?',cacheKey,version);if(cached){const parsed=JSON.parse(cached.payload) as CatalogOverview;if(Array.isArray(parsed.groups)&&Array.isArray(parsed.recent)&&Number.isFinite(parsed.total))return parsed;}}catch{/* Disposable cache only. */}
+    const categories = await db.getAllAsync<{ id: string; name: string; count: number }>(`SELECT COALESCE(category.merged_into,category.id) AS id,
+      CASE ? WHEN 'fr' THEN target.label_fr ELSE target.label_en END AS name,COUNT(DISTINCT c.id) AS count
+      FROM canonical_assignments a JOIN canonical_contents c ON c.id=a.canonical_id
+      JOIN canonical_categories category ON category.id=a.category_id JOIN canonical_categories target ON target.id=COALESCE(category.merged_into,category.id)
+      WHERE c.kind=? AND ${catalogParental.allowed()?'1=1':'c.adult=0'} AND category.hidden=0 AND target.hidden=0
+      AND NOT EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)
+      AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND s.available=1)
+      GROUP BY COALESCE(category.merged_into,category.id) ORDER BY count DESC,id LIMIT 32`, language, kind);
+    const groups = [];
+    for (const category of categories) groups.push({ ...category, categoryIds: [category.id], preview: (await this.catalogPage(kind, { categoryId: category.id }, 0, 12)).items });
+    const recent = await this.catalogPage(kind, { recent: true }, 0, 18);
+    const result={ total: recent.total, groups, collections: groups, recent: recent.items, themes: categories.map(c => ({ ...c, categoryIds: [c.id] })), countries: [] };
+    const after=await db.getFirstAsync<{value:number}>('SELECT value FROM aggregation_presentation_clock WHERE id=1');
+    if(after?.value===clock?.value)await db.runAsync('INSERT INTO catalog_snapshots(cache_key,revision,payload) VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET revision=excluded.revision,payload=excluded.payload',cacheKey,version,JSON.stringify(result)).catch(()=>undefined);
+    return result;
+  }
+  async ensure(): Promise<AggregationMetrics> {
+    if (pending) return pending;
+    pending = (async () => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try { return await this.rebuild(); }
+        catch (error) { if (!(error instanceof Error) || error.message !== 'Catalog changed during aggregation' || attempt === 2) throw error; }
+      }
+      throw new Error('Catalog changed during aggregation');
+    })().catch(async error => {
+      const db = await getDatabase();
+      await db.runAsync(`UPDATE aggregation_jobs SET status='error' WHERE id=1`).catch(() => undefined);
+      throw error;
+    }).finally(() => { pending = null; });
+    return pending;
+  }
+  private async rebuild() {
+    const db = await getDatabase();
+    const current = `${aggregationRules.version}:${CHANNEL_DIRECTORY_VERSION}:${await revision(db)}`;
+    const job = await db.getFirstAsync<{ revision: string; status: string; cursor: string }>('SELECT * FROM aggregation_jobs WHERE id=1');
+    if (current === lastRevision && job?.status === 'ready') return lastMetrics;
+    if (job?.revision === current && job.status === 'ready') { lastRevision = current; return { ...lastMetrics, complete: true }; }
+    const metrics = emptyMetrics(), started = Date.now();
+    const legacyCorrections = liveCatalogPreferences.read();
+    let cursor = job?.revision === current && job.status === 'running' ? job.cursor : '';
+    for (const category of aggregationRules.categories) await db.runAsync(`INSERT INTO canonical_categories(id,label_fr,label_en,axis) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING`, category.id, category.fr, category.en, category.axis);
+    await db.runAsync(`UPDATE aggregation_jobs SET revision=?,cursor=?,status='running' WHERE id=1`, current, cursor);
+    let expectedRevision = await revision(db);
+    while (true) {
+      const batchRevision = await revision(db);
+      if (batchRevision !== expectedRevision) throw new Error('Catalog changed during aggregation');
+      const readAt = Date.now();
+      const rows = await page(db, cursor, 128);
+      metrics.stages.ingestion = (metrics.stages.ingestion ?? 0) + Date.now() - readAt;
+      if (!rows.length) break;
+      const parseAt = Date.now();
+      const raws = rows.map(rawContent);
+      const fingerprints=raws.map(raw=>JSON.stringify([aggregationRules.version,CHANNEL_DIRECTORY_VERSION,raw,raw.legacyKind==='channel'?legacyCorrections[correctionKey(raw.playlistId,raw.legacyId)]:null]));
+      const previousRows=await db.getAllAsync<{id:string;canonical_id:string;fingerprint:string}>(`SELECT id,canonical_id,fingerprint FROM aggregation_sources WHERE id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId));
+      const previousById=new Map(previousRows.map(row=>[row.id,row]));
+      const changed=raws.filter((raw,i)=>previousById.get(raw.sourceId)?.fingerprint!==fingerprints[i]);
+      metrics.stages.parsing = (metrics.stages.parsing ?? 0) + Date.now() - parseAt;
+      const normalizationAt = Date.now();
+      const processed = changed.length?await normalizeOffThread(changed, aggregationRules):{contents:[],stages:{normalization:0,classification:0}};
+      const values = new Map(changed.map((raw,i)=>[raw.sourceId,processed.contents[i]!]));
+      metrics.stages.workerRoundTrip = (metrics.stages.workerRoundTrip ?? 0) + Date.now() - normalizationAt;
+      for (const [stage, duration] of Object.entries(processed.stages)) metrics.stages[stage] = (metrics.stages[stage] ?? 0) + duration;
+      const persist = async (tx: DB) => {
+        if (await revision(tx) !== batchRevision) {
+          await tx.runAsync("UPDATE aggregation_jobs SET cursor='',status='pending' WHERE id=1");
+          throw new Error('Catalog changed during aggregation');
+        }
+        for (let i = 0; i < raws.length; i++) {
+          const raw = raws[i]!, row = rows[i]!;
+          let previous=previousById.get(raw.sourceId)??null;
+          const fingerprint=fingerprints[i]!;
+          if(previous?.fingerprint===fingerprint){metrics.unchanged++;continue;}
+          const value=values.get(raw.sourceId)!;
+          const reference = value.kind === 'live' ? lookupChannel(value.title) : null;
+          if (reference) {
+            value.title = reference.name;
+            value.key=reference.name.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}+]+/gu,' ').trim().replace(/\s+/g,' ');
+            value.edition=reference.id;
+            if(!value.country&&reference.country){value.country=reference.country;value.metadata.country={value:reference.country,origin:'directory',confidence:90,verified:false};}
+            value.metadata.directory={value:reference.id,origin:'directory',confidence:95,verified:false};
+            value.genres = [reference.theme, ...value.genres.filter(g => g !== 'other' && g !== reference.theme)];
+            value.metadata.title = { value: value.title, origin: 'directory', confidence: 95, verified: false };
+          }
+          const legacyCorrection = raw.legacyKind === 'channel' ? legacyCorrections[correctionKey(raw.playlistId, raw.legacyId)] : null;
+          let parent: string | null = null;
+          if (value.kind === 'episode') {
+            parent = raw.parentId ? (await tx.getFirstAsync<{ canonical_id: string }>(`SELECT canonical_id FROM aggregation_sources WHERE playlist_id=? AND origin_kind='series' AND origin_id=?`, raw.playlistId, raw.parentId))?.canonical_id ?? null : null;
+            if (!parent) {
+              const seriesTitle = value.seriesTitle ?? String(raw.payload.parentName ?? value.title);
+              // M3U episodes only share a parent within this source and exact parsed title/year.
+              const priorParent=previous?await tx.getFirstAsync<{id:string;release_year:number|null}>(`SELECT p.id,p.release_year FROM canonical_contents episode JOIN canonical_contents p ON p.id=episode.parent_id WHERE episode.id=?`,previous.canonical_id):null;
+              parent = priorParent&&(value.year===null||priorParent.release_year===null||value.year===priorParent.release_year)?priorParent.id:`canonical-series:${JSON.stringify([raw.playlistId, raw.category, seriesTitle, value.year])}`;
+              const personalRow=await tx.getFirstAsync<{value_json:string}>('SELECT value_json FROM canonical_overrides WHERE canonical_id=?',parent);
+              const personal=personalRow?JSON.parse(personalRow.value_json) as UserOverride:{};
+              const parentValue={ ...value,metadata:{...value.metadata}, kind: 'series' as const, title:personal.title??seriesTitle,key:value.key, season: null, episode: null, episodeEnd: null,genres:personal.genres??value.genres,adult:personal.adult??value.adult };
+              if(personal.title)parentValue.metadata.title={value:personal.title,origin:'user',confidence:100,verified:false};
+              await insertCanonical(tx, parent,parentValue,null);
+              for(const genre of parentValue.genres)await tx.runAsync('INSERT OR IGNORE INTO canonical_assignments VALUES(?,?,?,?)',parent,genre,personal.genres?'user':'folder',personal.genres?100:60);
+            }
+          }
+          let replacementId: string | null = null;
+          if (previous) {
+            const old = await tx.getFirstAsync<{ metadata_json: string; parent_id: string | null }>('SELECT metadata_json,parent_id FROM canonical_contents WHERE id=?', previous.canonical_id);
+            const prior = old ? JSON.parse(old.metadata_json) as CanonicalContent : null;
+            const compatible = prior && decideMatch(value, { ...prior, id: previous.canonical_id, parentId: old!.parent_id }, aggregationRules, { samePersistentSource: true }).apply;
+            const hintConflict = prior?.tmdbHint && value.tmdbHint && prior.tmdbHint !== value.tmdbHint;
+            if (!compatible || hintConflict) {
+              replacementId = `canonical-replacement:${JSON.stringify([raw.sourceId,value.kind,value.year,value.season,value.episode,value.tmdbHint])}`;
+              // A provider reusing an ID for a remake must not inherit the old viewing state.
+              await tx.runAsync('DELETE FROM watch_progress WHERE media_id=? AND media_kind=?', raw.legacyId, raw.legacyKind);
+              if (raw.legacyKind === 'movie' || raw.legacyKind === 'series') await tx.runAsync(`UPDATE ${raw.legacyKind === 'movie' ? 'movies' : 'series'} SET is_favorite=0 WHERE id=?`, raw.legacyId);
+              row.is_favorite = 0;
+              previous = null;
+            }
+          }
+          let canonicalId = replacementId ?? (legacyCorrection?.separate ? `canonical-split:${raw.sourceId}` : previous?.canonical_id ?? `canonical:${raw.sourceId}`);
+          let decision: MatchDecision = previous?{level:'HIGH',score:100,apply:true,reasons:['persistent-source-link']}:{level:'LOW',score:0,apply:false,reasons:['new-source-identity']};
+          const identityAt=Date.now();
+          const candidates = value.kind === 'episode' && parent && value.season !== null && value.episode !== null
+            ? await tx.getAllAsync<{ id: string; metadata_json: string; parent_id: string | null }>(`SELECT id,metadata_json,parent_id FROM canonical_contents WHERE kind='episode' AND parent_id=? AND season_number=? AND episode_number=? AND episode_end IS ? LIMIT 8`, parent, value.season, value.episode, value.episodeEnd)
+            : await tx.getAllAsync<{ id: string; metadata_json: string; parent_id: string | null }>(`SELECT id,metadata_json,parent_id FROM canonical_contents WHERE kind=? AND search_key=? AND (release_year IS ? OR release_year IS NULL OR ? IS NULL) LIMIT 8`, value.kind, value.key, value.year, value.year);
+          metrics.stages.identification=(metrics.stages.identification??0)+Date.now()-identityAt;
+          const matchAt=Date.now();
+          if (!previous && !replacementId && !legacyCorrection?.separate) for (const candidate of candidates) {
+            if (value.kind === 'episode' && candidate.parent_id !== parent) continue;
+            const content = { ...JSON.parse(candidate.metadata_json), id: candidate.id, parentId: candidate.parent_id } as CanonicalContent;
+            const known = value.kind === 'live' && reference && (value.country||value.language);
+            const equalGuide = raw.tvgId && content.metadata.epg?.value === raw.tvgId;
+            const sameEpisodeCoordinates = value.kind === 'episode' && parent === candidate.parent_id && value.episode !== null && value.season !== null;
+            const guideConflict=Boolean(raw.tvgId&&content.metadata.epg?.value&&!equalGuide);
+            const sameDirectoryEdition=Boolean(known&&!guideConflict&&content.metadata.directory?.value===reference?.id&&(equalGuide||await tx.getFirstAsync('SELECT id FROM aggregation_sources WHERE canonical_id=? AND playlist_id=? AND available=1 LIMIT 1',candidate.id,raw.playlistId)));
+            const movedEndpoint=value.kind==='movie'&&value.year!==null&&value.year===content.year&&raw.url?await tx.getFirstAsync(`SELECT id FROM aggregation_sources WHERE canonical_id=? AND playlist_id=? AND available=0 AND json_extract(raw_json,'$.url')=? LIMIT 1`,candidate.id,raw.playlistId,raw.url):null;
+            const match = decideMatch(value, content, aggregationRules, { sameDirectoryEdition, sameEpisodeCoordinates,samePersistentSource:Boolean(movedEndpoint) });
+            if(movedEndpoint&&match.apply)match.reasons=['unchanged-media-endpoint-title-year'];
+            if (match.apply) { canonicalId = candidate.id; decision = match; metrics.merged++; break; }
+            if (match.level === 'MEDIUM') { decision = match; metrics.proposed++; }
+          }
+          metrics.stages.deduplication=(metrics.stages.deduplication??0)+Date.now()-matchAt;
+          const overrideRow = await tx.getFirstAsync<{ value_json: string }>('SELECT value_json FROM canonical_overrides WHERE canonical_id=?', canonicalId);
+          const override = overrideRow ? JSON.parse(overrideRow.value_json) as UserOverride : legacyCorrection ? {
+            title: legacyCorrection.name, genres: legacyCorrection.theme ? [legacyCorrection.theme] : undefined,
+            language: legacyCorrection.language, country: legacyCorrection.country,
+          } : null;
+          if (override?.title) { value.title = override.title; value.key = override.title.normalize('NFKD').toLowerCase(); value.metadata.title = { value: value.title, origin: 'user', confidence: 100, verified: false }; }
+          if (override?.genres) {value.genres = override.genres;value.metadata.categories={value:override.genres,origin:'user',confidence:100,verified:false};}
+          if (override?.adult !== undefined) value.adult = override.adult;
+          if (override?.language !== undefined) {value.language = override.language;value.metadata.language={value:override.language,origin:'user',confidence:100,verified:false};}
+          if (override?.country !== undefined) {value.country = override.country;value.metadata.country={value:override.country,origin:'user',confidence:100,verified:false};}
+          if (raw.tvgId) value.metadata.epg = { value: raw.tvgId, origin: 'provider', confidence: 90, verified: false };
+          if (!previous && canonicalId === `canonical:${raw.sourceId}`) metrics.created++;
+          if (!decision.apply || !previous) metrics.unresolved++;
+          await insertCanonical(tx, canonicalId, value, parent);
+          if (reference) await tx.runAsync(`UPDATE canonical_contents SET status=CASE WHEN status='verified' THEN status ELSE 'identified' END WHERE id=?`, canonicalId);
+          const legacy = await materializeM3u(tx, raw, value, canonicalId, parent);
+          await tx.runAsync(`INSERT INTO aggregation_sources(id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,provider_id,canonical_id,raw_json,normalized_json,decision_json,fingerprint,available)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET legacy_kind=excluded.legacy_kind,legacy_id=excluded.legacy_id,
+            provider_id=excluded.provider_id,canonical_id=excluded.canonical_id,raw_json=excluded.raw_json,normalized_json=excluded.normalized_json,
+            decision_json=excluded.decision_json,fingerprint=excluded.fingerprint,available=1`,
+          raw.sourceId, raw.playlistId, raw.legacyKind, raw.legacyId, legacy.kind, legacy.id, raw.providerId, canonicalId,
+          JSON.stringify(raw), JSON.stringify(value), JSON.stringify(decision), fingerprint);
+          await tx.runAsync(`DELETE FROM canonical_assignments WHERE canonical_id=? AND ${override?.genres?"origin<>'user'":"origin NOT IN('user','tmdb')"}`,canonicalId);
+          const genres=override?.genres??(await tx.getAllAsync<{genre:string}>(`SELECT DISTINCT j.value AS genre FROM aggregation_sources s,json_each(s.normalized_json,'$.genres') j WHERE s.canonical_id=? AND s.available=1`,canonicalId)).map(g=>g.genre);
+          for (const genre of genres) await tx.runAsync(`INSERT OR IGNORE INTO canonical_assignments(canonical_id,category_id,origin,confidence) VALUES(?,?,?,?)`, canonicalId, genre, override?.genres ? 'user' : raw.genre ? 'provider' : 'folder', raw.genre ? 90 : 60);
+          if(!override?.genres&&value.metadata.enrichment?.verified)await assignVerifiedGenres(tx,canonicalId,(value.metadata.enrichment.value as Record<string,unknown>)?.genres);
+          await tx.runAsync(`INSERT INTO canonical_user_state(canonical_id,is_favorite) VALUES(?,?) ON CONFLICT(canonical_id) DO UPDATE SET is_favorite=MAX(canonical_user_state.is_favorite,excluded.is_favorite)`, canonicalId, row.is_favorite);
+          await tx.runAsync(`INSERT INTO canonical_user_state(canonical_id,position,duration,progress_updated_at)
+            SELECT ?,position_seconds,duration_seconds,updated_at FROM watch_progress WHERE media_id=? AND media_kind=?
+            ON CONFLICT(canonical_id) DO UPDATE SET
+              position=CASE WHEN excluded.progress_updated_at>COALESCE(canonical_user_state.progress_updated_at,'') THEN excluded.position ELSE canonical_user_state.position END,
+              duration=CASE WHEN excluded.progress_updated_at>COALESCE(canonical_user_state.progress_updated_at,'') THEN excluded.duration ELSE canonical_user_state.duration END,
+              progress_updated_at=MAX(COALESCE(canonical_user_state.progress_updated_at,''),excluded.progress_updated_at)`, canonicalId, legacy.id, legacy.kind);
+          metrics.processed++;
+        }
+        await tx.runAsync(`UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId));
+        await tx.runAsync('UPDATE aggregation_jobs SET cursor=? WHERE id=1', rows.at(-1)!.page_key);
+        expectedRevision = await revision(tx);
+      };
+      const indexAt = Date.now();
+      if (db.withExclusiveTransactionAsync) await db.withExclusiveTransactionAsync(tx => persist(tx as DB));
+      else await db.withTransactionAsync(() => persist(db));
+      metrics.stages.indexation = (metrics.stages.indexation ?? 0) + Date.now() - indexAt;
+      cursor = rows.at(-1)!.page_key;
+      await pause();
+    }
+    // Materializing M3U creates legacy VOD rows; stamp the actual resulting clock.
+    if (await revision(db) !== expectedRevision) throw new Error('Catalog changed during aggregation');
+    // Derived parents only remain available while at least one original episode remains.
+    await db.runAsync(`UPDATE aggregation_sources SET available=CASE WHEN EXISTS(SELECT 1 FROM canonical_contents ep JOIN aggregation_sources original ON original.canonical_id=ep.id WHERE ep.parent_id=aggregation_sources.canonical_id AND original.playlist_id=aggregation_sources.playlist_id AND original.legacy_kind='episode' AND original.available=1) THEN 1 ELSE 0 END WHERE origin_kind='materialized-series'`);
+    const finishedRevision = `${aggregationRules.version}:${CHANNEL_DIRECTORY_VERSION}:${expectedRevision}`;
+    await db.runAsync(`UPDATE aggregation_jobs SET revision=?,cursor='',status='ready',has_index=1 WHERE id=1`, finishedRevision);
+    metrics.elapsedMs = Date.now() - started; metrics.complete = true;
+    lastMetrics = metrics; lastRevision = finishedRevision;
+    invalidateCatalogData();
+    return metrics;
+  }
+  async sources(kind: string, legacyId: string) {
+    const db = await getDatabase();
+    return db.getAllAsync<{ id: string; canonicalId: string; playlistId: string; legacyKind: string; legacyId: string; sourceName: string; language: string | null; quality: string | null }>(`SELECT s.id,s.canonical_id AS canonicalId,s.playlist_id AS playlistId,s.legacy_kind AS legacyKind,s.legacy_id AS legacyId,p.name AS sourceName,
+      json_extract(s.normalized_json,'$.language') AS language,json_extract(s.normalized_json,'$.quality') AS quality
+      FROM aggregation_sources s JOIN playlists p ON p.id=s.playlist_id WHERE s.canonical_id=(SELECT canonical_id FROM aggregation_sources WHERE legacy_kind=? AND legacy_id=? LIMIT 1)
+      AND s.available=1 ORDER BY s.priority DESC,s.id`, kind, legacyId);
+  }
+  async mediaRows<T extends { id: string }>(kind: 'movie' | 'series', filter: Parameters<AggregationRepository['catalogPage']>[1], limit: number): Promise<T[]> {
+    const cards = (await this.catalogPage(kind, filter, 0, limit)).items;
+    if (!cards.length) return [];
+    const db = await getDatabase();
+    const rows = await db.getAllAsync<T>(`SELECT m.*,c.title AS display_name,c.release_year,COALESCE(u.is_favorite,0) AS is_favorite FROM ${kind === 'movie' ? 'movies' : 'series'} m
+      JOIN aggregation_sources s ON s.legacy_kind=? AND s.legacy_id=m.id JOIN canonical_contents c ON c.id=s.canonical_id
+      LEFT JOIN canonical_user_state u ON u.canonical_id=c.id WHERE m.id IN(${cards.map(() => '?').join(',')})`, kind, ...cards.map(c => c.id));
+    const byId = new Map(rows.map(r => [r.id,r]));
+    return cards.flatMap(c => byId.has(c.id) ? [byId.get(c.id)!] : []);
+  }
+  async channelRows<T>(filter:{favorites?:boolean;recent?:boolean;countries?:string[];languages?:string[];themes?:string[]}={},limit=24):Promise<T[]>{
+    const db=await getDatabase();const conditions=["c.kind IN('live','unresolved')",catalogParental.allowed()?'1=1':'c.adult=0',"NOT EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)"];
+    if(filter.favorites)conditions.push('EXISTS(SELECT 1 FROM aggregation_sources f JOIN channels ch ON ch.id=f.legacy_id WHERE f.canonical_id=c.id AND ch.is_favorite=1)');
+    if(filter.recent)conditions.push('EXISTS(SELECT 1 FROM aggregation_sources f JOIN channels ch ON ch.id=f.legacy_id WHERE f.canonical_id=c.id AND ch.last_watched_at IS NOT NULL)');
+    const personal:string[]=[],params:string[]=[];
+    for(const [field,values] of [['country',filter.countries],['language',filter.languages]] as const)if(values?.length){personal.push(`EXISTS(SELECT 1 FROM aggregation_sources f WHERE f.canonical_id=c.id AND json_extract(f.normalized_json,'$.${field}') IN(${values.map(()=>'?').join(',')}))`);params.push(...values);}
+    if(filter.themes?.length){personal.push(`EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id IN(${filter.themes.map(()=>'?').join(',')}))`);params.push(...filter.themes);}
+    if(personal.length)conditions.push(`(${personal.join(' OR ')})`);
+    return db.getAllAsync<T>(`SELECT ch.*,c.title AS display_name,
+      EXISTS(SELECT 1 FROM aggregation_sources f JOIN channels alt ON alt.id=f.legacy_id WHERE f.canonical_id=c.id AND alt.is_favorite=1) AS is_favorite
+      FROM canonical_contents c JOIN aggregation_sources s ON s.id=(SELECT pick.id FROM aggregation_sources pick JOIN channels playable ON playable.id=pick.legacy_id WHERE pick.canonical_id=c.id AND pick.available=1 AND pick.legacy_kind='channel' ORDER BY pick.priority DESC,playable.is_favorite DESC,COALESCE(playable.last_watched_at,'') DESC,pick.id LIMIT 1)
+      JOIN channels ch ON ch.id=s.legacy_id WHERE ${conditions.join(' AND ')} ORDER BY COALESCE(ch.last_watched_at,'') DESC,c.search_key LIMIT ?`,...params,limit);
+  }
+  async episodes(seriesId: string) {
+    const db = await getDatabase();
+    return db.getAllAsync<{ id: string; season_number: number; episode_number: number; name: string; duration_seconds: number | null }>(`WITH ranked AS (
+      SELECT s.legacy_id,c.title,COALESCE(c.season_number,-1) AS season,COALESCE(c.episode_number,-1) AS episode,
+        ROW_NUMBER() OVER(PARTITION BY c.id ORDER BY s.priority DESC,s.id) AS n
+      FROM canonical_contents c JOIN aggregation_sources s ON s.canonical_id=c.id AND s.available=1 AND s.legacy_kind='episode'
+      WHERE c.parent_id=(SELECT canonical_id FROM aggregation_sources WHERE legacy_kind='series' AND legacy_id=? LIMIT 1)
+      AND ${catalogParental.allowed() ? '1=1' : 'c.adult=0'}
+    ) SELECT e.id,r.season AS season_number,r.episode AS episode_number,r.title AS name,e.duration_seconds
+      FROM ranked r JOIN episodes e ON e.id=r.legacy_id WHERE r.n=1 ORDER BY r.season<0,r.season,r.episode<0,r.episode,r.title`, seriesId);
+  }
+  async resumeSeries(seriesId: string) {
+    const db = await getDatabase();
+    return db.getFirstAsync<{ id: string; position_seconds: number }>(`SELECT s.legacy_id AS id,u.position AS position_seconds
+      FROM canonical_contents c JOIN canonical_user_state u ON u.canonical_id=c.id JOIN aggregation_sources s ON s.canonical_id=c.id AND s.available=1
+      WHERE c.parent_id=(SELECT canonical_id FROM aggregation_sources WHERE legacy_kind='series' AND legacy_id=? LIMIT 1)
+      AND u.position IS NOT NULL AND u.duration>0 ORDER BY u.progress_updated_at DESC,s.priority DESC,s.id LIMIT 1`, seriesId);
+  }
+  async nextEpisode(episodeId: string) {
+    const db = await getDatabase();
+    return db.getFirstAsync<{ id: string; name: string }>(`SELECT s.legacy_id AS id,c.title AS name FROM canonical_contents c
+      JOIN aggregation_sources s ON s.canonical_id=c.id AND s.available=1 AND s.legacy_kind='episode'
+      JOIN canonical_contents current ON current.id=(SELECT canonical_id FROM aggregation_sources WHERE legacy_kind='episode' AND legacy_id=? LIMIT 1)
+      WHERE c.parent_id=current.parent_id AND current.season_number>=0 AND current.episode_number>0
+      AND c.season_number>=0 AND c.episode_number>0
+      AND (c.season_number>current.season_number OR (c.season_number=current.season_number AND c.episode_number>COALESCE(current.episode_end,current.episode_number)))
+      AND ${catalogParental.allowed() ? '1=1' : 'c.adult=0'}
+      ORDER BY c.season_number,c.episode_number,s.priority DESC,s.id LIMIT 1`, episodeId);
+  }
+  async toolsData(kind: 'movie' | 'series', language: 'fr' | 'en') {
+    const db = await getDatabase();
+    const fieldValues = (field: string) => db.getAllAsync<{ value: string }>(`SELECT DISTINCT json_extract(s.normalized_json,'$.${field}') AS value FROM aggregation_sources s JOIN canonical_contents c ON c.id=s.canonical_id WHERE c.kind=? AND s.available=1 AND value IS NOT NULL ORDER BY value`, kind);
+    const [categories, years, countries, languages, qualities, sources, job] = await Promise.all([
+      db.getAllAsync<{ id: string; name: string; hidden: number; mergedInto: string | null }>(`SELECT id,CASE ? WHEN 'fr' THEN label_fr ELSE label_en END AS name,hidden,merged_into AS mergedInto FROM canonical_categories WHERE axis IN('genre','custom') OR id='other' ORDER BY name`, language),
+      db.getAllAsync<{ value: number }>('SELECT DISTINCT release_year AS value FROM canonical_contents WHERE kind=? AND release_year IS NOT NULL ORDER BY value DESC', kind),
+      fieldValues('country'), fieldValues('language'), fieldValues('quality'),
+      db.getAllAsync<{ id: string; name: string }>('SELECT id,name FROM playlists ORDER BY name'),
+      db.getFirstAsync<{ status: string }>('SELECT status FROM aggregation_jobs WHERE id=1'),
+    ]);
+    return { categories, years, countries, languages, qualities, sources, status: job?.status ?? 'pending' };
+  }
+  async canPlay(kind: string, id: string) {
+    const db = await getDatabase();
+    const row = await db.getFirstAsync<{ adult: number; available:number }>(`SELECT MAX(c.adult,COALESCE(parent.adult,0)) AS adult,s.available FROM aggregation_sources s JOIN canonical_contents c ON c.id=s.canonical_id LEFT JOIN canonical_contents parent ON parent.id=c.parent_id WHERE s.legacy_kind=? AND s.legacy_id=? LIMIT 1`, kind, id);
+    if(row?.available===0)return false;
+    if(catalogParental.allowed())return true;
+    if (row?.adult) return false;
+    const table = kind === 'channel' ? 'channels' : kind === 'movie' ? 'movies' : kind === 'series' ? 'series' : null;
+    const allowed=table?await db.getFirstAsync(`SELECT m.id FROM ${table} m WHERE m.id=? AND ${legacyCatalogVisibility('m',kind as 'channel'|'movie'|'series')}`,id)
+      :kind==='episode'?await db.getFirstAsync(`SELECT ep.id FROM episodes ep JOIN series s ON s.id=ep.series_id WHERE ep.id=? AND ${legacyCatalogVisibility('s','series')} AND NOT EXISTS(SELECT 1 FROM aggregation_payloads raw WHERE raw.kind='episode' AND raw.legacy_id=ep.id AND json_extract(raw.payload,'$.is_adult') IN(1,'1'))`,id):null;
+    return Boolean(allowed);
+  }
+  async presentation(kind: string, legacyId: string) {
+    const db = await getDatabase();
+    return db.getFirstAsync<{ canonicalId: string; title: string; status: string; year: number | null; isFavorite: number }>(`SELECT c.id AS canonicalId,c.title,c.status,c.release_year AS year,COALESCE(u.is_favorite,0) AS isFavorite FROM aggregation_sources s JOIN canonical_contents c ON c.id=s.canonical_id LEFT JOIN canonical_user_state u ON u.canonical_id=c.id WHERE s.legacy_kind=? AND s.legacy_id=? LIMIT 1`, kind, legacyId);
+  }
+  async details(kind: string, legacyId: string) {
+    const db = await getDatabase();
+    const row = await db.getFirstAsync<{canonicalId:string; title:string; metadata_json:string; decision_json:string; value_json:string|null }>(`SELECT c.id AS canonicalId,c.title,c.metadata_json,s.decision_json,o.value_json FROM aggregation_sources s JOIN canonical_contents c ON c.id=s.canonical_id LEFT JOIN canonical_overrides o ON o.canonical_id=c.id WHERE s.legacy_kind=? AND s.legacy_id=? LIMIT 1`,kind,legacyId);
+    if (!row) return null;
+    const normalized = JSON.parse(row.metadata_json) as NormalizedContent;
+    const assignments=await db.getAllAsync<{id:string}>(`SELECT DISTINCT COALESCE(c.merged_into,c.id) AS id FROM canonical_assignments a JOIN canonical_categories c ON c.id=a.category_id WHERE a.canonical_id=? AND c.hidden=0`,row.canonicalId);
+    return {title:row.title,genres:assignments.map(a=>a.id),adult:normalized.adult,override:row.value_json ? JSON.parse(row.value_json) as UserOverride : {},decision:JSON.parse(row.decision_json) as MatchDecision,
+      rules:normalized.trace.map(t=>t.rule),evidence:Object.entries(normalized.metadata).filter(([key])=>['title','year','categories','country','language','quality'].includes(key)).map(([field,value])=>({field,origin:value.origin,confidence:value.confidence,verified:value.verified}))};
+  }
+  async search(query: string) {
+    const db = await getDatabase();
+    const clauses: string[] = [], params: string[] = [];
+    const intent=parseContentSearchIntent(query);
+    const terms = intent.text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().split(/\s+/).filter(Boolean).slice(0, 10);
+    if (!terms.length&&!intent.theme&&!intent.topic&&!intent.language&&!intent.country&&!intent.quality) return [];
+    for (const term of terms) {
+      clauses.push(`(c.search_key LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM aggregation_sources original WHERE original.canonical_id=c.id AND json_extract(original.raw_json,'$.name') LIKE ? ESCAPE '\\'))`);
+      const binding = `%${term.replace(/[\\%_]/g,'\\$&')}%`; params.push(binding, binding);
+    }
+    const genre=aggregationRules.categories.some(c=>c.id===intent.topic)?intent.topic:intent.theme;
+    if(genre){clauses.push('EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id=?)');params.push(genre);}
+    const sourceClauses=['f.canonical_id=c.id','f.available=1'];
+    for(const field of ['country','language','quality'] as const)if(intent[field]){sourceClauses.push(`json_extract(f.normalized_json,'$.${field}')=?`);params.push(intent[field]!);}
+    if(sourceClauses.length>2)clauses.push(`EXISTS(SELECT 1 FROM aggregation_sources f WHERE ${sourceClauses.join(' AND ')})`);
+    return db.getAllAsync<{ id: string; kind: 'channel' | 'movie' | 'series' | 'episode'; title: string; subtitle: string | null }>(`WITH available AS (
+      SELECT *,ROW_NUMBER() OVER(PARTITION BY canonical_id ORDER BY priority DESC,id) AS n FROM aggregation_sources WHERE available=1
+    ) SELECT s.legacy_id AS id,CASE WHEN c.kind IN('live','unresolved') THEN 'channel' ELSE c.kind END AS kind,
+      c.title AS title,CASE WHEN c.kind='episode' AND c.season_number>=0 AND c.episode_number>0 THEN 'S'||c.season_number||' E'||c.episode_number ELSE NULL END AS subtitle
+      FROM canonical_contents c JOIN available s ON s.canonical_id=c.id AND s.n=1
+      WHERE ${catalogParental.allowed() ? '1=1' : 'c.adult=0 AND NOT EXISTS(SELECT 1 FROM canonical_contents parent WHERE parent.id=c.parent_id AND parent.adult=1)'}
+      AND NOT EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)
+      AND (${clauses.join(' AND ')}) ORDER BY c.search_key,c.id LIMIT 80`, ...params);
+  }
+  async prioritize(sourceId: string) {
+    const db = await getDatabase();
+    await db.runAsync(`UPDATE aggregation_sources SET priority=CASE WHEN id=? THEN 100 ELSE 0 END WHERE canonical_id=(SELECT canonical_id FROM aggregation_sources WHERE id=?)`, sourceId, sourceId);
+    const series=await db.getFirstAsync<{canonical_id:string;playlist_id:string}>(`SELECT s.canonical_id,s.playlist_id FROM aggregation_sources s JOIN canonical_contents c ON c.id=s.canonical_id WHERE s.id=? AND c.kind='series'`,sourceId);
+    if(series)await db.runAsync('UPDATE aggregation_sources SET priority=CASE WHEN playlist_id=? THEN 100 ELSE 0 END WHERE canonical_id IN(SELECT id FROM canonical_contents WHERE parent_id=?)',series.playlist_id,series.canonical_id);
+    invalidateCatalogData();
+  }
+  async mergeValidated(from: string, into: string, reason: 'user' | 'external' | 'coordinates' = 'user') {
+    const db = await getDatabase();
+    if (from === into) return;
+    const rows = await db.getAllAsync<{ id: string; metadata_json: string; parent_id: string | null }>('SELECT id,metadata_json,parent_id FROM canonical_contents WHERE id IN(?,?)', from, into);
+    const left = rows.find(r => r.id === from), right = rows.find(r => r.id === into);
+    if (!left || !right) throw new Error('Missing match identity');
+    const a = JSON.parse(left.metadata_json) as NormalizedContent, b = JSON.parse(right.metadata_json) as CanonicalContent;
+    const decision = decideMatch(a, { ...b, id: into, parentId: right.parent_id, status: 'identified' }, aggregationRules, reason === 'user' ? { userValidated: true } : reason==='coordinates'?{sameEpisodeCoordinates:true}:{ sameVerifiedExternalId: true });
+    if (!decision.apply || (a.kind === 'episode' && left.parent_id !== right.parent_id)) throw new Error('Conflicting identities cannot be merged');
+    const verified=await db.getAllAsync<{external_id:string}>("SELECT DISTINCT external_id FROM canonical_external_ids WHERE canonical_id IN(?,?) AND namespace='tmdb' AND verified=1",from,into);
+    if(verified.length>1)throw new Error('Verified external identities conflict');
+    if (await db.getFirstAsync('SELECT 1 FROM canonical_aliases WHERE old_id=?',into)) throw new Error('Select the current identity');
+    const personal = await db.getAllAsync<{value_json:string}>('SELECT value_json FROM canonical_overrides WHERE canonical_id IN(?,?)',from,into);
+    if (personal.length===2 && personal[0]!.value_json!==personal[1]!.value_json) throw new Error('Resolve personal corrections before merging');
+    const merge = async (db:DB) => {
+      await db.runAsync(`INSERT INTO canonical_user_state(canonical_id,is_favorite,position,duration,progress_updated_at)
+        SELECT ?,is_favorite,position,duration,progress_updated_at FROM canonical_user_state WHERE canonical_id=?
+        ON CONFLICT(canonical_id) DO UPDATE SET is_favorite=MAX(canonical_user_state.is_favorite,excluded.is_favorite),
+          position=CASE WHEN COALESCE(excluded.progress_updated_at,'')>COALESCE(canonical_user_state.progress_updated_at,'') THEN excluded.position ELSE canonical_user_state.position END,
+          duration=CASE WHEN COALESCE(excluded.progress_updated_at,'')>COALESCE(canonical_user_state.progress_updated_at,'') THEN excluded.duration ELSE canonical_user_state.duration END,
+          progress_updated_at=MAX(COALESCE(canonical_user_state.progress_updated_at,''),COALESCE(excluded.progress_updated_at,''))`, into, from);
+      await db.runAsync('UPDATE aggregation_sources SET canonical_id=?,decision_json=? WHERE canonical_id=?', into, JSON.stringify(decision), from);
+      await db.runAsync(`INSERT OR IGNORE INTO canonical_assignments SELECT ?,category_id,origin,confidence FROM canonical_assignments WHERE canonical_id=?`, into, from);
+      await db.runAsync(`INSERT OR IGNORE INTO canonical_overrides SELECT ?,value_json FROM canonical_overrides WHERE canonical_id=?`, into, from);
+      await db.runAsync(`DELETE FROM canonical_external_ids WHERE canonical_id=? AND EXISTS(SELECT 1 FROM canonical_external_ids original WHERE original.canonical_id=? AND original.namespace=canonical_external_ids.namespace AND original.external_id=canonical_external_ids.external_id AND original.kind=canonical_external_ids.kind)`,into,from);
+      await db.runAsync('UPDATE canonical_external_ids SET canonical_id=? WHERE canonical_id=?',into,from);
+      await db.runAsync(`UPDATE canonical_contents SET metadata_json=(SELECT metadata_json FROM canonical_contents WHERE id=?),status='verified',adult=MAX(adult,?),
+        title=COALESCE((SELECT json_extract(value_json,'$.title') FROM canonical_overrides WHERE canonical_id=?),?),release_year=COALESCE(release_year,?)
+        WHERE id=? AND status<>'verified' AND (SELECT status FROM canonical_contents WHERE id=?)='verified'`,from,a.adult?1:0,into,a.title,a.year,into,from);
+      await db.runAsync('UPDATE canonical_contents SET parent_id=? WHERE parent_id=?', into, from);
+      await db.runAsync('UPDATE canonical_aliases SET canonical_id=? WHERE canonical_id=?',into,from);
+      await db.runAsync(`INSERT INTO canonical_aliases(old_id,canonical_id) VALUES(?,?) ON CONFLICT(old_id) DO UPDATE SET canonical_id=excluded.canonical_id`, from, into);
+    };
+    if(db.withExclusiveTransactionAsync)await db.withExclusiveTransactionAsync(tx=>merge(tx as DB));
+    else await db.withTransactionAsync(()=>merge(db));
+    if(a.kind==='series'){
+      const duplicates=await db.getAllAsync<{id:string;target:string}>(`WITH ranked AS(SELECT id,FIRST_VALUE(id) OVER(PARTITION BY season_number,episode_number,episode_end ORDER BY id) AS target FROM canonical_contents c WHERE parent_id=? AND season_number>=0 AND episode_number>0 AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND s.available=1))SELECT id,target FROM ranked WHERE id<>target`,into);
+      for(const episode of duplicates)try{await this.mergeValidated(episode.id,episode.target,'coordinates');}catch{/* Conflicting episode identities remain separate. */}
+    }
+    invalidateCatalogData();
+  }
+  async enrich(kind: 'movie' | 'series', legacyId: string, language: 'fr-FR' | 'en-US'): Promise<EnrichmentResult> {
+    const db = await getDatabase();
+    const row = await db.getFirstAsync<{ id: string; status: string; metadata_json: string }>(`SELECT c.id,c.status,c.metadata_json FROM canonical_contents c JOIN aggregation_sources s ON s.canonical_id=c.id WHERE s.legacy_kind=? AND s.legacy_id=? LIMIT 1`, kind, legacyId);
+    if (!row) return { status: 'unresolved', reasons: ['catalog-index-not-ready'] };
+    if (row.status === 'verified') return { status: 'verified', reasons: ['persisted-verification'] };
+    const normalized = JSON.parse(row.metadata_json) as NormalizedContent;
+    const outcome = await enrichMetadata(normalized, language);
+    if (outcome.status !== 'verified' || !outcome.externalId || !outcome.metadata || outcome.kind !== kind) return outcome;
+    const existing = await db.getFirstAsync<{ canonical_id: string }>(`SELECT canonical_id FROM canonical_external_ids WHERE namespace='tmdb' AND external_id=? AND kind=? AND verified=1`, outcome.externalId, kind);
+    let id = row.id;
+    if (existing && existing.canonical_id !== id) { await this.mergeValidated(id, existing.canonical_id, 'external'); id = existing.canonical_id; }
+    const override = await db.getFirstAsync<{ value_json: string }>('SELECT value_json FROM canonical_overrides WHERE canonical_id=?', id);
+    const personal = override ? JSON.parse(override.value_json) as UserOverride : {};
+    const metadata = outcome.metadata;
+    const title = personal.title ?? (typeof metadata.title === 'string' ? metadata.title : normalized.title);
+    const year = typeof metadata.year === 'number' ? metadata.year : normalized.year;
+    const adult=personal.adult??(normalized.adult||metadata.adult===true);
+    const enriched = { ...normalized, title, year,adult, metadata: { ...normalized.metadata,
+      title:{value:title,origin:personal.title?'user':'tmdb',confidence:100,verified:!personal.title},
+      year:{value:year,origin:'tmdb',confidence:100,verified:true},
+      enrichment: { value: metadata, origin: 'tmdb', confidence: 100, verified: true } } };
+    await db.runAsync(`UPDATE canonical_contents SET title=?,search_key=?,release_year=?,metadata_json=?,status='verified',adult=? WHERE id=?`, title,
+      title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), year, JSON.stringify(enriched), adult ? 1 : 0, id);
+    await db.runAsync(`INSERT INTO canonical_external_ids(namespace,external_id,kind,canonical_id,verified) VALUES('tmdb',?,?,?,1) ON CONFLICT(namespace,external_id,kind,canonical_id) DO UPDATE SET verified=1`, outcome.externalId, kind, id);
+    if(!personal.genres)await assignVerifiedGenres(db,id,metadata.genres);
+    const artwork = (path: unknown, size: string) => typeof path === 'string' && /^\/[\w-]+\.(jpg|png|webp)$/.test(path) ? `https://image.tmdb.org/t/p/${size}${path}` : null;
+    const table = kind === 'movie' ? 'movies' : 'series';
+    await db.runAsync(`UPDATE ${table} SET poster_url=COALESCE(?,poster_url),backdrop_url=COALESCE(?,backdrop_url),plot=COALESCE(?,plot),rating=COALESCE(?,rating) WHERE id IN(SELECT legacy_id FROM aggregation_sources WHERE canonical_id=? AND legacy_kind=?)`,
+      artwork(metadata.posterPath, 'w500'), artwork(metadata.backdropPath, 'w780'), typeof metadata.plot === 'string' ? metadata.plot : null,
+      typeof metadata.rating === 'number' ? metadata.rating : null, id, kind);
+    invalidateCatalogData();
+    return outcome;
+  }
+  async favorite(kind: string, legacyId: string, value: boolean) {
+    const db = await getDatabase();
+    const item = await this.presentation(kind, legacyId);
+    if (!item) return;
+    await db.runAsync(`INSERT INTO canonical_user_state(canonical_id,is_favorite) VALUES(?,?) ON CONFLICT(canonical_id) DO UPDATE SET is_favorite=excluded.is_favorite`, item.canonicalId, value ? 1 : 0);
+    if (kind === 'movie' || kind === 'series') await db.runAsync(`UPDATE ${kind === 'movie' ? 'movies' : 'series'} SET is_favorite=? WHERE id IN(SELECT legacy_id FROM aggregation_sources WHERE canonical_id=? AND legacy_kind=?)`, value ? 1 : 0, item.canonicalId, kind);
+  }
+  async progress(kind: 'movie' | 'episode', legacyId: string, position: number | null, duration: number | null) {
+    const db = await getDatabase();
+    lastProgressAt=Math.max(Date.now(),lastProgressAt+1);
+    await db.runAsync(`INSERT INTO canonical_user_state(canonical_id,position,duration,progress_updated_at)
+      SELECT canonical_id,?,?,? FROM aggregation_sources WHERE legacy_kind=? AND legacy_id=? LIMIT 1
+      ON CONFLICT(canonical_id) DO UPDATE SET position=excluded.position,duration=excluded.duration,progress_updated_at=excluded.progress_updated_at`,
+    position, duration, new Date(lastProgressAt).toISOString(), kind, legacyId);
+  }
+  async continuing(limit = 16) {
+    const db = await getDatabase();
+    return db.getAllAsync<{ mediaId: string; mediaKind: 'movie' | 'episode'; positionSeconds: number; durationSeconds: number; updatedAt: string; title: string; subtitle: string | null; imageUrl: string | null }>(`WITH available AS(
+      SELECT s.*,ROW_NUMBER() OVER(PARTITION BY canonical_id ORDER BY priority DESC,id) AS source_rank FROM aggregation_sources s WHERE available=1
+    ), progress AS(
+      SELECT s.legacy_id AS mediaId,CASE c.kind WHEN 'episode' THEN 'episode' ELSE 'movie' END AS mediaKind,
+        u.position AS positionSeconds,u.duration AS durationSeconds,u.progress_updated_at AS updatedAt,
+        COALESCE(parent.title,c.title) AS title,CASE c.kind WHEN 'episode' THEN c.title END AS subtitle,
+        COALESCE(m.poster_url,series.poster_url) AS imageUrl,
+        ROW_NUMBER() OVER(PARTITION BY COALESCE(c.parent_id,c.id) ORDER BY u.progress_updated_at DESC) AS series_rank
+      FROM canonical_user_state u JOIN canonical_contents c ON c.id=u.canonical_id JOIN available s ON s.canonical_id=c.id AND s.source_rank=1
+      LEFT JOIN canonical_contents parent ON parent.id=c.parent_id LEFT JOIN movies m ON c.kind='movie' AND m.id=s.legacy_id
+      LEFT JOIN episodes ep ON c.kind='episode' AND ep.id=s.legacy_id LEFT JOIN series ON series.id=ep.series_id
+      WHERE c.kind IN('movie','episode') AND ${catalogParental.allowed()?'1=1':'c.adult=0 AND COALESCE(parent.adult,0)=0'}
+    ) SELECT mediaId,mediaKind,positionSeconds,durationSeconds,updatedAt,title,subtitle,imageUrl FROM progress WHERE series_rank=1 AND positionSeconds IS NOT NULL AND durationSeconds>0 ORDER BY updatedAt DESC LIMIT ?`, limit);
+  }
+  async category(action: 'rename' | 'merge' | 'hide' | 'create', id: string, value: string) {
+    const db = await getDatabase();
+    if (action === 'create') await db.runAsync(`INSERT INTO canonical_categories(id,label_fr,label_en,axis) VALUES(?,?,?,'custom')`, `custom:${id}`, value.slice(0, 100), value.slice(0, 100));
+    else if (action === 'rename') await db.runAsync('UPDATE canonical_categories SET label_fr=?,label_en=? WHERE id=?', value.slice(0, 100), value.slice(0, 100), id);
+    else if (action === 'hide') await db.runAsync('UPDATE canonical_categories SET hidden=? WHERE id=?', value === 'true' ? 1 : 0, id);
+    else {
+      const target = await db.getFirstAsync<{ id: string; merged_into: string | null }>('SELECT id,merged_into FROM canonical_categories WHERE id=?', value);
+      if (!target || target.merged_into || target.id === id) throw new Error('Invalid category merge');
+      await db.runAsync('UPDATE canonical_categories SET merged_into=? WHERE merged_into=?', value, id);
+      await db.runAsync('UPDATE canonical_categories SET merged_into=? WHERE id=?', value, id);
+    }
+    invalidateCatalogData();
+  }
+  async override(kind: string, legacyId: string, value: UserOverride | null) {
+    if (value?.adult === false && !catalogParental.allowed()) throw new Error('Unlock parental controls first');
+    const db = await getDatabase();
+    const source = await db.getFirstAsync<{ canonical_id: string }>('SELECT canonical_id FROM aggregation_sources WHERE legacy_kind=? AND legacy_id=? LIMIT 1', kind, legacyId);
+    if (!source) return;
+    if (value) await db.runAsync(`INSERT INTO canonical_overrides(canonical_id,value_json) VALUES(?,?) ON CONFLICT(canonical_id) DO UPDATE SET value_json=excluded.value_json`, source.canonical_id, JSON.stringify(value));
+    else await db.runAsync('DELETE FROM canonical_overrides WHERE canonical_id=?', source.canonical_id);
+    await db.runAsync("DELETE FROM canonical_assignments WHERE canonical_id=? AND origin='user'", source.canonical_id);
+    await db.runAsync(`UPDATE aggregation_sources SET fingerprint='' WHERE canonical_id=?`, source.canonical_id);
+    if(kind==='series')await db.runAsync(`UPDATE aggregation_sources SET fingerprint='' WHERE canonical_id IN(SELECT id FROM canonical_contents WHERE parent_id=?)`,source.canonical_id);
+    lastRevision = ''; await db.runAsync(`UPDATE aggregation_jobs SET status='pending' WHERE id=1`);
+    await this.ensure();
+  }
+  async splitSource(sourceId: string) {
+    const db = await getDatabase();
+    const row = await db.getFirstAsync<{ canonical_id: string; normalized_json: string; legacy_kind:string;legacy_id:string }>('SELECT canonical_id,normalized_json,legacy_kind,legacy_id FROM aggregation_sources WHERE id=?', sourceId);
+    if (!row) return;
+    const parent = await db.getFirstAsync<{ parent_id: string | null }>('SELECT parent_id FROM canonical_contents WHERE id=?', row.canonical_id);
+    const id = `canonical-split:${sourceId}`;
+    const split=async(db:DB)=>{
+      await insertCanonical(db, id, JSON.parse(row.normalized_json) as NormalizedContent, parent?.parent_id ?? null);
+      await db.runAsync('UPDATE aggregation_sources SET canonical_id=?,decision_json=? WHERE id=?', id, JSON.stringify({ level:'HIGH',score:100,apply:true,reasons:['user-separated-source'] }), sourceId);
+      await db.runAsync(`INSERT OR IGNORE INTO canonical_user_state(canonical_id,is_favorite,position,duration,progress_updated_at) SELECT ?,is_favorite,position,duration,progress_updated_at FROM canonical_user_state WHERE canonical_id=?`, id,row.canonical_id);
+      await db.runAsync(`INSERT OR IGNORE INTO canonical_assignments SELECT ?,category_id,origin,confidence FROM canonical_assignments WHERE canonical_id=?`,id,row.canonical_id);
+      if(row.legacy_kind==='series'){
+        const episodes=await db.getAllAsync<{id:string;canonical_id:string;normalized_json:string}>(`SELECT s.id,s.canonical_id,s.normalized_json FROM aggregation_sources s JOIN episodes ep ON ep.id=s.legacy_id WHERE s.legacy_kind='episode' AND ep.series_id=? AND s.available=1`,row.legacy_id);
+        for(const episode of episodes){
+          const childId=`canonical-split:${episode.id}`;
+          await insertCanonical(db,childId,JSON.parse(episode.normalized_json) as NormalizedContent,id);
+          await db.runAsync(`INSERT OR IGNORE INTO canonical_user_state(canonical_id,is_favorite,position,duration,progress_updated_at) SELECT ?,is_favorite,position,duration,progress_updated_at FROM canonical_user_state WHERE canonical_id=?`,childId,episode.canonical_id);
+          await db.runAsync(`INSERT OR IGNORE INTO canonical_assignments SELECT ?,category_id,origin,confidence FROM canonical_assignments WHERE canonical_id=?`,childId,episode.canonical_id);
+          await db.runAsync('UPDATE aggregation_sources SET canonical_id=?,decision_json=? WHERE id=?',childId,JSON.stringify({level:'HIGH',score:100,apply:true,reasons:['user-separated-series-source']}),episode.id);
+        }
+      }
+    };
+    if(db.withExclusiveTransactionAsync)await db.withExclusiveTransactionAsync(tx=>split(tx as DB));
+    else await db.withTransactionAsync(()=>split(db));
+    invalidateCatalogData();
+  }
+  async proposals(kind: string, legacyId: string) {
+    const db = await getDatabase();
+    return db.getAllAsync<{ canonicalId: string; title: string; year: number | null; reasons: string }>(`SELECT DISTINCT c.id AS canonicalId,c.title,c.release_year AS year,json_extract(s.decision_json,'$.reasons') AS reasons FROM aggregation_sources s
+      JOIN canonical_contents c ON c.id=json_extract(s.decision_json,'$.candidateId')
+      WHERE s.legacy_kind=? AND s.legacy_id=? AND json_extract(s.decision_json,'$.level')='MEDIUM' AND c.id<>s.canonical_id`, kind, legacyId);
+  }
+  async qualityReport() {
+    const db = await getDatabase();
+    // Deliberate whitelist: no titles, provider IDs, URLs or raw payloads.
+    return { schema: 1, rules: aggregationRules.version, metrics: { ...lastMetrics, externalRequests: metadataRequestCount() },
+      contents: await db.getAllAsync('SELECT kind,status,COUNT(*) AS count FROM canonical_contents GROUP BY kind,status'),
+      decisions: await db.getAllAsync(`SELECT json_extract(decision_json,'$.level') AS level,COUNT(*) AS count FROM aggregation_sources GROUP BY level`),
+      availableSources: (await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM aggregation_sources WHERE available=1'))?.count ?? 0 };
+  }
+}
+export const aggregationRepository = new AggregationRepository();
