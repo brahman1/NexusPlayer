@@ -25,6 +25,8 @@ jobs:
       - run: node scripts/verify-sync.cjs
       - run: node scripts/verify-native-config.cjs
       - run: npm run verify:routing
+      # Import regression gate: deterministic JS->SQLite call count (+15% over docs/PERF_BASELINE.md).
+      - run: node scripts/bench-import.cjs 0.25 --max-calls 300000
       - run: npx expo install --check
   bundles:
     runs-on: ubuntu-latest

@@ -1,5 +1,6 @@
 // Import benchmark on a deterministic synthetic Xtream catalog (no network, in-memory DB).
-// Usage: node scripts/bench-import.cjs [scale=1] [--json out.json] [--max-ms N]
+// Usage: node scripts/bench-import.cjs [scale=1] [--json out.json] [--max-ms N] [--max-calls N]
+// --max-calls is the CI gate: SQLite call counts are deterministic, wall time is not.
 // scale=1 reproduces the reference volume: 44,167 live / 131,030 movies / 28,335 series.
 // The native cost on devices is dominated by JS<->SQLite calls, so they are counted per stage.
 const { DatabaseSync } = require('node:sqlite');
@@ -9,9 +10,12 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 const args = process.argv.slice(2);
-const scale = Number(args.find(a => /^[\d.]+$/.test(a)) ?? 1);
-const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : null;
-const maxMs = args.includes('--max-ms') ? Number(args[args.indexOf('--max-ms') + 1]) : null;
+const option = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null;
+const optionValues = new Set(['--json', '--max-ms', '--max-calls'].map(option).filter(Boolean));
+const scale = Number(args.find(a => /^[\d.]+$/.test(a) && !optionValues.has(a)) ?? 1);
+const jsonOut = option('--json');
+const maxMs = option('--max-ms') ? Number(option('--max-ms')) : null;
+const maxCalls = option('--max-calls') ? Number(option('--max-calls')) : null;
 const root = path.resolve(__dirname, '..');
 
 const db = new DatabaseSync(':memory:');
@@ -58,7 +62,8 @@ const rand = rng(20261203);
 const pick = list => list[Math.floor(rand() * list.length)];
 const countries = ['FR', 'UK', 'US', 'DE', 'ES', 'IT', 'AR', 'TR', 'PT', 'NL', 'BE', 'MA'];
 const genres = ['SPORT', 'NEWS', 'KIDS', 'MOVIES', 'MUSIC', 'DOCS', 'ENTERTAINMENT', 'CINEMA'];
-const words = ['Night', 'Star', 'River', 'Shadow', 'Ocean', 'Empire', 'Code', 'Storm', 'Dream', 'Legacy', 'Fire', 'City', 'Secret', 'Last', 'Golden'];
+// ~60 words, 3 per title: mostly unique titles with a realistic share of duplicates/remakes.
+const words = ['Night', 'Star', 'River', 'Shadow', 'Ocean', 'Empire', 'Code', 'Storm', 'Dream', 'Legacy', 'Fire', 'City', 'Secret', 'Last', 'Golden', 'Silent', 'Broken', 'Wild', 'Iron', 'Crystal', 'Hidden', 'Lost', 'Dark', 'Bright', 'Frozen', 'Royal', 'Desert', 'Winter', 'Summer', 'Echo', 'Blade', 'Ghost', 'Heart', 'Kingdom', 'Island', 'Road', 'Moon', 'Sun', 'Wolf', 'Eagle', 'Tiger', 'Garden', 'Mirror', 'Signal', 'Harbor', 'Valley', 'Thunder', 'Velvet', 'Atlas', 'Orbit', 'Paper', 'Stone', 'Glass', 'Crown', 'Dragon', 'Phoenix', 'Raven', 'Saint', 'Hunter', 'Angel'];
 const qualities = ['HD', 'FHD', '4K', 'SD', ''];
 function categories(n, prefix) { return Array.from({ length: n }, (_, i) => ({ category_id: String(i + 1), category_name: `${pick(countries)} | ${prefix} ${pick(genres)} ${i + 1}`, parent_id: 0 })); }
 function catalog(s) {
@@ -66,7 +71,7 @@ function catalog(s) {
   const liveCategories = categories(Math.max(1, Math.round(900 * s)), 'TV');
   const vodCategories = categories(Math.max(1, Math.round(600 * s)), 'VOD');
   const seriesCategories = categories(Math.max(1, Math.round(300 * s)), 'SERIES');
-  const title = () => `${pick(words)} ${pick(words)}`;
+  const title = () => `${pick(words)} ${pick(words)} ${pick(words)}`;
   return {
     liveCategories, vodCategories, seriesCategories,
     liveStreams: Array.from({ length: live }, (_, i) => ({ num: i + 1, stream_id: 100000 + i, name: `${pick(countries)}: ${title()} ${pick(qualities)}`.trim(), stream_type: 'live', stream_icon: `https://logo.example.test/${i}.png`, epg_channel_id: `ch${i}.example`, category_id: pick(liveCategories).category_id, tv_archive: rand() < 0.1 ? 1 : 0, tv_archive_duration: 7 })),
@@ -102,7 +107,7 @@ function catalog(s) {
   const report = {
     scale, node: process.version, date: new Date().toISOString(),
     rows: { channels: count('channels'), movies: count('movies'), series: count('series'), categories: count('categories') },
-    stages, totalMs: (stages.importMs ?? 0) + (stages.aggregationMs ?? 0),
+    stages, totalMs: (stages.importMs ?? 0) + (stages.aggregationMs ?? 0), totalCalls: calls.prepared + calls.run + calls.read,
     importResult: result, aggregation, heapMb: Math.round(process.memoryUsage().heapUsed / 1048576),
     foreignKeyErrors: db.prepare('PRAGMA foreign_key_check').all().length,
   };
@@ -110,5 +115,6 @@ function catalog(s) {
   if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(report, null, 2));
   if (report.foreignKeyErrors) process.exitCode = 1;
   if (maxMs && report.totalMs > maxMs) { console.error(`Regression: ${report.totalMs} ms > ${maxMs} ms`); process.exitCode = 1; }
+  if (maxCalls && report.totalCalls > maxCalls) { console.error(`Regression: ${report.totalCalls} SQLite calls > ${maxCalls}`); process.exitCode = 1; }
   db.close();
 })().catch(error => { console.error(error); process.exitCode = 1; });
