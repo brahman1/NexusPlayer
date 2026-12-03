@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActionButton } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { AdaptiveVideoPlayer } from '../components/AdaptiveVideoPlayer';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
@@ -9,6 +10,9 @@ import { resolveXtreamMedia } from '../services/xtreamImportService';
 import { PlaybackLaunchTrace } from '../services/playbackPerformance';
 import { colors, spacing } from '../theme/tokens';
 import { useI18n } from '../i18n';
+import { safeErrorMessage } from '../services/safeError';
+import { aggregationRepository } from '../repositories/AggregationRepository';
+import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
 
 const discovery = new DiscoveryRepository();
 const progressRepository = new WatchProgressRepository();
@@ -16,37 +20,48 @@ const progressRepository = new WatchProgressRepository();
 export function MoviePlayerScreen() {
   const { tx } = useI18n();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const parentalBlocked=useCatalogPlaybackAccess('movie',id);
   const [media, setMedia] = useState<{ id: string; name: string; resumeSeconds: number; uri: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const launchTrace = useRef<PlaybackLaunchTrace | null>(null);
   useEffect(() => {
-    if (!id) return;
+    let active = true;
     const trace = new PlaybackLaunchTrace('movie');
     launchTrace.current = trace;
     Promise.all([discovery.movieById(id), progressRepository.get(id, 'movie')])
       .then(async ([movie, progress]) => {
+        if (!active) return;
         if (!movie) throw new Error(tx('Film introuvable.', 'Movie not found.'));
+        if (!await aggregationRepository.canPlay('movie',id)) throw new Error(tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.', 'Protected content. Unlock parental controls in Settings.'));
         trace.mark('media-ready');
         trace.setResumeRequested((progress?.positionSeconds ?? 0) >= 10);
         const uri = await resolveXtreamMedia(movie.playlistId, movie.streamUrl);
+        if (!active) return;
         trace.mark('url-ready');
+        setError(null);
         setMedia({ id: movie.id, name: movie.name, resumeSeconds: progress?.positionSeconds ?? 0, uri });
       })
-      .catch((caught) => setError(caught instanceof Error ? caught.message : tx('Lecture impossible.', 'Playback failed.')));
-  }, [id, tx]);
-  const onReady = useCallback(() => launchTrace.current?.mark('engine-ready'), []);
+      .catch((caught) => { if (active) setError(safeErrorMessage(caught)); });
+    return () => { active = false; if (launchTrace.current === trace) launchTrace.current = null; };
+  }, [attempt, id, tx]);
+  const onReady = useCallback(() => {
+    const trace = launchTrace.current;
+    trace?.mark('engine-ready');
+    if (trace?.reportWhenReady()) launchTrace.current = null;
+  }, []);
   const onProgress = useCallback(() => {
     const trace = launchTrace.current;
     if (!trace) return;
     trace.mark('first-progress');
-    trace.report();
-    launchTrace.current = null;
+    if (trace.reportWhenReady()) launchTrace.current = null;
   }, []);
+  if(parentalBlocked)return <Screen><Text style={styles.error}>{tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.','Protected content. Unlock parental controls in Settings.')}</Text></Screen>;
   return <Screen fullscreen={fullscreen}>
     <Stack.Screen options={{ headerShown: !fullscreen, title: media?.name ?? tx('Film', 'Movie') }} />
-    {media ? <AdaptiveVideoPlayer key={media.id} mediaId={media.id} mediaKind="movie" name={media.name} onFullscreenChange={setFullscreen} onProgress={onProgress} onReady={onReady} resumeSeconds={media.resumeSeconds} uri={media.uri} /> : error ? <Text style={styles.error}>{error}</Text> : <ActivityIndicator color={colors.accentStrong} size="large" />}
+    {media?.id === id ? <AdaptiveVideoPlayer key={media.id} mediaId={media.id} mediaKind="movie" name={media.name} onFullscreenChange={setFullscreen} onProgress={onProgress} onReady={onReady} resumeSeconds={media.resumeSeconds} uri={media.uri} /> : error ? <View style={styles.failure}><Text style={styles.error}>{error}</Text><ActionButton label={tx('Réessayer', 'Try again')} onPress={() => { setError(null); setAttempt((value) => value + 1); }} /></View> : <ActivityIndicator color={colors.accentStrong} size="large" />}
   </Screen>;
 }
 
-const styles = StyleSheet.create({ error: { color: colors.danger, fontSize: 17, padding: spacing.xl, textAlign: 'center' } });
+const styles = StyleSheet.create({ failure: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg }, error: { color: colors.danger, fontSize: 17, padding: spacing.xl, textAlign: 'center' } });

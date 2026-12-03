@@ -1,5 +1,5 @@
 import Slider from '@react-native-community/slider';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { LibVlcPlayerView, type LibVlcPlayerViewRef, type MediaTrack, type Tracks } from 'expo-libvlc-player';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
@@ -10,10 +10,13 @@ import { WatchProgressRepository } from '../repositories/WatchProgressRepository
 import { describePlaybackError } from '../services/playbackError';
 import { colors, radii, spacing } from '../theme/tokens';
 import { reachedSeekTarget } from '../services/playbackActivity';
+import { vlcDecoderOptions } from '../services/runtimeDevice';
 import { useI18n } from '../i18n';
+import { experience } from '../storage/experience';
+import { preferredTrack } from '../services/trackPreferences';
 
 const progressRepository = new WatchProgressRepository();
-const VOD_PLAYER_OPTIONS = ['--network-caching=750', '--input-fast-seek', '--http-reconnect'];
+const VOD_PLAYER_OPTIONS = ['--network-caching=750', '--input-fast-seek', '--http-reconnect', ...vlcDecoderOptions()];
 
 export type TrackedVideoPlayerProps = {
   mediaId: string;
@@ -37,7 +40,7 @@ function playableTracks(items: MediaTrack[]) {
 
 export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, resumeSeconds, uri }: TrackedVideoPlayerProps) {
   const { tx } = useI18n();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
   const playerRef = useRef<LibVlcPlayerViewRef>(null);
   const completed = useRef(false);
@@ -53,6 +56,7 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
   const pendingSeek = useRef<number | null>(null);
   const seekDispatch = useRef<ReturnType<typeof setTimeout> | null>(null);
   const controlsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const trackResumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [duration, setDuration] = useState(0);
   const [position, setPosition] = useState(resumeSeconds);
   const [scrubPosition, setScrubPosition] = useState(resumeSeconds);
@@ -63,11 +67,13 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const cinematic = fullscreen && !Platform.isTV && height < 520;
   const [pipActive, setPipActive] = useState(false);
   const [trackPanel, setTrackPanel] = useState<TrackPanel>(null);
   const [audioTracks, setAudioTracks] = useState<MediaTrack[]>([]);
   const [subtitleTracks, setSubtitleTracks] = useState<MediaTrack[]>([]);
   const [tracks, setTracks] = useState<Tracks>({ subtitle: -1 });
+  const trackPreferencesApplied = useRef({ audio: false, subtitle: false });
   const [controlsVisible, setControlsVisible] = useState(true);
   const playbackError = error ? describePlaybackError(error) : null;
   const playerOptions = useMemo(
@@ -80,10 +86,11 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
   const enqueueSave = useCallback((force = false) => {
     if (completed.current || pendingSeek.current !== null) return;
     const currentPosition = latestPosition.current;
+    const currentDuration = latestDuration.current;
     if (!force && Math.abs(currentPosition - lastSavedAt.current) < 5) return;
     lastSavedAt.current = currentPosition;
     queue.current = queue.current
-      .then(() => progressRepository.save(mediaId, mediaKind, currentPosition, latestDuration.current))
+      .then(() => progressRepository.save(mediaId, mediaKind, currentPosition, currentDuration))
       .catch(() => undefined);
   }, [mediaId, mediaKind]);
 
@@ -92,6 +99,7 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
     completed.current = true;
     queue.current = queue.current
       .then(() => progressRepository.clear(mediaId, mediaKind))
+      .catch(() => undefined)
       .then(() => onEnded?.())
       .catch(() => undefined);
   }, [mediaId, mediaKind, onEnded]);
@@ -119,8 +127,18 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
   const revealControls = useCallback(() => {
     clearControlsTimer();
     setControlsVisible(true);
-    if (fullscreen) controlsTimer.current = setTimeout(() => setControlsVisible(false), 3500);
-  }, [clearControlsTimer, fullscreen]);
+    if (fullscreen && !seeking && !trackPanel) controlsTimer.current = setTimeout(() => setControlsVisible(false), 3500);
+  }, [clearControlsTimer, fullscreen, seeking, trackPanel]);
+
+  useEffect(() => {
+    clearControlsTimer();
+    if (fullscreen && controlsVisible && !seeking && !trackPanel) controlsTimer.current = setTimeout(() => setControlsVisible(false), 3500);
+    return clearControlsTimer;
+  }, [clearControlsTimer, controlsVisible, fullscreen, seeking, trackPanel]);
+
+  const command = useCallback((operation: () => unknown) => {
+    void Promise.resolve().then(operation).catch(() => setNotice(tx('Commande du lecteur indisponible. Réessayez.', 'Player command unavailable. Try again.')));
+  }, [tx]);
 
   const seekTo = useCallback((seconds: number) => {
     if (!seekable || latestDuration.current <= 0) return;
@@ -160,9 +178,9 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
   const seekBy = useCallback((seconds: number) => seekTo((pendingSeek.current ?? latestPosition.current) + seconds), [seekTo]);
 
   const togglePlayback = useCallback(() => {
-    if (playing) void playerRef.current?.pause();
-    else { stoppedByUser.current = false; void playerRef.current?.play(); }
-  }, [playing]);
+    if (playing) command(() => playerRef.current?.pause());
+    else { stoppedByUser.current = false; command(() => playerRef.current?.play()); }
+  }, [command, playing]);
 
   const stopPlayback = useCallback(() => {
     stoppedByUser.current = true;
@@ -170,9 +188,9 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
     pendingSeek.current = null;
     clearSeekWatchdog();
     enqueueSave(true);
-    void playerRef.current?.stop();
+    command(() => playerRef.current?.stop());
     setPlaying(false);
-  }, [clearSeekWatchdog, enqueueSave]);
+  }, [clearSeekWatchdog, command, enqueueSave]);
 
   const toggleFullscreen = useCallback(async () => {
     const next = !fullscreen;
@@ -214,28 +232,48 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
 
   useEffect(() => () => {
     if (seekDispatch.current) clearTimeout(seekDispatch.current);
+    if (trackResumeTimer.current) clearTimeout(trackResumeTimer.current);
     clearBufferingTimer();
     clearSeekWatchdog();
     clearControlsTimer();
     onFullscreenChange?.(false);
-    if (!Platform.isTV) void ScreenOrientation.unlockAsync();
+    if (!Platform.isTV) void ScreenOrientation.unlockAsync().catch(() => undefined);
   }, [clearBufferingTimer, clearControlsTimer, clearSeekWatchdog, onFullscreenChange]);
 
   const selectAudioTrack = useCallback((id: number) => {
+    trackPreferencesApplied.current.audio = true;
     setTracks((current) => ({ ...current, audio: id }));
     const selected = audioTracks.find((track) => track.id === id);
     setNotice(selected ? tx(`Langue audio : ${selected.name}`, `Audio language: ${selected.name}`) : null);
-    if (playing) setTimeout(() => { void playerRef.current?.play(); }, 50);
-  }, [audioTracks, playing, tx]);
+    if (trackResumeTimer.current) clearTimeout(trackResumeTimer.current);
+    if (playing) trackResumeTimer.current = setTimeout(() => command(() => playerRef.current?.play()), 50);
+  }, [audioTracks, command, playing, tx]);
 
   const selectSubtitleTrack = useCallback((id: number) => {
+    trackPreferencesApplied.current.subtitle = true;
     setTracks((current) => ({ ...current, subtitle: id }));
     const selected = subtitleTracks.find((track) => track.id === id);
     setNotice(id === -1 ? tx('Sous-titres désactivés.', 'Subtitles disabled.') : selected ? tx(`Sous-titres : ${selected.name}`, `Subtitles: ${selected.name}`) : tx('Piste de sous-titres sélectionnée.', 'Subtitle track selected.'));
-    if (playing) setTimeout(() => { void playerRef.current?.play(); }, 50);
-  }, [playing, subtitleTracks, tx]);
+    if (trackResumeTimer.current) clearTimeout(trackResumeTimer.current);
+    if (playing) trackResumeTimer.current = setTimeout(() => command(() => playerRef.current?.play()), 50);
+  }, [command, playing, subtitleTracks, tx]);
 
   const displayedPosition = seeking ? scrubPosition : position;
+  const buttons = <>
+    <View style={styles.transportControls}>
+      <ControlButton compact={compact} iconOnly={cinematic} icon="play-back" label="-10 s" onPress={() => void seekBy(-10)} style={styles.transportButton} />
+      <ControlButton compact={compact} iconOnly={cinematic} icon={playing ? 'pause' : 'play'} label={playing ? tx('Pause', 'Pause') : tx('Lire', 'Play')} onPress={togglePlayback} primary style={styles.transportButton} />
+      <ControlButton compact={compact} iconOnly={cinematic} icon="stop" label="Stop" onPress={stopPlayback} style={styles.transportButton} />
+      <ControlButton compact={compact} iconOnly={cinematic} icon="play-forward" label="+30 s" onPress={() => void seekBy(30)} style={styles.transportButton} />
+    </View>
+    <View style={styles.secondaryControls}>
+      {nextEpisode && <ControlButton accessibilityLabel={tx(`Lire l’épisode suivant, ${nextEpisode.name}`, `Play next episode, ${nextEpisode.name}`)} compact={compact} iconOnly={cinematic} icon="play-skip-forward" label={tx('Épisode suivant', 'Next episode')} onPress={nextEpisode.onPress} style={compact && styles.secondaryButtonCompact} />}
+      <ControlButton compact={compact} iconOnly={cinematic} icon="volume-high" label="Audio" onPress={() => setTrackPanel((value) => value === 'audio' ? null : 'audio')} style={compact && styles.secondaryButtonCompact} />
+      <ControlButton compact={compact} iconOnly={cinematic} icon="text" label={tx('Sous-titres', 'Subtitles')} onPress={() => setTrackPanel((value) => value === 'subtitle' ? null : 'subtitle')} style={compact && styles.secondaryButtonCompact} />
+      {!Platform.isTV && <ControlButton compact={compact} iconOnly={cinematic} icon="albums-outline" label={tx('Image dans l’image', 'Picture in Picture')} onPress={() => void startPictureInPicture()} style={compact && styles.secondaryButtonCompact} />}
+      <ControlButton compact={compact} iconOnly={cinematic} icon={fullscreen ? 'contract' : 'expand'} label={fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen')} onPress={() => void toggleFullscreen()} style={compact && styles.secondaryButtonCompact} />
+    </View>
+  </>;
 
   return <View style={[styles.container, compact && styles.containerCompact, fullscreen && styles.containerFullscreen]}>
     <StatusBar hidden={fullscreen} />
@@ -263,6 +301,17 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
         onESAdded={({ audio, subtitle }) => {
           setAudioTracks(playableTracks(audio));
           setSubtitleTracks(playableTracks(subtitle));
+          const choices = experience.get();
+          const preferredAudio = preferredTrack(playableTracks(audio), choices.audioLanguages);
+          const preferredSubtitle = preferredTrack(playableTracks(subtitle), [choices.subtitleLanguage]);
+          if (preferredAudio && !trackPreferencesApplied.current.audio) {
+            trackPreferencesApplied.current.audio = true;
+            setTracks((value) => ({ ...value, audio: preferredAudio.id }));
+          }
+          if (preferredSubtitle && !trackPreferencesApplied.current.subtitle) {
+            trackPreferencesApplied.current.subtitle = true;
+            setTracks((value) => ({ ...value, subtitle: preferredSubtitle.id }));
+          }
         }}
         onFirstPlay={({ media }) => {
           clearBufferingTimer();
@@ -333,7 +382,7 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
           minimumTrackTintColor={colors.accentStrong}
           minimumValue={0}
           onSlidingComplete={(value) => { setSeeking(false); void seekTo(value); }}
-          onSlidingStart={() => { setSeeking(true); clearBufferingTimer(); }}
+          onSlidingStart={() => { setSeeking(true); clearBufferingTimer(); clearControlsTimer(); }}
           onValueChange={setScrubPosition}
           step={1}
           style={styles.slider}
@@ -343,19 +392,7 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
         <View style={styles.timeRow}><Text style={styles.time}>{formatTime(displayedPosition)}</Text><Text style={styles.time}>{duration > 0 ? formatTime(duration) : '--:--'}</Text></View>
       </View>
 
-      <View style={styles.transportControls}>
-        <ControlButton compact={compact} icon="play-back" label="-10 s" onPress={() => void seekBy(-10)} style={styles.transportButton} />
-        <ControlButton compact={compact} icon={playing ? 'pause' : 'play'} label={playing ? tx('Pause', 'Pause') : tx('Lire', 'Play')} onPress={togglePlayback} primary style={styles.transportButton} />
-        <ControlButton compact={compact} icon="stop" label="Stop" onPress={stopPlayback} style={styles.transportButton} />
-        <ControlButton compact={compact} icon="play-forward" label="+30 s" onPress={() => void seekBy(30)} style={styles.transportButton} />
-      </View>
-      <View style={styles.secondaryControls}>
-        {nextEpisode && <ControlButton accessibilityLabel={tx(`Lire l’épisode suivant, ${nextEpisode.name}`, `Play next episode, ${nextEpisode.name}`)} compact={compact} icon="play-skip-forward" label={tx('Épisode suivant', 'Next episode')} onPress={nextEpisode.onPress} style={compact && styles.secondaryButtonCompact} />}
-        <ControlButton compact={compact} icon="volume-high" label="Audio" onPress={() => setTrackPanel((value) => value === 'audio' ? null : 'audio')} style={compact && styles.secondaryButtonCompact} />
-        <ControlButton compact={compact} icon="text" label={tx('Sous-titres', 'Subtitles')} onPress={() => setTrackPanel((value) => value === 'subtitle' ? null : 'subtitle')} style={compact && styles.secondaryButtonCompact} />
-        {!Platform.isTV && <ControlButton compact={compact} icon="albums-outline" label={tx('Image dans l’image', 'Picture in Picture')} onPress={() => void startPictureInPicture()} style={compact && styles.secondaryButtonCompact} />}
-        <ControlButton compact={compact} icon={fullscreen ? 'contract' : 'expand'} label={fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen')} onPress={() => void toggleFullscreen()} style={compact && styles.secondaryButtonCompact} />
-      </View>
+      {cinematic ? <ScrollView horizontal contentContainerStyle={styles.cinematicToolbar} showsHorizontalScrollIndicator={false}>{buttons}</ScrollView> : buttons}
 
       {trackPanel === 'audio' && <TrackSelector emptyLabel={tx('Aucune autre piste audio détectée', 'No other audio track detected')} label={tx('Langue audio', 'Audio language')} onSelect={selectAudioTrack} selectedId={tracks.audio} tracks={audioTracks} />}
       {trackPanel === 'subtitle' && <TrackSelector allowDisabled emptyLabel={tx('Aucun sous-titre intégré détecté dans cette vidéo', 'No embedded subtitles detected in this video')} label={tx('Sous-titres', 'Subtitles')} onSelect={selectSubtitleTrack} selectedId={tracks.subtitle} tracks={subtitleTracks} />}
@@ -382,10 +419,10 @@ function TrackButton({ active, label, onPress }: { active: boolean; label: strin
   return <Pressable accessibilityRole="button" onPress={onPress} style={[styles.trackButton, active && styles.trackButtonActive]}><Text style={styles.trackButtonText}>{active ? `✓ ${label}` : label}</Text></Pressable>;
 }
 
-function ControlButton({ accessibilityLabel, compact = false, icon, label, onPress, primary = false, style }: { accessibilityLabel?: string; compact?: boolean; icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; primary?: boolean; style?: StyleProp<ViewStyle> }) {
-  return <Pressable accessibilityLabel={accessibilityLabel ?? label} accessibilityRole="button" onPress={onPress} style={({ focused, pressed }) => [styles.controlButton, compact && styles.controlButtonCompact, primary && styles.controlButtonPrimary, (focused || pressed) && styles.controlButtonFocused, style]}>
+function ControlButton({ accessibilityLabel, compact = false, iconOnly = false, icon, label, onPress, primary = false, style }: { accessibilityLabel?: string; compact?: boolean; iconOnly?: boolean; icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; primary?: boolean; style?: StyleProp<ViewStyle> }) {
+  return <Pressable accessibilityLabel={accessibilityLabel ?? label} accessibilityRole="button" onPress={onPress} style={({ focused, pressed }) => [styles.controlButton, compact && styles.controlButtonCompact, primary && styles.controlButtonPrimary, (focused || pressed) && styles.controlButtonFocused, style, iconOnly && styles.iconOnlyButton]}>
     <Ionicons color={colors.text} name={icon} size={compact ? 19 : 22} />
-    <Text adjustsFontSizeToFit maxFontSizeMultiplier={1.25} numberOfLines={1} style={[styles.controlLabel, compact && styles.controlLabelCompact]}>{label}</Text>
+    {!iconOnly && <Text adjustsFontSizeToFit maxFontSizeMultiplier={1.25} numberOfLines={1} style={[styles.controlLabel, compact && styles.controlLabelCompact]}>{label}</Text>}
   </Pressable>;
 }
 
@@ -416,6 +453,8 @@ const styles = StyleSheet.create({
   transportButton: { flex: 1, minWidth: 0 },
   secondaryControls: { alignItems: 'stretch', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'center', paddingBottom: spacing.sm },
   secondaryButtonCompact: { flexBasis: '47%', flexGrow: 1, minWidth: 0 },
+  cinematicToolbar: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
+  iconOnlyButton: { flex: 0, flexBasis: 48, flexGrow: 0, flexShrink: 0, minWidth: 48, paddingHorizontal: 0, width: 48 },
   controlButton: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.pill, borderWidth: 1, flexDirection: 'row', gap: spacing.sm, justifyContent: 'center', minHeight: 48, minWidth: 96, paddingHorizontal: spacing.md },
   controlButtonCompact: { gap: spacing.xs, minWidth: 0, paddingHorizontal: spacing.sm },
   controlButtonPrimary: { backgroundColor: colors.accent, borderColor: colors.accentStrong },

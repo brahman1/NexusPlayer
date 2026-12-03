@@ -1,6 +1,7 @@
 import { getDatabase } from '../storage/database';
 import { shouldKeepProgress } from '../services/watchProgressPolicy';
 import type { WatchProgress } from '../types/domain';
+import { aggregationRepository,legacyCatalogVisibility } from './AggregationRepository';
 
 export type ContinueWatchingItem = WatchProgress & {
   title: string;
@@ -28,6 +29,8 @@ export class WatchProgressRepository {
   async get(mediaId: string, mediaKind: 'movie' | 'episode') {
     const database = await getDatabase();
     const row = await database.getFirstAsync<ProgressRow>('SELECT * FROM watch_progress WHERE media_id = ? AND media_kind = ?', mediaId, mediaKind);
+    const canonical = await database.getFirstAsync<{ position: number; duration: number; updated_at: string }>(`SELECT u.position,u.duration,u.progress_updated_at AS updated_at FROM canonical_user_state u JOIN aggregation_sources s ON s.canonical_id=u.canonical_id WHERE s.legacy_kind=? AND s.legacy_id=? AND u.position IS NOT NULL AND u.duration>0 LIMIT 1`, mediaKind, mediaId);
+    if (canonical && (!row || canonical.updated_at > row.updated_at)) return { mediaId, mediaKind, positionSeconds: canonical.position, durationSeconds: canonical.duration, updatedAt: canonical.updated_at };
     return row ? mapProgress(row) : null;
   }
 
@@ -38,7 +41,7 @@ export class WatchProgressRepository {
       return;
     }
     const database = await getDatabase();
-    const persist = async () => {
+    const persist = async (database: Awaited<ReturnType<typeof getDatabase>>) => {
       if (mediaKind === 'episode') {
         await database.runAsync(
           `DELETE FROM watch_progress
@@ -57,16 +60,19 @@ export class WatchProgressRepository {
         mediaId, mediaKind, positionSeconds, durationSeconds, new Date().toISOString(),
       );
     };
-    if (mediaKind === 'episode') await database.withTransactionAsync(persist);
-    else await persist();
+    if (mediaKind === 'episode') await database.withExclusiveTransactionAsync(persist);
+    else await persist(database);
+    await aggregationRepository.progress(mediaKind, mediaId, positionSeconds, durationSeconds);
   }
 
   async clear(mediaId: string, mediaKind: 'movie' | 'episode') {
     const database = await getDatabase();
     await database.runAsync('DELETE FROM watch_progress WHERE media_id = ? AND media_kind = ?', mediaId, mediaKind);
+    await aggregationRepository.progress(mediaKind, mediaId, null, null);
   }
 
   async continueWatching(limit = 16): Promise<ContinueWatchingItem[]> {
+    if (await aggregationRepository.ready()) return aggregationRepository.continuing(limit);
     const database = await getDatabase();
     return database.getAllAsync<ContinueWatchingItem>(
       `WITH latest_series_progress AS (
@@ -80,19 +86,21 @@ export class WatchProgressRepository {
               wp.duration_seconds AS durationSeconds, wp.updated_at AS updatedAt,
               COALESCE(NULLIF(m.display_name, ''), m.name) AS title, NULL AS subtitle, m.poster_url AS imageUrl
        FROM watch_progress wp JOIN movies m ON wp.media_kind = 'movie' AND m.id = wp.media_id
+       WHERE ${legacyCatalogVisibility('m','movie')}
        UNION ALL
        SELECT latest.media_id AS mediaId, latest.media_kind AS mediaKind, latest.position_seconds AS positionSeconds,
               latest.duration_seconds AS durationSeconds, latest.updated_at AS updatedAt,
               COALESCE(NULLIF(s.display_name, ''), s.name) AS title, 'S' || latest.season_number || ' E' || latest.episode_number || ' · ' || latest.episode_name AS subtitle,
               s.poster_url AS imageUrl
        FROM latest_series_progress latest JOIN series s ON s.id = latest.series_id
-       WHERE latest.series_rank = 1
+       WHERE latest.series_rank = 1 AND ${legacyCatalogVisibility('s','series')}
        ORDER BY updatedAt DESC LIMIT ?`,
       limit,
     );
   }
 
   async resumeEpisodeForSeries(seriesId: string) {
+    if (await aggregationRepository.ready()) return aggregationRepository.resumeSeries(seriesId);
     const database = await getDatabase();
     return database.getFirstAsync<{ id: string; position_seconds: number }>(
       `SELECT ep.id, wp.position_seconds FROM watch_progress wp

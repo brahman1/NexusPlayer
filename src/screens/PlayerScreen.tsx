@@ -1,227 +1,47 @@
-import { useEvent, useEventListener } from 'expo';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  useTVEventHandler,
-  useWindowDimensions,
-  View,
-} from 'react-native';
-import { useVideoPlayer, VideoView, type AudioTrack, type SubtitleTrack, type VideoPlayer, type VideoSource, type VideoTrack } from 'expo-video';
-import { LibVlcPlayerView } from 'expo-libvlc-player';
-
-import { FocusableCard } from '../components/FocusableCard';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
+import { NativeLiveSurface, VlcLiveSurface } from '../components/LivePlaybackSurface';
+import { LiveWatchLayout } from '../components/LiveWatchLayout';
+import { LiveStationSheet } from '../components/LiveCatalogUI';
 import { Screen } from '../components/Screen';
+import { ActionButton } from '../components/NexusUI';
 import { SQLiteChannelRepository } from '../repositories/SQLiteChannelRepository';
+import { staleLiveCatalog } from '../repositories/LiveCatalogRepository';
 import { EpgRepository } from '../repositories/EpgRepository';
-import { explainPlaybackError } from '../services/playerDiagnostics';
-import { isRecoverableLiveError, liveReconnectDelay, MAX_LIVE_RECONNECT_ATTEMPTS } from '../services/liveReconnect';
-import { resolveXtreamChannel, resolveXtreamChannelCandidates } from '../services/xtreamImportService';
+import { MAX_LIVE_RECONNECT_ATTEMPTS } from '../services/liveReconnect';
+import { resolveXtreamChannelCandidates } from '../services/xtreamImportService';
 import { alternateEngine, engineOrder, playbackPreferenceKey, type PlaybackEngine } from '../services/playbackStrategy';
+import { playbackRuntimePlatform } from '../services/runtimeDevice';
+import { livePlayerTitle } from '../services/livePlayerPresentation';
+import { bestLiveVariant, buildLiveCatalog, classificationEvidence, type LiveStation, type LiveVariant } from '../services/liveCatalog';
 import { preferences } from '../storage/preferences';
-import { usePlaybackActivity } from '../hooks/usePlaybackActivity';
 import { translate, useI18n } from '../i18n';
-import { colors, radii, spacing } from '../theme/tokens';
-import type { Channel } from '../types/domain';
+import { colors } from '../theme/tokens';
+import type { Channel, EpgProgramme } from '../types/domain';
+import { experience } from '../storage/experience';
+import { PlaybackTrackPanel, type PlaybackTrackOptions } from '../components/PlaybackTrackOptions';
+import { useViewingConnection } from '../hooks/useViewingConnection';
+import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
+import { aggregationRepository } from '../repositories/AggregationRepository';
+import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
 
 const repository = new SQLiteChannelRepository();
 const epgRepository = new EpgRepository();
-const LIVE_VLC_OPTIONS = ['--network-caching=1200', '--http-reconnect', '--clock-jitter=0', '--http-user-agent=VLC/3.0.20 LibVLC/3.0.20'];
-
-function sourceForChannel(channel: Channel): VideoSource {
-  return channel.streamUrl.toLowerCase().includes('.m3u8')
-    ? { uri: channel.streamUrl, contentType: 'hls' }
-    : { uri: channel.streamUrl };
-}
-
-function mediaTrackLabel(track: AudioTrack | SubtitleTrack) {
-  return track.label || track.name || track.language || translate('Piste', 'Track');
-}
-
-function videoTrackLabel(track: VideoTrack) {
-  const resolution = track.size.height ? `${track.size.height}p` : translate('Qualité', 'Quality');
-  const bitrate = track.peakBitrate ? ` · ${Math.round(track.peakBitrate / 1_000)} kb/s` : '';
-  return `${resolution}${bitrate}`;
-}
-
-function applyAudioTrack(player: VideoPlayer, track: AudioTrack) { player.audioTrack = track; }
-function applySubtitleTrack(player: VideoPlayer, track: SubtitleTrack | null) { player.subtitleTrack = track; }
-
-function PlayerAction({ autoFocus = false, label, onPress }: { autoFocus?: boolean; label: string; onPress: () => void }) {
-  return (
-    <FocusableCard accessibilityRole="button" autoFocus={autoFocus} onPress={onPress} style={styles.action}>
-      <Text style={styles.actionLabel}>{label}</Text>
-    </FocusableCard>
-  );
-}
-
+const runtimePlatform = playbackRuntimePlatform();
 type AdjacentChannels = { previous: Channel | null; next: Channel | null };
 
-function PlayerSurface({ channel, fullscreen, onAutomaticRetry, onEngineFailure, onEngineReady, onFullscreenChange, onRecovered, onRetry, retryAttempt, showSettings }: {
-  channel: Channel;
-  fullscreen: boolean;
-  onAutomaticRetry: () => void;
-  onRecovered: () => void;
-  onRetry: () => void;
-  retryAttempt: number;
-  showSettings: boolean;
-  onEngineFailure?: () => void;
-  onEngineReady?: () => void;
-  onFullscreenChange: (fullscreen: boolean) => void;
-}) {
-  const { tx } = useI18n();
-  const player = useVideoPlayer(sourceForChannel(channel), (instance) => {
-    instance.timeUpdateEventInterval = 0.5;
-    instance.bufferOptions = {
-      maxBufferBytes: 0,
-      minBufferForPlayback: 1.5,
-      preferredForwardBufferDuration: 6,
-    };
-    instance.play();
-  });
-  const { status, error } = useEvent(player, 'statusChange', { status: player.status });
-  const activity = usePlaybackActivity();
-  useEventListener(player, 'timeUpdate', ({ currentTime }) => activity.onProgress(currentTime));
-  useEventListener(player, 'statusChange', ({ status: next }) => activity.onBuffering(next === 'loading' ? 0 : 100));
-  const problem = status === 'error' ? explainPlaybackError(error?.message) : null;
-  const recoverable = status === 'error' && isRecoverableLiveError(error?.message);
-  const [autoReconnectEnabled, setAutoReconnectEnabled] = useState(true);
-  const [audioTracks, setAudioTracks] = useState<AudioTrack[]>([]);
-  const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[]>([]);
-  const [videoTracks, setVideoTracks] = useState<VideoTrack[]>([]);
-  const [selectedAudio, setSelectedAudio] = useState<string | null>(null);
-  const [selectedSubtitle, setSelectedSubtitle] = useState<string | null>(null);
-  const [selectedQuality, setSelectedQuality] = useState('auto');
-  const [contentFit, setContentFit] = useState(preferences.getVideoContentFit());
-  const reconnectPending = recoverable && autoReconnectEnabled && retryAttempt < MAX_LIVE_RECONNECT_ATTEMPTS;
-
-  useEffect(() => {
-    if (status === 'readyToPlay' || status === 'error') return;
-    const timer = setTimeout(() => onEngineFailure?.(), 10_000);
-    return () => clearTimeout(timer);
-  }, [channel.streamUrl, onEngineFailure, status]);
-
-  useEffect(() => {
-    if (status === 'readyToPlay') {
-      onEngineReady?.();
-      onRecovered();
-      return;
-    }
-    if (status === 'error') onEngineFailure?.();
-    if (!reconnectPending) return;
-    const timer = setTimeout(onAutomaticRetry, liveReconnectDelay(retryAttempt));
-    return () => clearTimeout(timer);
-  }, [onAutomaticRetry, onEngineFailure, onEngineReady, onRecovered, reconnectPending, retryAttempt, status]);
-
-  useEventListener(player, 'sourceLoad', ({ availableAudioTracks, availableSubtitleTracks, availableVideoTracks }) => {
-    setAudioTracks(availableAudioTracks);
-    setSubtitleTracks(availableSubtitleTracks);
-    setVideoTracks(availableVideoTracks);
-    setSelectedAudio(player.audioTrack ? mediaTrackLabel(player.audioTrack) : null);
-    setSelectedSubtitle(player.subtitleTrack ? mediaTrackLabel(player.subtitleTrack) : null);
-  });
-
-  const chooseQuality = useCallback(async (track: VideoTrack | null) => {
-    setSelectedQuality(track?.id ?? 'auto');
-    await player.replaceAsync(track?.url ? { uri: track.url, contentType: 'hls' } : sourceForChannel(channel));
-    player.play();
-  }, [channel, player]);
-
-  const cycleContentFit = useCallback(() => {
-    const next = contentFit === 'contain' ? 'cover' : contentFit === 'cover' ? 'fill' : 'contain';
-    setContentFit(next);
-    preferences.setVideoContentFit(next);
-  }, [contentFit]);
-
-  return (
-    <View style={[styles.playerBlock, fullscreen && styles.playerBlockFullscreen]}>
-      <View style={[styles.videoFrame, fullscreen && styles.videoFrameFullscreen]}>
-        <VideoView allowsPictureInPicture contentFit={contentFit} fullscreenOptions={{ enable: true }} nativeControls={!Platform.isTV} onFullscreenEnter={() => onFullscreenChange(true)} onFullscreenExit={() => onFullscreenChange(false)} player={player} startsPictureInPictureAutomatically={!Platform.isTV} style={styles.video} />
-        {status === 'loading' && activity.buffering && (
-          <View pointerEvents="none" style={styles.loadingOverlay}>
-            <ActivityIndicator color={colors.accentStrong} size="large" />
-            <Text style={styles.loadingText}>{tx('Connexion au flux…', 'Connecting to stream…')}</Text>
-          </View>
-        )}
-      </View>
-      {problem && (
-        <View accessibilityRole="alert" style={styles.problem}>
-          <Text style={styles.problemTitle}>{problem.title}</Text>
-          <Text style={styles.problemDetail}>{problem.detail}</Text>
-          {reconnectPending && <Text style={styles.reconnect}>{tx(`Nouvelle tentative ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS} dans ${liveReconnectDelay(retryAttempt) / 1000} s…`, `Retry ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS} in ${liveReconnectDelay(retryAttempt) / 1000}s…`)}</Text>}
-          <PlayerAction label={tx('Réessayer', 'Try again')} onPress={onRetry} />
-          {reconnectPending && <PlayerAction label={tx('Annuler la reconnexion', 'Cancel reconnection')} onPress={() => setAutoReconnectEnabled(false)} />}
-        </View>
-      )}
-      {showSettings && <View style={styles.panel}>
-        <Text style={styles.panelTitle}>{tx('Options de lecture', 'Playback options')}</Text>
-        <Text style={styles.optionTitle}>Audio</Text>
-        <View style={styles.optionRow}>{audioTracks.length ? audioTracks.map((track, index) => {
-          const label = mediaTrackLabel(track);
-          return <PlayerAction key={`${track.id ?? track.language}:${index}`} label={`${selectedAudio === label ? '✓ ' : ''}${label}`} onPress={() => { applyAudioTrack(player, track); setSelectedAudio(label); }} />;
-        }) : <Text style={styles.diagnostic}>{tx('Aucune piste audio alternative annoncée.', 'No alternative audio track available.')}</Text>}</View>
-        <Text style={styles.optionTitle}>{tx('Sous-titres', 'Subtitles')}</Text>
-        <View style={styles.optionRow}><PlayerAction label={`${selectedSubtitle === null ? '✓ ' : ''}${tx('Désactivés', 'Off')}`} onPress={() => { applySubtitleTrack(player, null); setSelectedSubtitle(null); }} />{subtitleTracks.map((track, index) => {
-          const label = mediaTrackLabel(track);
-          return <PlayerAction key={`${track.id ?? track.language}:${index}`} label={`${selectedSubtitle === label ? '✓ ' : ''}${label}`} onPress={() => { applySubtitleTrack(player, track); setSelectedSubtitle(label); }} />;
-        })}</View>
-        <Text style={styles.optionTitle}>{tx('Qualité', 'Quality')}</Text>
-        <View style={styles.optionRow}><PlayerAction label={`${selectedQuality === 'auto' ? '✓ ' : ''}${tx('Automatique', 'Automatic')}`} onPress={() => void chooseQuality(null)} />{videoTracks.filter((track) => track.url).map((track) => <PlayerAction key={track.id} label={`${selectedQuality === track.id ? '✓ ' : ''}${videoTrackLabel(track)}`} onPress={() => void chooseQuality(track)} />)}</View>
-        <Text style={styles.optionTitle}>{tx('Format d’image', 'Picture format')}</Text>
-        <View style={styles.optionRow}><PlayerAction label={contentFit === 'contain' ? tx('Ajuster', 'Fit') : contentFit === 'cover' ? tx('Remplir', 'Fill') : tx('Étirer', 'Stretch')} onPress={cycleContentFit} /></View>
-        <Text style={styles.diagnostic}>{tx('Vidéo', 'Video')} : {player.videoTrack ? videoTrackLabel(player.videoTrack) : tx('détection automatique', 'automatic detection')} · {tx('Les adresses et identifiants restent masqués.', 'Addresses and credentials remain hidden.')}</Text>
-      </View>}
-    </View>
-  );
-}
-
-function VlcLiveSurface({ channel, fullscreen, onEngineFailure, onEngineReady }: { channel: Channel; fullscreen: boolean; onEngineFailure: () => void; onEngineReady: () => void }) {
-  const { tx } = useI18n();
-  const activity = usePlaybackActivity();
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const problem = error ? explainPlaybackError(error) : null;
-  useEffect(() => {
-    if (ready || error) return;
-    const timer = setTimeout(() => {
-      setError(tx('Délai de connexion dépassé pour ce flux.', 'Connection timed out for this stream.'));
-      onEngineFailure();
-    }, 10_000);
-    return () => clearTimeout(timer);
-  }, [error, onEngineFailure, ready, tx]);
-  return <View style={[styles.playerBlock, fullscreen && styles.playerBlockFullscreen]}>
-    <View style={[styles.videoFrame, fullscreen && styles.videoFrameFullscreen]}>
-      <LibVlcPlayerView
-        autoplay
-        contentFit="contain"
-        onBuffering={({ value }) => activity.onBuffering(value)}
-        onTimeChanged={({ value }) => {
-          if (activity.onProgress(value / 1000) && !ready) { setReady(true); onEngineReady(); }
-        }}
-        onEncounteredError={({ message }) => { setError(message); onEngineFailure(); }}
-        onPlaying={() => { activity.onPlaying(); setReady(true); setError(null); onEngineReady(); }}
-        options={LIVE_VLC_OPTIONS}
-        pictureInPicture={!Platform.isTV}
-        source={channel.streamUrl}
-        style={styles.video}
-      />
-      {activity.buffering && !error && <View pointerEvents="none" style={styles.loadingOverlay}><ActivityIndicator color={colors.accentStrong} size="large" /><Text style={styles.loadingText}>{tx('Connexion au flux…', 'Connecting to stream…')}</Text></View>}
-    </View>
-    {problem && <View accessibilityRole="alert" style={styles.problem}><Text style={styles.problemTitle}>{problem.title}</Text><Text style={styles.problemDetail}>{problem.detail}</Text></View>}
-  </View>;
+function stationFromChannel(channel: Channel) {
+  return buildLiveCatalog([{ ...channel, sourceName: translate('Votre source', 'Your source'), categoryName: '' }], liveCatalogPreferences.read())[0]!;
 }
 
 export function PlayerScreen() {
-  const { tx } = useI18n();
+  const { language, tx } = useI18n();
+  const router = useRouter();
   const { channelId } = useLocalSearchParams<{ channelId: string }>();
-  const { width } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 700;
   const [channel, setChannel] = useState<Channel | null>(null);
+  const parentalBlocked=useCatalogPlaybackAccess('channel',channel?.id??channelId);
   const [channelVariants, setChannelVariants] = useState<Channel[]>([]);
   const [variantIndex, setVariantIndex] = useState(0);
   const [liveEngine, setLiveEngine] = useState<PlaybackEngine>('native');
@@ -230,248 +50,175 @@ export function PlayerScreen() {
   const [error, setError] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
   const switchingRef = useRef(false);
+  const loadRequest = useRef(0);
   const [retryGeneration, setRetryGeneration] = useState(0);
   const [retryAttempt, setRetryAttempt] = useState(0);
-  const [programmes, setProgrammes] = useState<Awaited<ReturnType<EpgRepository['nowNext']>>>([]);
+  const [epg, setEpg] = useState<{ id: string; items: EpgProgramme[] }>({ id: '', items: [] });
+  const [relatedState, setRelatedState] = useState<{ id: string; items: LiveStation[] }>({ id: '', items: [] });
   const [fullscreen, setFullscreen] = useState(false);
-  const [fullscreenControlsVisible, setFullscreenControlsVisible] = useState(true);
-  const fullscreenControlsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [showVersions, setShowVersions] = useState(false);
+  const [favoriteBusy, setFavoriteBusy] = useState(false);
+  const [favoriteOverrides, setFavoriteOverrides] = useState<Map<string, boolean>>(() => new Map());
+  const favoriteLock = useRef(false);
+  const [playbackProblem, setPlaybackProblem] = useState(false);
+  const [trackOptions, setTrackOptions] = useState<PlaybackTrackOptions | null>(null);
+  const viewing = useRef({ id: '', last: -1, seconds: 0 });
+  const connection = useViewingConnection(experience.get().dataMode);
+  const viewingStationId = useMemo(() => channel ? staleLiveCatalog()?.stations.find((station) => station.variants.some((variant) => variant.id === channel.id))?.id ?? stationFromChannel(channel).id : '', [channel]);
+  const onViewed = useCallback((seconds: number) => {
+    if (!viewingStationId) return;
+    const id = viewingStationId;
+    if (viewing.current.id !== id) viewing.current = { id, last: seconds, seconds: 0 };
+    const delta = seconds - viewing.current.last;
+    if (delta > 0 && delta <= 3) viewing.current.seconds += delta;
+    viewing.current.last = seconds;
+    if (viewing.current.seconds >= 30) { experience.record(id, viewing.current.seconds); viewing.current.seconds = 0; }
+  }, [viewingStationId]);
 
-  const revealFullscreenControls = useCallback(() => {
-    setFullscreenControlsVisible(true);
-    if (fullscreenControlsTimer.current) clearTimeout(fullscreenControlsTimer.current);
-    if (fullscreen) {
-      fullscreenControlsTimer.current = setTimeout(() => setFullscreenControlsVisible(false), 3_500);
-    }
+  // Serialize rotation requests and restore the app's original orientation policy.
+  const rotation = useRef(Promise.resolve());
+  const previousLock = useRef<Promise<ScreenOrientation.OrientationLock> | null>(null);
+  useEffect(() => {
+    if (Platform.isTV || !fullscreen && !previousLock.current) return;
+    previousLock.current ??= Promise.resolve().then(() => ScreenOrientation.getOrientationLockAsync()).catch(() => ScreenOrientation.OrientationLock.DEFAULT);
+    const original = previousLock.current;
+    rotation.current = rotation.current.catch(() => undefined).then(async () => {
+      if (fullscreen) await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
+      else await ScreenOrientation.lockAsync(await original);
+    }).catch(() => undefined);
+  }, [fullscreen]);
+  useEffect(() => () => {
+    const original = previousLock.current;
+    if (Platform.isTV || !original) return;
+    void rotation.current.catch(() => undefined).then(async () => ScreenOrientation.lockAsync(await original)).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (!fullscreen) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { setFullscreen(false); return true; });
+    return () => subscription.remove();
   }, [fullscreen]);
 
-  const handleFullscreenChange = useCallback((next: boolean) => {
-    setFullscreen(next);
-    setFullscreenControlsVisible(true);
-    if (fullscreenControlsTimer.current) clearTimeout(fullscreenControlsTimer.current);
-    if (next) fullscreenControlsTimer.current = setTimeout(() => setFullscreenControlsVisible(false), 3_500);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (fullscreenControlsTimer.current) clearTimeout(fullscreenControlsTimer.current);
-    };
-  }, []);
-
-  const toggleFullscreen = useCallback(async () => {
-    const next = !fullscreen;
-    handleFullscreenChange(next);
-    if (Platform.isTV) return;
-    try {
-      if (next) await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
-      else await ScreenOrientation.unlockAsync();
-    } catch {
-      // The video still fills the available screen when rotation locking is unavailable.
-    }
-  }, [fullscreen, handleFullscreenChange]);
-
-  useEffect(() => () => {
-    if (!Platform.isTV) void ScreenOrientation.unlockAsync().catch(() => undefined);
-  }, []);
-
   const configureVariants = useCallback((variants: Channel[]) => {
+    if (!variants.length) throw new Error(translate('Aucun flux disponible.', 'No stream available.'));
     const initial = variants[0]!;
-    const initialKey = playbackPreferenceKey(initial.streamUrl, 'live', Platform.OS);
-    const selectedEngine = engineOrder(initial.streamUrl, 'live', preferences.getPlaybackEngine(initialKey), Platform.OS)[0]!;
-    const transportStream = selectedEngine === 'vlc' ? variants.find((item) => /\.ts(?:[?#]|$)/i.test(item.streamUrl)) : undefined;
-    const orderedVariants = transportStream ? [transportStream, ...variants.filter((item) => item !== transportStream)] : variants;
-    const first = orderedVariants[0]!;
-    setChannelVariants(orderedVariants);
-    setVariantIndex(0);
-    setLiveEngine(selectedEngine);
-    setEngineFallbackUsed(false);
-    setChannel(first);
+    const key = playbackPreferenceKey(initial.streamUrl, 'live', runtimePlatform);
+    const engine = engineOrder(initial.streamUrl, 'live', preferences.getPlaybackEngine(key), runtimePlatform)[0]!;
+    const ts = engine === 'vlc' ? variants.find((item) => /\.ts(?:[?#]|$)/i.test(item.streamUrl)) : undefined;
+    const ordered = ts ? [ts, ...variants.filter((item) => item !== ts)] : variants;
+    setChannelVariants(ordered); setVariantIndex(0); setLiveEngine(engine); setEngineFallbackUsed(false);
+    setChannel(ordered[0]!); setPaused(false); setPlaybackProblem(false); setRetryAttempt(0); setRetryGeneration(0);
+    setAdjacent({ previous: null, next: null });
   }, []);
-
+  const openChannel = useCallback(async (id: string) => {
+    const request = ++loadRequest.current;
+    if (!await aggregationRepository.canPlay('channel', id)) throw new Error(translate('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.', 'Protected content. Unlock parental controls in Settings.'));
+    const found = await repository.findById(id);
+    if (!found) throw new Error(translate('Chaîne introuvable.', 'Channel not found.'));
+    const resolved = await resolveXtreamChannelCandidates(found);
+    if (request !== loadRequest.current) return;
+    configureVariants(resolved);
+    preferences.setLastPlayingChannel(found.id);
+    void repository.markWatched(found.id).catch(() => undefined);
+  }, [configureVariants]);
+  const cancelOpen = useCallback(() => { loadRequest.current++; }, []);
   useEffect(() => {
-    if (!channelId) return;
-    repository.findById(channelId)
-      .then((found) => {
-        if (!found) throw new Error(tx('Chaîne introuvable.', 'Channel not found.'));
-        return resolveXtreamChannelCandidates(found).then((resolved) => {
-          configureVariants(resolved);
-          preferences.setLastPlayingChannel(found.id);
-          return repository.markWatched(found.id);
-        });
-      })
-      .catch((caught) => setError(caught instanceof Error ? caught.message : tx('Lecture impossible.', 'Playback failed.')));
-  }, [channelId, configureVariants, tx]);
+    let active = true;
+    if (channelId) void openChannel(channelId).catch(() => { if (active) setError(translate('Lecture impossible. Réessayez depuis le catalogue.', 'Unable to play. Try again from the catalog.')); });
+    return () => { active = false; cancelOpen(); };
+  }, [cancelOpen, channelId, openChannel]);
 
   useEffect(() => {
     if (!channel) return;
     let active = true;
-    Promise.all([
-      repository.findAdjacent(channel.id, 'previous'),
-      repository.findAdjacent(channel.id, 'next'),
-    ]).then(async ([previous, next]) => ({
-      previous: previous ? await resolveXtreamChannel(previous) : null,
-      next: next ? await resolveXtreamChannel(next) : null,
-    })).then((resolved) => { if (active) setAdjacent(resolved); })
-      .catch(() => { if (active) setAdjacent({ previous: null, next: null }); });
-    return () => { active = false; };
+    void Promise.all([repository.findAdjacent(channel.id, 'previous'), repository.findAdjacent(channel.id, 'next')])
+      .then(([previous, next]) => { if (active) setAdjacent({ previous, next }); }).catch(() => undefined);
+    const refreshEpg = () => void epgRepository.nowNext(channel.playlistId, channel.tvgId, channel.tvgName, channel.name)
+      .then((items) => { if (active) setEpg({ id: channel.id, items }); }).catch(() => undefined);
+    refreshEpg();
+    const interval = setInterval(refreshEpg, 30_000);
+    const catalog = staleLiveCatalog();
+    const station = catalog?.stations.find((item) => item.variants.some((variant) => variant.id === channel.id));
+    if (catalog && station) {
+      const items = catalog.stations.filter((item) => item.id !== station.id && (station.network ? item.network === station.network : item.theme === station.theme && (!station.country || item.country === station.country))).slice(0, 8);
+      void Promise.resolve().then(() => { if (active) setRelatedState({ id: channel.id, items }); });
+    } else {
+      void repository.listByPlaylist(channel.playlistId, { categoryId: channel.categoryId ?? undefined, limit: 16 }).then((channels) => {
+        const items = buildLiveCatalog(channels.filter((item) => item.id !== channel.id).map((item) => ({ ...item, sourceName: '', categoryName: '' }))).slice(0, 8);
+        if (active) setRelatedState({ id: channel.id, items });
+      }).catch(() => undefined);
+    }
+    return () => { active = false; clearInterval(interval); };
   }, [channel]);
 
-  useEffect(() => {
-    if (!channel) return;
-    epgRepository.nowNext(channel.playlistId, channel.tvgId, channel.tvgName, channel.name)
-      .then(setProgrammes)
-      .catch(() => setProgrammes([]));
-  }, [channel]);
-
+  const switchTo = useCallback(async (id: string) => {
+    if (switchingRef.current) return;
+    switchingRef.current = true; setSwitching(true); setError(null); setShowVersions(false);
+    try { await openChannel(id); }
+    catch { setError(tx('Changement de chaîne impossible. Votre direct reste ouvert.', 'Unable to change channel. Your current stream remains open.')); }
+    finally { switchingRef.current = false; setSwitching(false); }
+  }, [openChannel, tx]);
   const changeChannel = useCallback(async (direction: 'previous' | 'next') => {
     if (!channel || switchingRef.current) return;
-    switchingRef.current = true;
-    setSwitching(true);
-    setError(null);
-    try {
-      const preloaded = adjacent[direction];
-      const found = preloaded ?? await repository.findAdjacent(channel.id, direction);
-      if (!found) throw new Error(tx('Aucune autre chaîne disponible.', 'No other channel available.'));
-      const variants = preloaded ? [preloaded] : await resolveXtreamChannelCandidates(found);
-      setAdjacent({ previous: null, next: null });
-      configureVariants(variants);
-      setRetryAttempt(0);
-      setRetryGeneration(0);
-      preferences.setLastPlayingChannel(found.id);
-      await repository.markWatched(found.id);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : tx('Changement de chaîne impossible.', 'Unable to change channel.'));
-    } finally {
-      switchingRef.current = false;
-      setSwitching(false);
-    }
-  }, [adjacent, channel, configureVariants, tx]);
-
+    try { const found = adjacent[direction] ?? await repository.findAdjacent(channel.id, direction); if (found) await switchTo(found.id); }
+    catch { setError(tx('Changement de chaîne impossible.', 'Unable to change channel.')); }
+  }, [adjacent, channel, switchTo, tx]);
   const retryAutomatically = useCallback(() => {
-    const nextVariant = variantIndex + 1;
-    if (nextVariant < channelVariants.length) {
-      setVariantIndex(nextVariant);
-      setChannel(channelVariants[nextVariant]!);
-      setRetryAttempt(0);
-      setRetryGeneration((current) => current + 1);
-      return;
-    }
-    setRetryAttempt((current) => Math.min(current + 1, MAX_LIVE_RECONNECT_ATTEMPTS));
-    setRetryGeneration((current) => current + 1);
+    const next = variantIndex + 1;
+    if (next < channelVariants.length) { setVariantIndex(next); setChannel(channelVariants[next]!); setRetryAttempt(0); }
+    else setRetryAttempt((value) => Math.min(value + 1, MAX_LIVE_RECONNECT_ATTEMPTS));
+    setRetryGeneration((value) => value + 1);
   }, [channelVariants, variantIndex]);
-  const retryManually = useCallback(() => {
-    setRetryAttempt(0);
-    setRetryGeneration((current) => current + 1);
-  }, []);
+  const retryManually = useCallback(() => { setRetryAttempt(0); setPlaybackProblem(false); setRetryGeneration((value) => value + 1); }, []);
   const markRecovered = useCallback(() => {
-    setRetryAttempt((current) => current === 0 ? current : 0);
-    if (channel) preferences.setPlaybackEngine(playbackPreferenceKey(channel.streamUrl, 'live', Platform.OS), liveEngine);
+    if (channel) liveCatalogPreferences.recordPlayback(channel.id, true);
+    setRetryAttempt((value) => value === 0 ? value : 0);
+    if (channel) preferences.setPlaybackEngine(playbackPreferenceKey(channel.streamUrl, 'live', runtimePlatform), liveEngine);
   }, [channel, liveEngine]);
   const handleEngineFailure = useCallback(() => {
-    const nextVariant = variantIndex + 1;
-    if (nextVariant < channelVariants.length) {
-      setVariantIndex(nextVariant);
-      setChannel(channelVariants[nextVariant]!);
-      setRetryGeneration((current) => current + 1);
-      return;
-    }
-    const supportsAlternateEngine = channel
-      ? engineOrder(channel.streamUrl, 'live', null, Platform.OS).length > 1
-      : false;
-    if (!engineFallbackUsed && supportsAlternateEngine) {
-      setEngineFallbackUsed(true);
-      setLiveEngine((current) => alternateEngine(current));
-      setRetryGeneration((current) => current + 1);
+    if (channel) liveCatalogPreferences.recordPlayback(channel.id, false);
+    const next = variantIndex + 1;
+    if (next < channelVariants.length) { setVariantIndex(next); setChannel(channelVariants[next]!); setRetryGeneration((value) => value + 1); return; }
+    if (!engineFallbackUsed && channel && engineOrder(channel.streamUrl, 'live', null, runtimePlatform).length > 1) {
+      setEngineFallbackUsed(true); setLiveEngine((engine) => alternateEngine(engine)); setRetryGeneration((value) => value + 1);
     }
   }, [channel, channelVariants, engineFallbackUsed, variantIndex]);
+  const currentStation = useMemo(() => {
+    if (!channel) return null;
+    const station = staleLiveCatalog()?.stations.find((item) => item.variants.some((variant) => variant.id === channel.id)) ?? stationFromChannel(channel);
+    const variants = station.variants.map((variant) => ({ ...variant, isFavorite: favoriteOverrides.get(variant.id) ?? (variant.id === channel.id ? channel.isFavorite : variant.isFavorite) }));
+    const current = station.variants.find(variant => variant.id === channel.id) ?? station.variants[0]!;
+    const name = classificationEvidence(current, 'name').origin === 'personal' ? station.name : livePlayerTitle(channel, language);
+    return { ...station, name, variants, isFavorite: variants.some((variant) => variant.isFavorite) };
+  }, [channel, favoriteOverrides, language]);
+  const toggleFavorite = useCallback(async () => {
+    if (!channel || !currentStation || favoriteLock.current) return;
+    favoriteLock.current = true; setFavoriteBusy(true);
+    const favorite = !currentStation.isFavorite;
+    const ids = currentStation.variants.map((variant) => variant.id);
+    try {
+      await repository.setFavorites(ids, favorite);
+      setFavoriteOverrides((value) => { const next = new Map(value); for (const id of ids) next.set(id, favorite); return next; });
+      setChannel((value) => value?.id === channel.id ? { ...value, isFavorite: favorite } : value);
+    } catch { setError(tx('Impossible de modifier les favoris.', 'Unable to update favorites.')); }
+    finally { favoriteLock.current = false; setFavoriteBusy(false); }
+  }, [channel, currentStation, tx]);
+  const goBack = () => { if (router.canGoBack()) router.back(); else router.replace('/(tabs)/live'); };
+  const playRelated = (station: LiveStation) => void switchTo(bestLiveVariant(station, preferences.getPreferredLanguages(), connection.mode, liveCatalogPreferences.health()).id);
+  const playVersion = (variant: LiveVariant) => void switchTo(variant.id);
 
-  useTVEventHandler((event) => {
-    if (!Platform.isTV || event.eventKeyAction === 1) return;
-    if (fullscreen) revealFullscreenControls();
-    if (event.eventType === 'up') void changeChannel('previous');
-    if (event.eventType === 'down') void changeChannel('next');
-    if (event.eventType === 'select') {
-      if (fullscreen && !fullscreenControlsVisible) revealFullscreenControls();
-      else void toggleFullscreen();
-    }
-  });
-
-  return (
-    <Screen fullscreen={fullscreen}>
-      <Stack.Screen options={{ headerShown: !fullscreen, title: channel?.displayName ?? tx('Direct', 'Live') }} />
-      <View style={[styles.container, compact && !fullscreen && styles.containerCompact, fullscreen && styles.containerFullscreen]}>
-        {channel ? liveEngine === 'native' ? (
-          <PlayerSurface
-            channel={channel}
-            fullscreen={fullscreen}
-            key={`native:${channel.id}:${retryGeneration}`}
-            onAutomaticRetry={retryAutomatically}
-            onEngineFailure={handleEngineFailure}
-            onEngineReady={markRecovered}
-            onFullscreenChange={handleFullscreenChange}
-            onRecovered={markRecovered}
-            onRetry={retryManually}
-            retryAttempt={retryAttempt}
-            showSettings={false}
-          />
-        ) : <VlcLiveSurface channel={channel} fullscreen={fullscreen} key={`vlc:${channel.id}:${retryGeneration}`} onEngineFailure={handleEngineFailure} onEngineReady={markRecovered} /> : !error && <ActivityIndicator color={colors.accentStrong} size="large" />}
-        {channel && !fullscreen && (
-          <View style={[styles.details, compact && styles.detailsCompact]}>
-            <View style={styles.channelDetails}>
-              <Text numberOfLines={1} style={styles.title}>{channel.displayName}</Text>
-              {programmes[0] && <Text numberOfLines={1} style={styles.now}>{tx('Maintenant', 'Now')} · {programmes[0].title}</Text>}
-              {programmes[1] && <Text numberOfLines={1} style={styles.next}>{tx('Ensuite', 'Next')} · {programmes[1].title}</Text>}
-              {Platform.isTV && <Text style={styles.hint}>{tx('D-pad haut/bas : changer de chaîne', 'D-pad up/down: change channel')}</Text>}
-            </View>
-            <View style={styles.actions}>
-              <PlayerAction autoFocus label={tx('Plein écran', 'Full screen')} onPress={() => void toggleFullscreen()} />
-            </View>
-          </View>
-        )}
-        {channel && fullscreen && <Pressable accessibilityLabel={tx('Afficher les commandes', 'Show controls')} accessibilityRole="button" onPress={revealFullscreenControls} style={styles.fullscreenTouchLayer} />}
-        {channel && fullscreen && fullscreenControlsVisible && <View style={styles.fullscreenAction}><PlayerAction autoFocus label={tx('Quitter le plein écran', 'Exit full screen')} onPress={() => void toggleFullscreen()} /></View>}
-        {!fullscreen && switching && <Text style={styles.switching}>{tx('Changement de chaîne…', 'Changing channel…')}</Text>}
-        {!fullscreen && error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      </View>
-    </Screen>
-  );
+  if (!channel) return <Screen><Stack.Screen options={{ headerShown: false }} /><View style={styles.loading}>{!error && <ActivityIndicator color={colors.emeraldStrong} size="large" />}<Text style={styles.loadingText}>{error ?? tx('Préparation de votre direct…', 'Preparing your live TV…')}</Text><ActionButton label={tx('Retour au catalogue', 'Back to catalog')} variant="secondary" onPress={goBack} /></View></Screen>;
+  if(parentalBlocked)return <Screen><Text style={styles.loadingText}>{tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.','Protected content. Unlock parental controls in Settings.')}</Text><ActionButton label={tx('Retour au catalogue','Back to catalog')} onPress={goBack}/></Screen>;
+  const surfaceProps = { channel, paused, muted, retryAttempt, onAutomaticRetry: retryAutomatically, onRetry: retryManually, onEngineFailure: handleEngineFailure, onEngineReady: markRecovered, onProblem: setPlaybackProblem, onTracks: setTrackOptions, onViewed };
+  return <>
+    <LiveWatchLayout displayTitle={currentStation?.name} channel={{ ...channel, isFavorite: currentStation?.isFavorite ?? channel.isFavorite }} fullscreen={fullscreen} paused={paused} muted={muted} switching={switching} favoriteBusy={favoriteBusy} error={error} playbackProblem={playbackProblem}
+      programmes={epg.id === channel.id ? epg.items : []} related={relatedState.id === channel.id ? relatedState.items : []}
+      onBack={goBack} onFullscreen={() => { setShowVersions(false); setFullscreen((value) => !value); }} onPause={() => setPaused((value) => !value)} onMute={() => setMuted((value) => !value)} onFavorite={() => void toggleFavorite()} onVersions={() => setShowVersions(true)} onRelated={playRelated} onPrevious={() => void changeChannel('previous')} onNext={() => void changeChannel('next')}>
+      {liveEngine === 'native' ? <NativeLiveSurface key={`native:${channel.id}:${retryGeneration}`} {...surfaceProps} /> : <VlcLiveSurface key={`vlc:${channel.id}:${retryGeneration}`} {...surfaceProps} />}
+    </LiveWatchLayout>
+    {showVersions && currentStation && <LiveStationSheet station={currentStation} preferredLanguages={preferences.getPreferredLanguages()} qualityMode={connection.mode} onClose={() => setShowVersions(false)} onPlay={playVersion} onFavorite={toggleFavorite} trackOptions={<PlaybackTrackPanel options={trackOptions} />} />}
+  </>;
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', padding: spacing.lg },
-  containerCompact: { justifyContent: 'flex-start', padding: spacing.sm },
-  containerFullscreen: { backgroundColor: '#000', padding: 0 },
-  playerBlock: { width: '100%' },
-  playerBlockFullscreen: { flex: 1 },
-  videoFrame: { aspectRatio: 16 / 9, alignSelf: 'center', backgroundColor: '#000', position: 'relative', width: Platform.isTV ? '74%' : '100%' },
-  videoFrameFullscreen: { aspectRatio: undefined, flex: 1, width: '100%' },
-  video: { height: '100%', width: '100%' },
-  loadingOverlay: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.45)', bottom: 0, gap: spacing.md, justifyContent: 'center', left: 0, position: 'absolute', right: 0, top: 0 },
-  loadingText: { color: colors.text, fontSize: 16, fontWeight: '700' },
-  details: { alignItems: 'center', flexDirection: 'row', gap: spacing.lg, justifyContent: 'space-between', marginTop: spacing.md },
-  detailsCompact: { alignItems: 'stretch', flexDirection: 'column', gap: spacing.md },
-  channelDetails: { flex: 1 },
-  title: { color: colors.text, fontSize: 22, fontWeight: '800' },
-  now: { color: colors.accentStrong, fontSize: 15, fontWeight: '700', marginTop: spacing.xs },
-  next: { color: colors.textMuted, fontSize: 14, marginTop: spacing.xs },
-  hint: { color: colors.textMuted, fontSize: 13, marginTop: spacing.xs },
-  actions: { flexDirection: 'row', gap: spacing.sm },
-  fullscreenAction: { bottom: spacing.md, position: 'absolute', right: spacing.md, zIndex: 4 },
-  fullscreenTouchLayer: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0, zIndex: 3 },
-  action: { minHeight: 48, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  actionLabel: { color: colors.text, fontSize: 14, fontWeight: '700' },
-  switching: { color: colors.accentStrong, fontSize: 14, marginTop: spacing.sm },
-  problem: { backgroundColor: colors.surfaceRaised, borderColor: colors.danger, borderRadius: radii.md, borderWidth: 1, gap: spacing.sm, marginTop: spacing.md, padding: spacing.md },
-  problemTitle: { color: colors.text, fontSize: 19, fontWeight: '800' },
-  problemDetail: { color: colors.textMuted, fontSize: 15, lineHeight: 21 },
-  reconnect: { color: colors.warning, fontSize: 14, fontWeight: '800' },
-  error: { color: colors.danger, fontSize: 17, marginTop: spacing.md, textAlign: 'center' },
-  panel: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, gap: spacing.sm, marginTop: spacing.md, padding: spacing.lg },
-  panelTitle: { color: colors.text, fontSize: 20, fontWeight: '900' },
-  optionTitle: { color: colors.textMuted, fontSize: 13, fontWeight: '900', letterSpacing: 1, marginTop: spacing.sm, textTransform: 'uppercase' },
-  programmeRow: { borderTopColor: colors.border, borderTopWidth: 1, flexDirection: 'row', gap: spacing.lg, paddingTop: spacing.sm },
-  programmeTime: { color: colors.accentStrong, fontSize: 13, fontWeight: '800', width: 90 },
-  programmeTitle: { color: colors.text, flex: 1, fontSize: 16, fontWeight: '700' },
-  optionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  diagnostic: { color: colors.textMuted, fontSize: 12 },
-});
+const styles = StyleSheet.create({ loading: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 18 }, loadingText: { color: colors.textMuted, fontSize: 16, textAlign: 'center' } });

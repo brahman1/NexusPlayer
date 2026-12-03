@@ -1,6 +1,6 @@
 import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
@@ -9,6 +9,9 @@ import { mediaExtension } from '../services/playbackStrategy';
 import { colors, spacing } from '../theme/tokens';
 import type { TrackedVideoPlayerProps } from './TrackedVideoPlayer';
 import { useI18n } from '../i18n';
+import { experience } from '../storage/experience';
+import { preferredTrack } from '../services/trackPreferences';
+import { setNativeAudio, setNativeSubtitle } from '../services/nativeTrackSelection';
 
 const progressRepository = new WatchProgressRepository();
 
@@ -23,6 +26,9 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
   const latestPosition = useRef(resumeSeconds);
   const latestDuration = useRef(0);
   const completed = useRef(false);
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [detailsHeight, setDetailsHeight] = useState(56);
+  const writes = useRef(Promise.resolve());
   const source = useMemo(() => sourceFor(uri), [uri]);
   const player = useVideoPlayer(source, (instance) => {
     instance.timeUpdateEventInterval = 1;
@@ -38,44 +44,57 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
     if (completed.current || latestDuration.current <= 0) return;
     if (!force && Math.abs(latestPosition.current - lastSaved.current) < 5) return;
     lastSaved.current = latestPosition.current;
-    void progressRepository.save(mediaId, mediaKind, latestPosition.current, latestDuration.current).catch(() => undefined);
+    const position = latestPosition.current;
+    const duration = latestDuration.current;
+    writes.current = writes.current.then(() => progressRepository.save(mediaId, mediaKind, position, duration)).catch(() => undefined);
   }, [mediaId, mediaKind]);
 
-  useEventListener(player, 'sourceLoad', ({ duration }) => { latestDuration.current = duration; });
+  useEventListener(player, 'sourceLoad', ({ duration, availableAudioTracks, availableSubtitleTracks }) => {
+    latestDuration.current = duration;
+    const choices = experience.get();
+    const audio = preferredTrack(availableAudioTracks, choices.audioLanguages);
+    const subtitle = preferredTrack(availableSubtitleTracks, [choices.subtitleLanguage]);
+    if (audio) setNativeAudio(player, audio);
+    setNativeSubtitle(player, choices.subtitleLanguage === 'off' ? null : subtitle ?? null);
+  });
   useEventListener(player, 'timeUpdate', ({ currentTime }) => {
     if (resumeSeconds >= 10 && latestPosition.current === resumeSeconds && currentTime < 1) return;
     latestPosition.current = currentTime; onProgress?.(currentTime); save();
   });
   useEventListener(player, 'playToEnd', () => {
+    if (completed.current) return;
     completed.current = true;
-    void progressRepository.clear(mediaId, mediaKind).then(() => onEnded?.());
+    // Finish after pending saves so a late write cannot resurrect a completed
+    // episode in Continue watching. A storage error must not stop auto-next.
+    writes.current = writes.current.then(() => progressRepository.clear(mediaId, mediaKind)).catch(() => undefined);
+    void writes.current.then(() => onEnded?.()).catch(() => undefined);
   });
 
   useEffect(() => {
-    if (status === 'readyToPlay') onReady?.();
     if (status === 'error') onFatalError?.(error?.message ?? tx('Erreur du lecteur natif.', 'Native player error.'));
-  }, [error?.message, onFatalError, onReady, status, tx]);
+  }, [error?.message, onFatalError, status, tx]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => { if (state !== 'active') save(true); });
     return () => { subscription.remove(); save(true); };
   }, [save]);
 
-  return <View style={styles.container}>
-    <View style={styles.frame}>
-      <VideoView allowsPictureInPicture contentFit="contain" fullscreenOptions={{ enable: true }} nativeControls onFullscreenEnter={() => onFullscreenChange?.(true)} onFullscreenExit={() => onFullscreenChange?.(false)} player={player} startsPictureInPictureAutomatically style={styles.video} />
+  const frameHeight = viewport.width > 0 ? Math.max(1, Math.min((viewport.width - spacing.md * 2) * 9 / 16, viewport.height - spacing.md * 2 - spacing.sm - detailsHeight)) : undefined;
+  return <View testID="native-vod-viewport" onLayout={({ nativeEvent: { layout } }) => setViewport({ width: layout.width, height: layout.height })} style={styles.container}>
+    <View testID="native-vod-frame" style={[styles.frame, { height: frameHeight ?? 200 }]}>
+      <VideoView allowsPictureInPicture contentFit="contain" fullscreenOptions={{ enable: true }} nativeControls onFirstFrameRender={onReady} onFullscreenEnter={() => onFullscreenChange?.(true)} onFullscreenExit={() => onFullscreenChange?.(false)} player={player} startsPictureInPictureAutomatically style={styles.video} />
       {problem && <View style={styles.error}><Text style={styles.errorTitle}>{problem.title}</Text><Text style={styles.errorDetail}>{problem.detail}</Text></View>}
     </View>
-    <View style={styles.details}><Text numberOfLines={2} style={styles.title}>{name}</Text>{nextEpisode && <Pressable accessibilityLabel={tx(`Lire l’épisode suivant, ${nextEpisode.name}`, `Play next episode, ${nextEpisode.name}`)} accessibilityRole="button" onPress={nextEpisode.onPress} style={styles.nextButton}><Text style={styles.nextLabel}>{tx('Épisode suivant', 'Next episode')}</Text></Pressable>}</View>
+    <View onLayout={({ nativeEvent: { layout } }) => setDetailsHeight(layout.height)} style={styles.details}><Text numberOfLines={2} style={styles.title}>{name}</Text>{nextEpisode && <Pressable accessibilityLabel={tx(`Lire l’épisode suivant, ${nextEpisode.name}`, `Play next episode, ${nextEpisode.name}`)} accessibilityRole="button" onPress={nextEpisode.onPress} style={styles.nextButton}><Text style={styles.nextLabel}>{tx('Épisode suivant', 'Next episode')}</Text></Pressable>}</View>
   </View>;
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: 'center', padding: spacing.md },
-  frame: { aspectRatio: 16 / 9, backgroundColor: '#000', position: 'relative', width: '100%' },
+  frame: { backgroundColor: '#000', position: 'relative', width: '100%' },
   video: { height: '100%', width: '100%' },
   details: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, justifyContent: 'space-between', marginTop: spacing.sm },
-  title: { color: colors.text, flex: 1, fontSize: 20, fontWeight: '800', minWidth: 180 },
+  title: { color: colors.text, flex: 1, fontSize: 20, fontWeight: '800', minWidth: 0 },
   nextButton: { backgroundColor: colors.surface, borderColor: colors.accentStrong, borderRadius: 999, borderWidth: 1, minHeight: 48, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   nextLabel: { color: colors.text, fontSize: 14, fontWeight: '800' },
   error: { alignSelf: 'center', backgroundColor: 'rgba(24, 12, 18, 0.96)', padding: spacing.lg, position: 'absolute', top: '30%', width: '80%' },

@@ -1,0 +1,145 @@
+import { useEvent, useEventListener } from 'expo';
+import { useVideoPlayer, VideoView, type VideoPlayer, type VideoSource, type AudioTrack, type SubtitleTrack } from 'expo-video';
+import { LibVlcPlayerView, type LibVlcPlayerViewRef, type MediaTrack, type Tracks } from 'expo-libvlc-player';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { usePlaybackActivity } from '../hooks/usePlaybackActivity';
+import { useI18n } from '../i18n';
+import { explainPlaybackError } from '../services/playerDiagnostics';
+import { isRecoverableLiveError, liveReconnectDelay, MAX_LIVE_RECONNECT_ATTEMPTS } from '../services/liveReconnect';
+import { vlcDecoderOptions } from '../services/runtimeDevice';
+import type { Channel } from '../types/domain';
+import { colors } from '../theme/tokens';
+import { ActionButton } from './NexusUI';
+import { experience } from '../storage/experience';
+import { preferredTrack } from '../services/trackPreferences';
+import type { PlaybackTrackOptions } from './PlaybackTrackOptions';
+import { setNativeAudio, setNativeSubtitle } from '../services/nativeTrackSelection';
+
+const LIVE_VLC_OPTIONS = ['--network-caching=1200', '--http-reconnect', '--clock-jitter=0', '--http-user-agent=VLC/3.0.20 LibVLC/3.0.20', ...vlcDecoderOptions()];
+type Props = { channel: Channel; paused: boolean; muted: boolean; retryAttempt: number;
+  onAutomaticRetry: () => void; onRetry: () => void; onEngineFailure: () => void; onEngineReady: () => void; onProblem: (failed: boolean) => void;
+  onViewed?: (seconds: number) => void; onTracks?: (options: PlaybackTrackOptions | null) => void };
+
+function useNativeTracks(player: VideoPlayer, publish?: Props['onTracks']) {
+  const [audio, setAudio] = useState<AudioTrack[]>([]);
+  const [subtitles, setSubtitles] = useState<SubtitleTrack[]>([]);
+  const [audioId, setAudioId] = useState<string | null>(null);
+  const [subtitleId, setSubtitleId] = useState<string | null>(null);
+  useEventListener(player, 'sourceLoad', ({ availableAudioTracks, availableSubtitleTracks }) => {
+    setAudio(availableAudioTracks); setSubtitles(availableSubtitleTracks);
+    const choices = experience.get();
+    const chosen = preferredTrack(availableAudioTracks, choices.liveLanguages);
+    const subtitle = preferredTrack(availableSubtitleTracks, [choices.subtitleLanguage]);
+    if (chosen) setNativeAudio(player, chosen);
+    setNativeSubtitle(player, subtitle ?? null);
+    const index = availableAudioTracks.indexOf(chosen ?? player.audioTrack!);
+    setAudioId(index >= 0 ? String(index) : null); setSubtitleId(subtitle ? String(availableSubtitleTracks.indexOf(subtitle)) : null);
+  });
+  const selectAudio = useCallback((id: string) => { const track = audio[Number(id)]; if (track) { setNativeAudio(player, track); setAudioId(id); } }, [audio, player]);
+  const selectSubtitle = useCallback((id: string | null) => { setNativeSubtitle(player, id === null ? null : subtitles[Number(id)] ?? null); setSubtitleId(id); }, [subtitles, player]);
+  useEffect(() => {
+    publish?.({ audio: audio.map((track, index) => ({ id: String(index), label: track.label || track.language })), subtitles: subtitles.map((track, index) => ({ id: String(index), label: track.label || track.language })), audioId, subtitleId, selectAudio, selectSubtitle });
+  }, [audio, subtitles, audioId, subtitleId, selectAudio, selectSubtitle, publish]);
+  useEffect(() => () => publish?.(null), [publish]);
+}
+
+function setMuted(player: VideoPlayer, muted: boolean) { player.muted = muted; }
+
+function Loading() {
+  const { tx } = useI18n();
+  return <View pointerEvents="none" style={styles.loading}><ActivityIndicator color={colors.emeraldStrong} size="large" /><Text style={styles.loadingText}>{tx('Connexion au direct…', 'Connecting to live TV…')}</Text></View>;
+}
+
+function PlaybackProblem({ message, retry, reconnect }: { message: string; retry: () => void; reconnect?: string }) {
+  const { tx } = useI18n();
+  const problem = explainPlaybackError(message);
+  return <ScrollView accessibilityRole="alert" style={styles.problem} contentContainerStyle={styles.problemContent}><Text style={styles.problemTitle}>{problem.title}</Text><Text style={styles.problemDetail}>{problem.detail}</Text>{reconnect && <Text style={styles.reconnect}>{reconnect}</Text>}<ActionButton label={tx('Réessayer', 'Try again')} onPress={retry} variant="secondary" /></ScrollView>;
+}
+
+export function NativeLiveSurface({ channel, paused, muted, onAutomaticRetry, onRetry, onEngineFailure, onEngineReady, retryAttempt, onProblem, onTracks, onViewed }: Props) {
+  const { tx } = useI18n();
+  const [firstFrame, setFirstFrame] = useState(false);
+  const source: VideoSource = channel.streamUrl.toLowerCase().includes('.m3u8') ? { uri: channel.streamUrl, contentType: 'hls' } : { uri: channel.streamUrl };
+  const player = useVideoPlayer(source, (instance) => {
+    instance.timeUpdateEventInterval = 0.5;
+    instance.bufferOptions = { maxBufferBytes: 0, minBufferForPlayback: 1.5, preferredForwardBufferDuration: 6 };
+    instance.play();
+  });
+  const { status, error } = useEvent(player, 'statusChange', { status: player.status });
+  const activity = usePlaybackActivity();
+  useNativeTracks(player, onTracks);
+  useEventListener(player, 'timeUpdate', ({ currentTime }) => { if (activity.onProgress(currentTime) && !paused) onViewed?.(currentTime); });
+  useEventListener(player, 'statusChange', ({ status: next }) => activity.onBuffering(next === 'loading' ? 0 : 100));
+  const reconnectPending = status === 'error' && isRecoverableLiveError(error?.message) && retryAttempt < MAX_LIVE_RECONNECT_ATTEMPTS;
+  useEffect(() => onProblem(status === 'error'), [onProblem, status]);
+  useEffect(() => setMuted(player, muted), [muted, player]);
+  useEffect(() => { if (paused) player.pause(); else player.play(); }, [paused, player]);
+  useEffect(() => {
+    if (paused || firstFrame || status === 'error') return;
+    const timer = setTimeout(onEngineFailure, 10_000);
+    return () => clearTimeout(timer);
+  }, [channel.streamUrl, firstFrame, onEngineFailure, paused, status]);
+  useEffect(() => {
+    if (status === 'error') onEngineFailure();
+    if (!reconnectPending || paused) return;
+    const timer = setTimeout(onAutomaticRetry, liveReconnectDelay(retryAttempt));
+    return () => clearTimeout(timer);
+  }, [onAutomaticRetry, onEngineFailure, onEngineReady, paused, reconnectPending, retryAttempt, status]);
+  return <View style={styles.surface}>
+    <VideoView allowsPictureInPicture contentFit="contain" fullscreenOptions={{ enable: false }} nativeControls={false} onFirstFrameRender={() => { setFirstFrame(true); onEngineReady(); }} player={player} startsPictureInPictureAutomatically={!Platform.isTV} style={styles.video} />
+    {status === 'loading' && activity.buffering && !paused && <Loading />}
+    {status === 'error' && <PlaybackProblem message={error?.message ?? 'Playback failed'} retry={onRetry} reconnect={reconnectPending ? tx(`Reconnexion ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS}…`, `Reconnecting ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS}…`) : undefined} />}
+  </View>;
+}
+
+export function VlcLiveSurface({ channel, paused, muted, onEngineFailure, onEngineReady, onRetry, onProblem, onTracks, onViewed }: Props) {
+  const { tx } = useI18n();
+  const player = useRef<LibVlcPlayerViewRef | null>(null);
+  const activity = usePlaybackActivity();
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [audio, setAudio] = useState<MediaTrack[]>([]);
+  const [subtitles, setSubtitles] = useState<MediaTrack[]>([]);
+  const [tracks, setTracks] = useState<Tracks>({ subtitle: -1 });
+  const selectedOnce = useRef({ audio: false, subtitle: false });
+  const selectAudio = useCallback((id: string) => { selectedOnce.current.audio = true; setTracks((value) => ({ ...value, audio: Number(id) })); }, []);
+  const selectSubtitle = useCallback((id: string | null) => { selectedOnce.current.subtitle = true; setTracks((value) => ({ ...value, subtitle: id === null ? -1 : Number(id) })); }, []);
+  useEffect(() => {
+    onTracks?.({ audio: audio.map((track) => ({ id: String(track.id), label: track.name })), subtitles: subtitles.map((track) => ({ id: String(track.id), label: track.name })), audioId: tracks.audio === undefined ? null : String(tracks.audio), subtitleId: tracks.subtitle === undefined || tracks.subtitle < 0 ? null : String(tracks.subtitle), selectAudio, selectSubtitle });
+  }, [audio, subtitles, tracks, selectAudio, selectSubtitle, onTracks]);
+  useEffect(() => () => onTracks?.(null), [onTracks]);
+  useEffect(() => onProblem(Boolean(error)), [error, onProblem]);
+  useEffect(() => {
+    const operation = paused ? player.current?.pause() : player.current?.play();
+    void operation?.catch(() => undefined);
+  }, [paused]);
+  useEffect(() => {
+    if (paused || ready || error) return;
+    const timer = setTimeout(() => { setError(tx('Délai de connexion dépassé pour ce flux.', 'Connection timed out for this stream.')); onEngineFailure(); }, 10_000);
+    return () => clearTimeout(timer);
+  }, [error, onEngineFailure, paused, ready, tx]);
+  return <View style={styles.surface}>
+    <LibVlcPlayerView ref={player} autoplay={!paused} mute={muted} tracks={tracks} contentFit="contain" options={LIVE_VLC_OPTIONS} pictureInPicture={!Platform.isTV} source={channel.streamUrl} style={styles.video}
+      onESAdded={({ audio: availableAudio, subtitle }) => {
+        const audios = availableAudio.filter((track) => track.id >= 0); const subs = subtitle.filter((track) => track.id >= 0);
+        setAudio(audios); setSubtitles(subs);
+        const choices = experience.get(); const chosen = preferredTrack(audios, choices.liveLanguages); const sub = preferredTrack(subs, [choices.subtitleLanguage]);
+        if (chosen && !selectedOnce.current.audio) selectAudio(String(chosen.id));
+        if (sub && !selectedOnce.current.subtitle) selectSubtitle(String(sub.id));
+      }}
+      onBuffering={({ value }) => activity.onBuffering(value)}
+      onTimeChanged={({ value }) => { if (activity.onProgress(value / 1000)) { if (!paused) onViewed?.(value / 1000); if (!ready) { setReady(true); onEngineReady(); } } }}
+      onEncounteredError={({ message }) => { setError(message); onEngineFailure(); }}
+      onPlaying={() => { activity.onPlaying(); setReady(true); setError(null); onEngineReady(); }} />
+    {activity.buffering && !error && !paused && <Loading />}
+    {error && <PlaybackProblem message={error} retry={onRetry} />}
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  surface: { flex: 1, width: '100%', height: '100%' }, video: { width: '100%', height: '100%' },
+  loading: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: 'rgba(0,0,0,0.25)' }, loadingText: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  problem: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 60, backgroundColor: 'rgba(7,10,15,0.92)' }, problemContent: { padding: 18, gap: 10 },
+  problemTitle: { color: colors.text, fontSize: 17, fontWeight: '800' }, problemDetail: { color: colors.textMuted, fontSize: 13, lineHeight: 19 }, reconnect: { color: colors.warning, fontSize: 13 },
+});

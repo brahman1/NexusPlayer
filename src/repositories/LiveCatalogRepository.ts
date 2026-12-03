@@ -1,0 +1,168 @@
+import { getDatabase } from '../storage/database';
+import { createLiveCatalogIndex, type LiveRecord, type LiveStation } from '../services/liveCatalog';
+import { CHANNEL_DIRECTORY_VERSION, correctionKey } from '../services/channelDirectory';
+import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
+import { isContentThemeId } from '../services/contentTaxonomy';
+import { catalogParental } from '../storage/catalogParental';
+
+type SourceRow = { id: string; name: string; channel_count: number };
+export type LiveSource = { id: string; name: string; expected: number; imported: number };
+export type LiveCatalog = { stations: LiveStation[]; sources: LiveSource[]; streamCount: number };
+type ActivityRow = { id: string; is_favorite: number; last_watched_at: string | null };
+type MetadataRow = Omit<LiveRecord, 'isFavorite'> & { isFavorite: number; canonicalId?: string | null; canonicalKind?: string | null; canonicalGenres?: string | null; adult?: number; hidden?: number };
+
+let cached: { revision: string; resolved?: LiveCatalog; pending: Promise<LiveCatalog> } | null = null;
+let previous: LiveCatalog | null = null;
+
+export function staleLiveCatalog() { return cached?.resolved ?? previous; }
+export function clearLiveCatalogCache() { cached = null; previous = null; }
+const INDEX_VERSION = 6;
+const METADATA_PAGE_SIZE = 1024;
+
+function validSnapshot(value: unknown): value is LiveCatalog {
+  if (!value || typeof value !== 'object') return false;
+  const catalog = value as LiveCatalog;
+  const nullableText = (item: unknown) => item === null || typeof item === 'string';
+  if (!Array.isArray(catalog.stations) || !Array.isArray(catalog.sources) || !Number.isSafeInteger(catalog.streamCount) || catalog.streamCount < 0) return false;
+  const ids = new Set<string>();
+  for (const station of catalog.stations) {
+    if (!station || typeof station.id !== 'string' || typeof station.name !== 'string' || typeof station.searchText !== 'string' || typeof station.sortKey !== 'string' || typeof station.isFavorite !== 'boolean' || !nullableText(station.network) || !nullableText(station.country) || !nullableText(station.logoUrl) || !nullableText(station.lastWatchedAt) || !isContentThemeId(station.theme) || !Array.isArray(station.variants) || !station.variants.length) return false;
+    for (const variant of station.variants) {
+      if (!variant || typeof variant.id !== 'string' || ids.has(variant.id) || typeof variant.playlistId !== 'string' || typeof variant.name !== 'string' || typeof variant.sourceName !== 'string' || typeof variant.categoryName !== 'string' || typeof variant.displayName !== 'string' || typeof variant.searchText !== 'string' || typeof variant.isFavorite !== 'boolean' || !nullableText(variant.country) || !nullableText(variant.language) || !nullableText(variant.logoUrl) || !nullableText(variant.tvgId) || !nullableText(variant.tvgName) || !nullableText(variant.lastWatchedAt) || ![null, '4k', 'fhd', 'hd', 'sd'].includes(variant.quality)) return false;
+      ids.add(variant.id);
+    }
+  }
+  return ids.size === catalog.streamCount && catalog.sources.every((source) => source && typeof source.id === 'string' && typeof source.name === 'string' && Number.isSafeInteger(source.expected) && source.expected >= 0 && Number.isSafeInteger(source.imported) && source.imported >= 0);
+}
+
+export class LiveCatalogRepository {
+  async load(_invalidationGeneration = 0, onProgress?: (stage: 'sources' | 'channels' | 'grouping') => void): Promise<LiveCatalog> {
+    const started = Date.now();
+    onProgress?.('sources');
+    const db = await getDatabase();
+    const sources = await db.getAllAsync<SourceRow>(
+      'SELECT id, name, channel_count FROM playlists ORDER BY id',
+    );
+    const counter = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_catalog_revision WHERE id = 1');
+    const canonicalClock = await db.getFirstAsync<{ value: number }>('SELECT value FROM aggregation_presentation_clock WHERE id=1');
+    const revision = `${INDEX_VERSION}:${CHANNEL_DIRECTORY_VERSION}:${catalogParental.allowed()}:${liveCatalogPreferences.revision()}:${canonicalClock?.value ?? 0}:${counter?.value ?? 0}:${JSON.stringify(sources.map(({ id, name, channel_count }) => ({ id, name, channel_count })))}`;
+    if (cached?.revision === revision) return cached.resolved ?? cached.pending;
+    onProgress?.('channels');
+    // Read every imported channel, including null/missing provider categories.
+    // Only lightweight catalog metadata crosses to JS; playback URLs stay in SQLite.
+    const rebuild = async () => {
+      const counts = new Map<string, number>();
+      const corrections = liveCatalogPreferences.read();
+      const index = createLiveCatalogIndex(corrections);
+      const canonical = new Map<string, { id: string; genres: string[] }>();
+      let streamCount = 0;
+      let cursor: string | null = null;
+      let sliceStarted = Date.now();
+      while (true) {
+        const rows: MetadataRow[] = await db.getAllAsync<MetadataRow>(
+          `SELECT ch.id, ch.playlist_id AS playlistId, p.name AS sourceName, p.source_kind AS sourceKind,
+       COALESCE(c.name, '') AS categoryName, ch.name, ch.tvg_id AS tvgId,
+       ch.tvg_name AS tvgName, ch.logo_url AS logoUrl, ch.country, ch.language,
+       ch.is_favorite AS isFavorite, ch.last_watched_at AS lastWatchedAt,
+       agg.canonical_id AS canonicalId,cc.kind AS canonicalKind,COALESCE(cc.adult,0) AS adult,
+       (SELECT json_extract(value_json,'$.hidden') FROM canonical_overrides WHERE canonical_id=cc.id) AS hidden,
+       (SELECT GROUP_CONCAT(category_id) FROM canonical_assignments ca WHERE ca.canonical_id=cc.id) AS canonicalGenres
+       FROM channels ch JOIN playlists p ON p.id = ch.playlist_id
+       LEFT JOIN categories c ON c.id = ch.category_id
+       LEFT JOIN aggregation_sources agg ON agg.origin_kind='channel' AND agg.origin_id=ch.id AND agg.playlist_id=ch.playlist_id
+       LEFT JOIN canonical_contents cc ON cc.id=agg.canonical_id
+       ${cursor === null ? '' : 'WHERE ch.id > ?'} ORDER BY ch.id LIMIT ?`,
+          ...(cursor === null ? [METADATA_PAGE_SIZE] : [cursor, METADATA_PAGE_SIZE]),
+        );
+        if (!streamCount) onProgress?.('grouping');
+        for (const row of rows) counts.set(row.playlistId, (counts.get(row.playlistId) ?? 0) + 1);
+        const liveRows = rows.filter(row => (!row.canonicalKind || row.canonicalKind === 'live' || row.canonicalKind === 'unresolved') && !row.hidden && (catalogParental.allowed() || !row.adult && !/(?:^|[\s|:/_-])(?:XXX|ADULTS?|ADULTES?|18\+)(?:$|[\s|:/_-])/i.test(row.categoryName)));
+        for (const row of liveRows) if (row.canonicalId) canonical.set(row.id, { id: row.canonicalId, genres: row.canonicalGenres?.split(',') ?? [] });
+        streamCount += liveRows.length;
+        for (let offset = 0; offset < liveRows.length; offset += 32) {
+          index.add(liveRows.slice(offset, offset + 32).map((row) => ({ ...row, isFavorite: Boolean(row.isFavorite) })));
+          // Use a time budget, not 750 records (~hundreds of ms on a small TV).
+          // Limit native-to-JS transfers too: never materialize the entire raw catalog.
+          if (Date.now() - sliceStarted >= 12 && offset + 32 < rows.length) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            sliceStarted = Date.now();
+          }
+        }
+        if (rows.length < METADATA_PAGE_SIZE) break;
+        cursor = rows.at(-1)!.id;
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        sliceStarted = Date.now();
+      }
+      const grouped = new Map<string, LiveStation>();
+      for (const station of index.finish()) for (const variant of station.variants) {
+        const identity = canonical.get(variant.id);
+        const custom = corrections[correctionKey(variant.playlistId, variant.id)];
+        const id = identity ? custom?.separate ? `${identity.id}:${variant.id}` : identity.id : station.id;
+        const existing = grouped.get(id);
+        if (existing) { existing.variants.push(variant); existing.isFavorite ||= variant.isFavorite; if ((variant.lastWatchedAt ?? '') > (existing.lastWatchedAt ?? '')) existing.lastWatchedAt = variant.lastWatchedAt; }
+        else grouped.set(id, { ...station, id, variants: [variant], isFavorite: variant.isFavorite, lastWatchedAt: variant.lastWatchedAt,
+          theme: custom?.theme ?? identity?.genres.find(isContentThemeId) ?? station.theme });
+      }
+      const stations = [...grouped.values()];
+      if (__DEV__) console.info('[NexusPlayer live catalog]', { stage: 'index-ready', channels: stations.length, elapsedMs: Date.now() - started });
+      return { stations, streamCount,
+        sources: sources.map((source) => ({ id: source.id, name: source.name,
+          expected: source.channel_count, imported: counts.get(source.id) ?? 0 })) };
+    };
+    const pending = (async () => {
+      try {
+        const snapshot = await db.getFirstAsync<{ payload: string }>('SELECT payload FROM catalog_snapshots WHERE cache_key = ? AND revision = ?', 'live', revision);
+        if (snapshot) {
+          const value: unknown = JSON.parse(snapshot.payload);
+          if (validSnapshot(value)) {
+            return value;
+          }
+        }
+      } catch { /* A corrupt/evicted derived snapshot must never block the real catalog. */ }
+      const value = await rebuild();
+      // If an import changed metadata while we were yielding, do not publish a
+      // snapshot stamped with the old revision. The next focus will revalidate.
+      const latest = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_catalog_revision WHERE id = 1');
+      if (latest?.value === counter?.value) {
+        try {
+          await db.runAsync('INSERT INTO catalog_snapshots(cache_key, revision, payload) VALUES (?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET revision = excluded.revision, payload = excluded.payload', 'live', revision, JSON.stringify(value));
+        } catch { /* Cache persistence is best effort; source data remains authoritative. */ }
+      }
+      return value;
+    })();
+    previous = cached?.resolved ?? previous;
+    const entry: NonNullable<typeof cached> = { revision, pending };
+    cached = entry;
+    void pending.then((resolved) => { if (cached === entry) entry.resolved = resolved; },
+      () => { if (cached === entry) cached = null; });
+    return pending;
+  }
+
+  async activity(catalog: LiveCatalog): Promise<LiveCatalog> {
+    const db = await getDatabase();
+    const rows = await db.getAllAsync<ActivityRow>(
+      'SELECT id, is_favorite, last_watched_at FROM channels WHERE is_favorite = 1 OR last_watched_at IS NOT NULL',
+    );
+    const activity = new Map(rows.map((row) => [row.id, row]));
+    let changed = false;
+    const stations = catalog.stations.map((station) => {
+      let latest: string | null = null;
+      let favorite = false;
+      const variants = station.variants.map((variant) => {
+        const row = activity.get(variant.id);
+        const isFavorite = Boolean(row?.is_favorite);
+        const lastWatchedAt = row?.last_watched_at ?? null;
+        favorite ||= isFavorite;
+        if ((lastWatchedAt ?? '') > (latest ?? '')) latest = lastWatchedAt;
+        return isFavorite === variant.isFavorite && lastWatchedAt === variant.lastWatchedAt
+          ? variant : { ...variant, isFavorite, lastWatchedAt };
+      });
+      if (favorite === station.isFavorite && latest === station.lastWatchedAt && variants.every((variant, index) => variant === station.variants[index])) return station;
+      changed = true;
+      return { ...station, variants, isFavorite: favorite, lastWatchedAt: latest };
+    });
+    const result = changed ? { ...catalog, stations } : catalog;
+    if (cached?.resolved === catalog) cached.resolved = result;
+    return result;
+  }
+}

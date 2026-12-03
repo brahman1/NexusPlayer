@@ -10,6 +10,9 @@ import { resolveXtreamMedia } from '../services/xtreamImportService';
 import { PlaybackLaunchTrace } from '../services/playbackPerformance';
 import { colors, spacing } from '../theme/tokens';
 import { useI18n } from '../i18n';
+import { safeErrorMessage } from '../services/safeError';
+import { aggregationRepository } from '../repositories/AggregationRepository';
+import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
 
 const discovery = new DiscoveryRepository();
 const progressRepository = new WatchProgressRepository();
@@ -19,6 +22,7 @@ type EpisodeMedia = { headerTitle: string; id: string; name: string; next: { id:
 export function EpisodePlayerScreen() {
   const { tx } = useI18n();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const parentalBlocked=useCatalogPlaybackAccess('episode',id);
   const router = useRouter();
   const { width } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
@@ -27,44 +31,52 @@ export function EpisodePlayerScreen() {
   const [countdown, setCountdown] = useState<number | null>(null);
   const [finished, setFinished] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const launchTrace = useRef<PlaybackLaunchTrace | null>(null);
 
   useEffect(() => {
-    if (!id) return;
+    let active = true;
     const trace = new PlaybackLaunchTrace('episode');
     launchTrace.current = trace;
     Promise.all([discovery.episodeById(id), discovery.nextEpisode(id), progressRepository.get(id, 'episode')])
       .then(async ([episode, next, progress]) => {
+        if (!active) return;
         if (!episode) throw new Error(tx('Épisode introuvable.', 'Episode not found.'));
+        if (!await aggregationRepository.canPlay('episode',id)) throw new Error(tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.', 'Protected content. Unlock parental controls in Settings.'));
         trace.mark('media-ready');
         trace.setResumeRequested((progress?.positionSeconds ?? 0) >= 10);
         const uri = await resolveXtreamMedia(episode.playlist_id, episode.stream_url);
+        if (!active) return;
         trace.mark('url-ready');
         setError(null);
         setCountdown(null);
         setFinished(false);
-        setMedia({ headerTitle: `${episode.series_name} · S${episode.season_number} E${episode.episode_number}`, id: episode.id, name: episode.name, next, resumeSeconds: progress?.positionSeconds ?? 0, uri });
+        setMedia({ headerTitle: episode.season_number>=0 && episode.episode_number>0 ? `${episode.series_name} · S${episode.season_number} E${episode.episode_number}` : episode.series_name, id: episode.id, name: episode.name, next, resumeSeconds: progress?.positionSeconds ?? 0, uri });
       })
-      .catch((caught) => setError(caught instanceof Error ? caught.message : tx('Lecture impossible.', 'Playback failed.')));
-  }, [id, tx]);
-  const onReady = useCallback(() => launchTrace.current?.mark('engine-ready'), []);
+      .catch((caught) => { if (active) setError(safeErrorMessage(caught)); });
+    return () => { active = false; if (launchTrace.current === trace) launchTrace.current = null; };
+  }, [attempt, id, tx]);
+  const onReady = useCallback(() => {
+    const trace = launchTrace.current;
+    trace?.mark('engine-ready');
+    if (trace?.reportWhenReady()) launchTrace.current = null;
+  }, []);
   const onProgress = useCallback(() => {
     const trace = launchTrace.current;
     if (!trace) return;
     trace.mark('first-progress');
-    trace.report();
-    launchTrace.current = null;
+    if (trace.reportWhenReady()) launchTrace.current = null;
   }, []);
 
   useEffect(() => {
-    if (countdown === null) return;
+    if (countdown === null || media?.id !== id) return;
     if (countdown <= 0 && media?.next) {
       router.replace({ pathname: '/watch/episode/[id]', params: { id: media.next.id } });
       return;
     }
     const timer = setTimeout(() => setCountdown((value) => value === null ? null : value - 1), 1000);
     return () => clearTimeout(timer);
-  }, [countdown, media?.next, router]);
+  }, [countdown, id, media?.id, media?.next, router]);
 
   const onEnded = () => {
     setFinished(true);
@@ -72,15 +84,17 @@ export function EpisodePlayerScreen() {
   };
   const playNext = () => media?.next && router.replace({ pathname: '/watch/episode/[id]', params: { id: media.next.id } });
 
+  if(parentalBlocked)return <Screen><Text style={styles.error}>{tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.','Protected content. Unlock parental controls in Settings.')}</Text></Screen>;
   return <Screen fullscreen={fullscreen}><View style={styles.screen}>
     <Stack.Screen options={{ headerShown: !fullscreen, title: media?.headerTitle ?? tx('Épisode', 'Episode') }} />
-    {media?.id === id ? <AdaptiveVideoPlayer key={media.id} mediaId={media.id} mediaKind="episode" name={media.name} nextEpisode={media.next ? { name: media.next.name, onPress: playNext } : undefined} onEnded={onEnded} onFullscreenChange={setFullscreen} onProgress={onProgress} onReady={onReady} resumeSeconds={media.resumeSeconds} uri={media.uri} /> : error ? <Text style={styles.error}>{error}</Text> : <ActivityIndicator color={colors.accentStrong} size="large" />}
+    {media?.id === id ? <AdaptiveVideoPlayer key={media.id} mediaId={media.id} mediaKind="episode" name={media.name} nextEpisode={media.next ? { name: media.next.name, onPress: playNext } : undefined} onEnded={onEnded} onFullscreenChange={setFullscreen} onProgress={onProgress} onReady={onReady} resumeSeconds={media.resumeSeconds} uri={media.uri} /> : error ? <View style={styles.failure}><Text style={styles.error}>{error}</Text><ActionButton label={tx('Réessayer', 'Try again')} onPress={() => { setError(null); setAttempt((value) => value + 1); }} /></View> : <ActivityIndicator color={colors.accentStrong} size="large" />}
     {finished && media?.id === id && <Panel style={[styles.nextPanel, compact && styles.nextPanelCompact]}>{media.next ? <><Text style={styles.nextTitle}>{tx(`Épisode suivant dans ${countdown ?? 0} s`, `Next episode in ${countdown ?? 0}s`)}</Text><Text numberOfLines={2} style={styles.nextName}>{media.next.name}</Text><View style={styles.actions}><ActionButton autoFocus icon="play" label={tx('Lire maintenant', 'Play now')} onPress={playNext} /><ActionButton icon="close" label={tx('Annuler', 'Cancel')} onPress={() => { setCountdown(null); setFinished(false); }} variant="secondary" /></View></> : <Text style={styles.nextTitle}>{tx('Série terminée', 'Series completed')}</Text>}</Panel>}
   </View></Screen>;
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  failure: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
   nextPanel: { alignSelf: 'center', bottom: spacing.xl, maxWidth: 680, position: 'absolute', width: '80%' },
   nextPanelCompact: { bottom: spacing.sm, padding: spacing.md, width: '94%' },
   nextTitle: { color: colors.text, fontSize: 22, fontWeight: '900' },

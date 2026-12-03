@@ -19,6 +19,9 @@ export function mediaExtension(uri: string) {
 
 export function engineOrder(uri: string, kind: PlaybackKind, remembered?: PlaybackEngine | null, platform = ''): PlaybackEngine[] {
   const extension = mediaExtension(uri);
+  // The virtual MediaCodec used by Android emulators can decode audio while
+  // leaving LibVLC's video surface black. Prefer ExoPlayer in that environment.
+  if (platform === 'android-emulator') return ['native', 'vlc'];
   if ((platform === 'ios' || platform === 'tvos') && extension && ['mkv', 'avi', 'wmv', 'flv'].includes(extension)) return ['vlc'];
   if ((platform === 'ios' || platform === 'tvos') && /^http:\/\//i.test(uri)) {
     return kind === 'live' ? ['vlc'] : ['vlc', 'native'];

@@ -36,4 +36,12 @@ export class PlaybackLaunchTrace {
   report() {
     if (__DEV__) console.info('[NexusPlayer playback]', this.summary());
   }
+
+  reportWhenReady() {
+    // Time can advance before the first rendered frame. Do not throw away the
+    // trace at that point, or an audio-only startup would look like success.
+    if (!this.stages.has('engine-ready') || !this.stages.has('first-progress')) return false;
+    this.report();
+    return true;
+  }
 }

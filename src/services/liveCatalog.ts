@@ -1,0 +1,205 @@
+import { channelDisplayName, channelLanguageTag, inferChannelMetadata, naturalSortKey } from './channelPresentation';
+import { classifyContentText, classifyLiveTheme, detectQuality, parseContentSearchIntent, type ContentQuality, type ContentThemeId } from './contentTaxonomy';
+import { correctionKey, lookupChannel, type ChannelCorrections } from './channelDirectory';
+
+export type LiveRecord = {
+  id: string; playlistId: string; sourceName: string; categoryName: string;
+  name: string; tvgId: string | null; tvgName: string | null; logoUrl: string | null;
+  country: string | null; language: string | null; isFavorite: boolean; lastWatchedAt: string | null;
+  sourceKind?: string;
+};
+export type CatalogEvidence = { origin: 'personal' | 'directory' | 'name' | 'folder' | 'import' | 'unknown'; confidence: 'strong' | 'hint' | 'unknown' };
+export type LiveVariant = LiveRecord & { quality: ContentQuality | null; displayName: string; searchText: string;
+  /** Five compact evidence codes, avoiding five nested objects per imported stream. */
+  classification?: string };
+const EVIDENCE_ORIGINS = ['personal', 'directory', 'name', 'folder', 'import', 'unknown'] as const;
+export function classificationEvidence(variant: LiveVariant, field: 'name' | 'language' | 'country' | 'theme' | 'quality'): CatalogEvidence {
+  const index = ['name', 'language', 'country', 'theme', 'quality'].indexOf(field);
+  const origin = EVIDENCE_ORIGINS[Number(variant.classification?.[index] ?? 5)] ?? 'unknown';
+  return { origin, confidence: origin === 'unknown' ? 'unknown' : origin === 'personal' || origin === 'directory' ? 'strong' : 'hint' };
+}
+export type LiveStation = {
+  id: string; name: string; network: string | null; theme: ContentThemeId; country: string | null;
+  logoUrl: string | null; variants: LiveVariant[]; searchText: string; sortKey: string;
+  isFavorite: boolean; lastWatchedAt: string | null;
+};
+export type LiveFilters = {
+  query?: string; theme?: ContentThemeId; network?: string; country?: string; language?: string;
+  quality?: ContentQuality; playlistId?: string; category?: string; favorites?: boolean; recent?: boolean;
+};
+export type LiveFacet = { value: string; count: number };
+export type LiveFacets = { themes: LiveFacet[]; networks: LiveFacet[]; countries: LiveFacet[]; languages: LiveFacet[]; qualities: LiveFacet[]; sources: LiveFacet[]; categories: LiveFacet[] };
+
+const NETWORKS: [RegExp, string, ContentThemeId][] = [
+  [/^beIN\b/i, 'beIN Sports', 'sports'], [/^Canal\+/i, 'Canal+', 'general'],
+  [/^RMC\s*Sport/i, 'RMC Sport', 'sports'], [/^Sky\b/i, 'Sky', 'general'],
+  [/^Eurosport\b/i, 'Eurosport', 'sports'], [/^ESPN\b/i, 'ESPN', 'sports'],
+  [/^DAZN\b/i, 'DAZN', 'sports'], [/^TNT\s*Sports?\b/i, 'TNT Sports', 'sports'],
+  [/^(?:TF1|TMC|TFX|LCI)\b/i, 'TF1', 'general'], [/^(?:M6|W9|6ter|Gulli)\b/i, 'M6', 'general'],
+  [/^France\s*[2-5]\b|^France\s*(?:Info|Ô)\b/i, 'France Télévisions', 'general'],
+  [/^BBC\b/i, 'BBC', 'general'], [/^CNN\b/i, 'CNN', 'news'], [/^BFM\b|^RMC\b/i, 'RMC BFM', 'news'],
+  [/^Al\s*Jazeera\b|^الجزيرة/iu, 'Al Jazeera', 'news'],
+  [/^MBC\b/i, 'MBC', 'general'], [/^OSN\b/i, 'OSN', 'entertainment'],
+  [/^SSC\b/i, 'SSC', 'sports'], [/^Al\s*Kass\b|^الكأس/iu, 'Al Kass', 'sports'],
+  [/^Abu\s*Dhabi\b|^أبوظبي/iu, 'Abu Dhabi', 'general'],
+  [/^Movistar\b/i, 'Movistar+', 'general'], [/^Rai\b/i, 'Rai', 'general'],
+  [/^TRT\b/i, 'TRT', 'general'], [/^ZDF\b/i, 'ZDF', 'general'],
+  [/^(?:ENTV|Canal\s*Alg[eé]rie|Alg[eé]rie\s*\d|Programme\s*National)\b/i, 'EPTV', 'general'],
+  [/^Echourouk\b|^الشروق/iu, 'Echourouk', 'general'], [/^Ennahar\b|^النهار/iu, 'Ennahar', 'news'],
+  [/^Nick(?:elodeon|\s*Jr)?\b/i, 'Nickelodeon', 'kids'], [/^Disney\b/i, 'Disney', 'kids'],
+  [/^Discovery\b/i, 'Discovery', 'documentary'], [/^National\s*Geographic\b|^Nat\s*Geo\b/i, 'National Geographic', 'documentary'],
+];
+const QUALITY_RANK: Record<ContentQuality, number> = { '4k': 4, fhd: 3, hd: 2, sd: 1 };
+
+export function liveSearchKey(value: string) {
+  if (/^[\x20-\x7E]*$/.test(value)) return value.replace(/[^a-z\d+]+/gi, ' ').toLowerCase().trim();
+  return value.normalize('NFKD').replace(/[\u0300-\u036f\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/[^\p{L}\d+]+/gu, ' ').toLowerCase().trim();
+}
+
+export function createLiveCatalogIndex(corrections: ChannelCorrections = {}) {
+  const stations = new Map<string, LiveStation>();
+  const seenIds = new Set<string>();
+  const categories = new Map<string, { country: string | null; language: string | null; quality: ContentQuality | null; theme: ContentThemeId; network: typeof NETWORKS[number] | undefined; search: string }>();
+  function add(records: LiveRecord[]) {
+   for (const record of records) {
+    if (seenIds.has(record.id)) continue;
+    seenIds.add(record.id);
+    const correction = corrections[correctionKey(record.playlistId, record.id)];
+    // Backup/codec labels are technical variants, while +1, regions and editions survive.
+    const cleanName = channelDisplayName(record.name.replace(/\b(?:BACK[ -]?UP|HEVC|H\.?26[45])\b/gi, ' '));
+    const reference = lookupChannel(cleanName);
+    const name = correction?.name ?? reference?.name ?? cleanName;
+    let category = categories.get(record.categoryName);
+    if (!category) {
+      const categoryName = channelDisplayName(record.categoryName);
+      const metadata = inferChannelMetadata('', record.categoryName);
+      category = { ...metadata, theme: classifyContentText(record.categoryName).theme,
+        quality: detectQuality(record.categoryName), network: NETWORKS.find(([pattern]) => pattern.test(categoryName)), search: liveSearchKey(record.categoryName) };
+      categories.set(record.categoryName, category);
+    }
+    const metadata = inferChannelMetadata(record.name, '');
+    const country = correction?.country !== undefined ? correction.country : metadata.country ?? category.country ?? (record.country === 'AR' && category.language === 'ar' ? null : record.country);
+    const storedLanguage = record.country === 'AR' && category.language === 'ar' && record.language === 'es' ? 'ar' : record.language;
+    // Xtream's imported language was historically inferred from country; it is not explicit audio metadata.
+    const language = correction?.language !== undefined ? correction.language
+      : channelLanguageTag(record.name) ?? category.language ?? (record.sourceKind === 'xtream' ? null : storedLanguage) ?? metadata.language;
+    const quality = detectQuality(record.name) ?? category.quality;
+    const network = NETWORKS.find(([pattern]) => pattern.test(name)) ?? (country === 'DZ' && /^TV\s*[1-9]\b/i.test(name) ? [/./, 'EPTV', 'general'] as typeof NETWORKS[number] : category.network);
+    const namedTheme = classifyLiveTheme(name);
+    const categoryTheme = category.theme;
+    const theme = correction?.theme ?? reference?.theme ?? (namedTheme !== 'other' ? namedTheme : categoryTheme !== 'other' ? categoryTheme : network?.[2] ?? 'other');
+    // Country and timeshift/edition remain part of the identity. Unknown and
+    // unnamed stations are kept separate rather than guessing equivalence.
+    const identity = name === 'Chaîne sans nom' ? record.id : liveSearchKey(name).replace(/\s/g, '');
+    // beIN's Arabic/French feeds are distinct editorial editions, not merely
+    // alternate audio tracks. Never turn them into interchangeable fallbacks.
+    const id = JSON.stringify([country ?? `source:${record.playlistId}`, correction?.name ? [reference?.id, identity] : reference?.id ?? identity,
+      language, record.tvgId?.trim().toLowerCase() || null,
+      correction?.separate || name === 'Chaîne sans nom' ? record.id : null,
+      // Unrecognized names only coalesce inside their original provider folder/source.
+      reference ? null : [record.playlistId, record.categoryName]]);
+    const evidence = (origin: CatalogEvidence['origin']) => String(EVIDENCE_ORIGINS.indexOf(origin));
+    const variant: LiveVariant = { ...record, country, language, quality, displayName: name,
+      classification: [
+        evidence(correction?.name ? 'personal' : reference ? 'directory' : 'name'),
+        evidence(correction?.language !== undefined ? 'personal' : !language ? 'unknown' : channelLanguageTag(record.name) ? 'name' : category.language ? 'folder' : 'import'),
+        evidence(correction?.country !== undefined ? 'personal' : !country ? 'unknown' : metadata.country ? 'name' : category.country ? 'folder' : 'import'),
+        evidence(correction?.theme ? 'personal' : reference ? 'directory' : namedTheme !== 'other' ? 'name' : categoryTheme !== 'other' ? 'folder' : theme === 'other' ? 'unknown' : 'name'),
+        evidence(detectQuality(record.name) ? 'name' : category.quality ? 'folder' : 'unknown'),
+      ].join(''),
+      searchText: `${liveSearchKey(`${name} ${record.name} ${record.tvgName ?? ''} ${record.tvgId ?? ''} ${reference?.network ?? network?.[1] ?? ''}`)} ${category.search}` };
+    const current = stations.get(id);
+    if (current) {
+      current.variants.push(variant);
+      current.isFavorite ||= record.isFavorite;
+      if ((record.lastWatchedAt ?? '') > (current.lastWatchedAt ?? '')) current.lastWatchedAt = record.lastWatchedAt;
+      current.logoUrl ||= record.logoUrl;
+      if (current.theme === 'other' && theme !== 'other') current.theme = theme;
+    } else {
+      stations.set(id, { id, name, network: reference?.network ?? network?.[1] ?? null, theme, country,
+        logoUrl: record.logoUrl, variants: [variant], isFavorite: record.isFavorite,
+        lastWatchedAt: record.lastWatchedAt, searchText: liveSearchKey(`${name} ${network?.[1] ?? ''}`), sortKey: naturalSortKey(name) });
+    }
+   }
+  }
+  return { add, finish: () => [...stations.values()].sort((a, b) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.id.localeCompare(b.id)) };
+}
+
+export function buildLiveCatalog(records: LiveRecord[], corrections: ChannelCorrections = {}): LiveStation[] {
+  const index = createLiveCatalogIndex(corrections);
+  index.add(records);
+  return index.finish();
+}
+
+export function filterLiveCatalog(stations: LiveStation[], filters: LiveFilters): LiveStation[] {
+  const intent = parseContentSearchIntent(filters.query ?? '');
+  // Technical intent words are removed; the rest is matched token by token,
+  // ignoring punctuation, accents and spaces in names such as "be.in".
+  const terms = liveSearchKey(intent.text).split(' ').filter((term) => Boolean(term) &&
+    (!(intent.language || intent.country || intent.theme) || !['en', 'in', 'the', 'les', 'des', 'du', 'de'].includes(term)));
+  const theme = filters.theme ?? intent.theme;
+  const country = filters.country ?? intent.country;
+  const language = filters.language ?? intent.language;
+  const quality = filters.quality ?? intent.quality;
+  const result: LiveStation[] = [];
+  for (const station of stations) {
+    if (theme && station.theme !== theme || country && station.country !== country || filters.network && station.network !== filters.network) continue;
+    const variants = station.variants.filter((variant) =>
+      (!filters.playlistId || variant.playlistId === filters.playlistId) &&
+      (!filters.category || variant.categoryName === filters.category) &&
+      (!language || variant.language === language) && (!quality || variant.quality === quality) &&
+      (!filters.favorites || variant.isFavorite) && (!filters.recent || variant.lastWatchedAt !== null) &&
+      terms.every((term) => variant.searchText.includes(term) || variant.searchText.replace(/\s/g, '').includes(term.replace(/\s/g, ''))));
+    if (variants.length) result.push(variants.length === station.variants.length ? station : { ...station, variants });
+  }
+  return filters.recent ? result.sort((a, b) => (b.lastWatchedAt ?? '').localeCompare(a.lastWatchedAt ?? '')) : result;
+}
+
+export function liveFacets(stations: LiveStation[]): LiveFacets {
+  const maps = Array.from({ length: 7 }, () => new Map<string, number>());
+  const add = (index: number, values: Iterable<string | null>) => {
+    for (const value of new Set(values)) if (value) maps[index]!.set(value, (maps[index]!.get(value) ?? 0) + 1);
+  };
+  for (const station of stations) {
+    add(0, [station.theme]); add(1, [station.network]); add(2, [station.country]);
+    add(3, station.variants.map((v) => v.language)); add(4, station.variants.map((v) => v.quality));
+    add(5, station.variants.map((v) => v.playlistId)); add(6, station.variants.map((v) => v.categoryName));
+  }
+  const [themes, networks, countries, languages, qualities, sources, categories] = maps.map((map) => [...map].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)));
+  return { themes: themes!, networks: networks!, countries: countries!, languages: languages!, qualities: qualities!, sources: sources!, categories: categories! };
+}
+
+/** Each facet relaxes only itself; every remaining condition must match the SAME stream. */
+export function contextualLiveFacets(stations: LiveStation[], filters: LiveFilters): LiveFacets {
+  const keys = { themes: 'theme', networks: 'network', countries: 'country', languages: 'language',
+    qualities: 'quality', sources: 'playlistId', categories: 'category' } as const;
+  const result = {} as LiveFacets;
+  for (const section of Object.keys(keys) as (keyof typeof keys)[]) {
+    const remaining = { ...filters, [keys[section]]: undefined };
+    result[section] = liveFacets(filterLiveCatalog(stations, remaining))[section];
+  }
+  return result;
+}
+
+export type LivePlaybackHealth = Record<string, { at: number; success: boolean }>;
+export function bestLiveVariant(station: LiveStation, preferredLanguages: string[] = [], mode: 'auto' | 'saver' | 'best' = 'best', health: LivePlaybackHealth = {}, now = Date.now()) {
+  return [...station.variants].sort((a, b) => {
+    const languageRank = (variant: LiveVariant) => {
+      const index = preferredLanguages.indexOf(variant.language ?? '');
+      return index < 0 ? preferredLanguages.length : index;
+    };
+    const qualityScore = (variant: LiveVariant) => {
+      const rank = QUALITY_RANK[variant.quality!] ?? 0;
+      // Provider-declared resolution is a hint, never a bitrate guarantee.
+      return mode === 'saver' ? rank ? 5 - rank : 0 : mode === 'auto' ? rank === 3 ? 5 : rank === 2 ? 4 : rank : rank;
+    };
+    const reliability = (variant: LiveVariant) => {
+      const status = health[variant.id];
+      if (!status || status.at > now || now - status.at > (status.success ? 24 * 60 * 60_000 : 5 * 60_000)) return 0;
+      return status.success ? 1 : -1;
+    };
+    return languageRank(a) - languageRank(b) || reliability(b) - reliability(a) || Number(b.isFavorite) - Number(a.isFavorite) ||
+      qualityScore(b) - qualityScore(a) || a.id.localeCompare(b.id);
+  })[0]!;
+}

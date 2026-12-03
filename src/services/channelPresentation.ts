@@ -15,15 +15,26 @@ const CATEGORY_NAMES_EN: Record<string, string> = {
 const FRENCH_COUNTRY_TO_ENGLISH = new Map(Object.keys(COUNTRY_NAMES).map((code) => [COUNTRY_NAMES[code]!, COUNTRY_NAMES_EN[code] ?? COUNTRY_NAMES[code]!]));
 
 const LANGUAGE_NAMES: Record<string, [string, string]> = {
+  kab: ['Kabyle', 'Kabyle'], ber: ['Tamazight', 'Tamazight'], zgh: ['Tamazight', 'Tamazight'],
   ar: ['Arabe', 'Arabic'], de: ['Allemand', 'German'], el: ['Grec', 'Greek'], en: ['Anglais', 'English'], es: ['Espagnol', 'Spanish'], fr: ['Français', 'French'], hi: ['Hindi', 'Hindi'], hy: ['Arménien', 'Armenian'], it: ['Italien', 'Italian'], ja: ['Japonais', 'Japanese'], ko: ['Coréen', 'Korean'], nl: ['Néerlandais', 'Dutch'], pl: ['Polonais', 'Polish'], pt: ['Portugais', 'Portuguese'], ro: ['Roumain', 'Romanian'], ru: ['Russe', 'Russian'], tr: ['Turc', 'Turkish'], zh: ['Chinois', 'Chinese'],
 };
 
 export function localizedCountryName(code: string, language: 'fr' | 'en') {
-  return (language === 'en' ? COUNTRY_NAMES_EN[code] : COUNTRY_NAMES[code]) ?? code;
+  return (language === 'en' ? COUNTRY_NAMES_EN[code] : COUNTRY_NAMES[code]) ?? internationalLabel(code, language, 'region');
 }
 
 export function localizedLanguageName(code: string, language: 'fr' | 'en') {
-  return LANGUAGE_NAMES[code]?.[language === 'fr' ? 0 : 1] ?? code.toUpperCase();
+  return LANGUAGE_NAMES[code]?.[language === 'fr' ? 0 : 1] ?? internationalLabel(code, language, 'language');
+}
+
+const displayNames = new Map<string, Intl.DisplayNames>();
+function internationalLabel(code: string, language: 'fr' | 'en', type: 'region' | 'language') {
+  try {
+    const key = `${language}:${type}`;
+    let formatter = displayNames.get(key);
+    if (!formatter) { formatter = new Intl.DisplayNames([language], { type }); displayNames.set(key, formatter); }
+    return formatter.of(code) ?? code.toUpperCase();
+  } catch { return code.toUpperCase(); }
 }
 
 export function countryCodeFromCategoryLabel(label: string) {
@@ -52,15 +63,13 @@ export function localizePresentationName(label: string, language: 'fr' | 'en') {
 }
 
 const COUNTRY_ALIASES: Record<string, string> = {
+  ALGERIAN: 'DZ', ALGERIENNE: 'DZ', ALGERIENNES: 'DZ', ALGERIENS: 'DZ', ALGERIEN: 'DZ', ALG: 'DZ', الجزائر: 'DZ', جزائرية: 'DZ', جزائريه: 'DZ',
   ALGERIA: 'DZ', ALGERIE: 'DZ', ARM: 'AM', ARMENIA: 'AM', ARMENIE: 'AM', BRAZIL: 'BR', BRESIL: 'BR', CANADA: 'CA', CHINA: 'CN', CHINE: 'CN', EGYPT: 'EG', EGYPTE: 'EG', FRANCE: 'FR', GERMANY: 'DE', ALLEMAGNE: 'DE', GREECE: 'GR', GRECE: 'GR', INDIA: 'IN', INDE: 'IN', ITALY: 'IT', ITALIE: 'IT', JAPAN: 'JP', JAPON: 'JP', KOREA: 'KR', MAROC: 'MA', MEXICO: 'MX', MEXIQUE: 'MX', NETHERLANDS: 'NL', PAYS_BAS: 'NL', POLAND: 'PL', POLOGNE: 'PL', PORTUGAL: 'PT', ROMANIA: 'RO', ROUMANIE: 'RO', RUSSIA: 'RU', RUSSIE: 'RU', SPAIN: 'ES', ESPAGNE: 'ES', SWITZERLAND: 'CH', SUISSE: 'CH', TUNISIA: 'TN', TUNISIE: 'TN', TURKEY: 'TR', TURKIYE: 'TR', TURQUIE: 'TR', UK: 'GB', UNITED_KINGDOM: 'GB', ROYAUME_UNI: 'GB', USA: 'US', UNITED_STATES: 'US', ETATS_UNIS: 'US',
   AMERICAN: 'US', ARMENIAN: 'AM', BRITISH: 'GB', FRENCH: 'FR', TURKISH: 'TR',
 };
 
-const COUNTRY_LANGUAGE: Record<string, string> = {
-  AM: 'hy', AR: 'es', BR: 'pt', CN: 'zh', DE: 'de', DZ: 'ar', EG: 'ar', ES: 'es', FR: 'fr', GB: 'en', GR: 'el', IN: 'hi', IT: 'it', JP: 'ja', KR: 'ko', MA: 'ar', MX: 'es', NL: 'nl', PL: 'pl', PT: 'pt', RO: 'ro', RU: 'ru', SA: 'ar', TN: 'ar', TR: 'tr', US: 'en',
-};
-
 const LANGUAGE_ALIASES: Record<string, string> = {
+  KAB: 'kab', KABYLE: 'kab', BER: 'ber', BERBER: 'ber', TAMAZIGHT: 'ber', ZGH: 'zgh',
   AR: 'ar', ARABIC: 'ar', ARABE: 'ar', DE: 'de', DEUTSCH: 'de', GERMAN: 'de', EL: 'el', GREEK: 'el', EN: 'en', ENG: 'en', ENGLISH: 'en', ES: 'es', ESPANOL: 'es', SPANISH: 'es', FR: 'fr', FRA: 'fr', FRENCH: 'fr', FRANCAIS: 'fr', HI: 'hi', HY: 'hy', ARMENIAN: 'hy', ARMENIEN: 'hy', IT: 'it', ITALIAN: 'it', JA: 'ja', JAPANESE: 'ja', KO: 'ko', KOREAN: 'ko', NL: 'nl', PL: 'pl', PT: 'pt', PORTUGUESE: 'pt', RO: 'ro', RU: 'ru', RUSSIAN: 'ru', TR: 'tr', TURKCE: 'tr', TURKISH: 'tr', ZH: 'zh', CHINESE: 'zh',
 };
 
@@ -89,12 +98,15 @@ const MEDIA_CATEGORY_RULES: [RegExp, string, number][] = [
   [/(?:^|\W)(?:SCI[ -]?FI|SCIENCE[ -]?FICTION|BILIM[ -]?KURGU|FANTASY|FANTASTIQUE)(?:\W|$)/i, 'Science-fiction et fantastique', 70], [/(?:^|\W)(?:ANIMATION|ANIME|CARTOON)(?:\W|$)/i, 'Animation', 80], [/(?:^|\W)(?:FAMILY|FAMILLE|AILE)(?:\W|$)/i, 'Famille', 90], [/(?:^|\W)(?:ROMANCE|ROMANTIC|ROMANTIQUE)(?:\W|$)/i, 'Romance', 100], [/(?:^|\W)(?:CRIME|POLICIER|POLISIYE|DETECTIVE)(?:\W|$)/i, 'Policier', 110], [/(?:^|\W)(?:DOCUMENTARY|DOCUMENTAIRE|BELGESEL)(?:\W|$)/i, 'Documentaires', 120], [/(?:^|\W)(?:HISTORY|HISTORIQUE|TARIH)(?:\W|$)/i, 'Historique', 130],
 ];
 
+const isAscii = (value: string) => /^[\x00-\x7f]*$/.test(value);
+
 function baseCleanup(raw: string) {
-  return raw.normalize('NFKC').replace(/&amp;/gi, '&').replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, '').replace(/_/g, ' ').replace(/\s*[|]{2,}\s*/g, ' · ').replace(/\s+/g, ' ').trim();
+  return (isAscii(raw) ? raw : raw.normalize('NFKC')).replace(/&amp;/gi, '&').replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, '').replace(/_/g, ' ').replace(/\s*[|]{2,}\s*/g, ' · ').replace(/\s+/g, ' ').trim();
 }
 
 function normalizedToken(value: string) {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^\p{L}\d]+/gu, '_').replace(/^_+|_+$/g, '');
+  if (isAscii(value)) return value.toUpperCase().replace(/[^A-Z\d]+/g, '_').replace(/^_+|_+$/g, '');
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toUpperCase().replace(/[^\p{L}\d]+/gu, '_').replace(/^_+|_+$/g, '');
 }
 
 function countryCodeFromToken(value: string) {
@@ -103,12 +115,20 @@ function countryCodeFromToken(value: string) {
 }
 
 function countryCodeInText(value: string) {
-  const comparable = `_${normalizedToken(value)}_`;
-  const aliases = Object.entries(COUNTRY_ALIASES).sort(([left], [right]) => right.length - left.length);
-  for (const [token, code] of aliases) if (comparable.includes(`_${token}_`)) return code;
-  for (const code of Object.keys(COUNTRY_NAMES)) if (comparable.includes(`_${code}_`)) return code;
-  return null;
+  return countryCodeInComparable(normalizedToken(value));
 }
+
+function countryCodeInComparable(comparable: string) {
+  const alias = comparable.match(COUNTRY_ALIAS_PATTERN)?.[1];
+  if (alias) return COUNTRY_ALIASES[alias]!;
+  // AR in provider folders normally means Arabic. Argentina needs an explicit
+  // country value or its full name, rather than this ambiguous language tag.
+  return comparable.match(COUNTRY_CODE_PATTERN)?.[1] ?? null;
+}
+
+const SORTED_COUNTRY_ALIASES = Object.entries(COUNTRY_ALIASES).sort(([left], [right]) => right.length - left.length);
+const COUNTRY_ALIAS_PATTERN = new RegExp(`(?:^|_)(${SORTED_COUNTRY_ALIASES.map(([alias]) => alias).join('|')})(?=_|$)`, 'u');
+const COUNTRY_CODE_PATTERN = new RegExp(`(?:^|_)(${Object.keys(COUNTRY_NAMES).filter((code) => code !== 'AR').join('|')})(?=_|$)`);
 
 function flagCountryCode(value: string) {
   const match = value.match(/^[\u{1F1E6}-\u{1F1FF}]{2}/u)?.[0];
@@ -126,19 +146,20 @@ function peelPrefixes(raw: string) {
     const match = value.match(/^(?:\[([^\]]{1,24})\]|\(([^)]{1,24})\)|([\p{L}\d ]{2,24}))\s*(?:[|:;•·\-–—/»]+\s*)/u);
     if (!match) break;
     const token = (match[1] ?? match[2] ?? match[3] ?? '').trim();
-    const detectedCode = countryCodeFromToken(token);
     const upper = normalizedToken(token);
+    const detectedCode = upper === 'AR' ? null : countryCodeFromToken(token);
     if (detectedCode) { countryCode ??= detectedCode; country ??= COUNTRY_NAMES[detectedCode]; }
-    else if (!TECHNICAL_PREFIXES.has(upper) && !MEDIA_PREFIXES.has(upper)) break;
+    else if (!TECHNICAL_PREFIXES.has(upper) && !MEDIA_PREFIXES.has(upper) && !LANGUAGE_ALIASES[upper]) break;
     value = value.slice(match[0].length);
   }
   return { country, countryCode, value: value.replace(/^[\s|•·\-–—»]+|[\s|•·\-–—«]+$/g, '').replace(/\s+/g, ' ').trim() };
 }
 
 function titleCaseIfShouting(value: string) {
-  const letters = value.replace(/[^\p{L}]/gu, '');
-  if (letters.length < 4 || value !== value.toLocaleUpperCase()) return value;
-  return value.toLocaleLowerCase().replace(/(^|[\s'’/-])\p{L}/gu, (letter) => letter.toLocaleUpperCase());
+  const ascii = isAscii(value);
+  const letters = value.replace(ascii ? /[^a-z]/gi : /[^\p{L}]/gu, '');
+  if (letters.length < 4 || value !== value.toUpperCase()) return value;
+  return value.toLowerCase().replace(ascii ? /(^|[\s'/-])[a-z]/g : /(^|[\s'’/-])\p{L}/gu, (letter) => letter.toUpperCase());
 }
 
 function removeTrailingTechnicalTokens(value: string) {
@@ -151,7 +172,33 @@ function removeTrailingTechnicalTokens(value: string) {
   return cleaned;
 }
 
-export function channelDisplayName(raw: string) { return titleCaseIfShouting(removeTrailingTechnicalTokens(peelPrefixes(raw).value)) || 'Chaîne sans nom'; }
+export function channelDisplayName(raw: string) {
+  let value = peelPrefixes(raw.replace(/[#★☆►▶◆◇■□▪▫]+/g, ' ')).value;
+  if (!isAscii(value)) value = value.replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, ' ')
+    .replace(/[\u{1F150}-\u{1F169}\u{1F170}-\u{1F189}]/gu, (letter) => String.fromCharCode(65 + letter.codePointAt(0)! - (letter.codePointAt(0)! < 0x1F170 ? 0x1F150 : 0x1F170)))
+    .replace(/\p{So}/gu, ' ');
+  value = value.replace(/[#★☆►▶◆◇■□▪▫]+/g, ' ').replace(/[._|:;•·]+/g, ' ')
+    .replace(/\b(?:FULL\s*HD|H\s*265|H\s*264)\b/gi, (token) => token.replace(/\s/g, ''));
+  value = value.replace(/[\[\]{}()]/g, ' ').replace(/\s+/g, ' ').trim();
+  const words = value.split(' ');
+  const decoration = (word: string) => /^(?:4K|8K|UHD|FHD|FULLHD|HD|SD|2160P|1080P|720P|480P|H26[45]|HEVC|AVC|VIP|IPTV|BACKUP|BACK-UP|MULTI|RAW|25FPS|30FPS|50FPS|60FPS|FR|FRA|FRENCH|EN|ENG|ENGLISH|AR|ARA|ARABIC|ARABE|DE|GER|ES|ESP|IT|TR|DZ|ALG|UK|US|USA|BE|CH|MA|TN|VOSTFR|VF)$/i.test(word)
+    || Boolean(COUNTRY_NAMES[word.toUpperCase()]);
+  while (words.length > 1 && decoration(words[0]!)) words.shift();
+  while (words.length > 1 && decoration(words.at(-1)!)) words.pop();
+  value = words.join(' ').replace(/^[\s\-–—/»+]+|[\s\-–—/«]+$/g, '').replace(/\s*\+\s*/g, '+').replace(/\+(?=\p{L})/gu, '+ ').trim();
+  value = titleCaseIfShouting(value)
+    .replace(/\bbe\s*in\s*sports?\s*/gi, 'beIN Sports ')
+    .replace(/\bbe\s*in\s*(?=\d)/gi, 'beIN Sports ')
+    .replace(/\brmc\s*sports?\s*/gi, 'RMC Sport ')
+    .replace(/\bcanal\s*\+/gi, 'Canal+')
+    .replace(/\b(?:Tf\s*1)\b/gi, 'TF1').replace(/\bM\s*6\b/gi, 'M6')
+    .replace(/\bBbc\b/gi, 'BBC').replace(/\bCnn\b/gi, 'CNN').replace(/\bTv\b/gi, 'TV')
+    .replace(/\bBfm\s*Tv\b/gi, 'BFM TV').replace(/\bCnews\b/gi, 'CNEWS')
+    .replace(/\bTv\s*5\s*Monde\b/gi, 'TV5MONDE')
+    .replace(/\b(sports?|premium|max|extra)\s*(\d+)/gi, '$1 $2')
+    .replace(/\s+/g, ' ').trim();
+  return value && /[\p{L}\d]/u.test(value) ? value : 'Chaîne sans nom';
+}
 
 function trimMediaDecorations(value: string) {
   let cleaned = value;
@@ -168,12 +215,13 @@ function trimMediaDecorations(value: string) {
 export function mediaDisplayName(raw: string) { return titleCaseIfShouting(trimMediaDecorations(peelPrefixes(raw).value)) || 'Titre sans nom'; }
 export function episodeDisplayName(raw: string, season?: number, episode?: number) {
   const cleaned = mediaDisplayName(raw);
+  if ((episode ?? -1) < 0) return cleaned || 'Épisode non numéroté';
   if (/^(?:episode|ep|e)\s*0*\d+$/i.test(cleaned) && episode !== undefined) return `Épisode ${episode}`;
   if (cleaned === 'Titre sans nom' && episode !== undefined) return `Épisode ${episode}`;
   return cleaned || `S${season ?? 0} E${episode ?? 0}`;
 }
 
-export function naturalSortKey(value: string) { return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().replace(/\d+/g, (digits) => digits.padStart(12, '0')); }
+export function naturalSortKey(value: string) { return (isAscii(value) ? value : value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')).toLowerCase().replace(/\d+/g, (digits) => digits.padStart(12, '0')); }
 export function mediaSortKey(raw: string) { return naturalSortKey(mediaDisplayName(raw)); }
 
 function categoryPresentation(raw: string, kind: CategoryKind) {
@@ -201,22 +249,39 @@ export function categorySortKey(raw: string, kind: CategoryKind = 'live', prefer
 function normalizeLanguage(value?: string | null) {
   if (!value) return null;
   const token = normalizedToken(value).split('_')[0]!;
-  return LANGUAGE_ALIASES[token] ?? (token.length === 2 ? token.toLowerCase() : null);
+  return LANGUAGE_ALIASES[token] ?? (/^[A-Z]{2,3}$/.test(token) ? token.toLowerCase() : null);
 }
-function normalizeCountry(value?: string | null) { return value ? countryCodeFromToken(value) : null; }
+function normalizeCountry(value?: string | null) { return value ? countryCodeFromToken(value) ?? (/^[a-z]{2}$/i.test(value.trim()) ? value.trim().toUpperCase() : null) : null; }
 function inferredScriptLanguage(value: string) {
   if (/[\u0530-\u058F]/u.test(value)) return 'hy'; if (/[\u0600-\u06FF]/u.test(value)) return 'ar'; if (/[\u0370-\u03FF]/u.test(value)) return 'el'; if (/[\u3040-\u30FF]/u.test(value)) return 'ja'; if (/[\uAC00-\uD7AF]/u.test(value)) return 'ko'; if (/[\u4E00-\u9FFF]/u.test(value)) return 'zh'; if (/[\u0400-\u04FF]/u.test(value)) return 'ru'; return null;
 }
 
+export function channelLanguageTag(value: string) {
+  return languageTagInComparable(normalizedToken(value));
+}
+
+function languageTagInComparable(value: string) {
+  const words = value.split('_');
+  for (let index = words.length - 1; index >= 0; index--) {
+    const language = LANGUAGE_ALIASES[words[index]!];
+    if (language) return language;
+  }
+  return null;
+}
+
 export function inferChannelMetadata(name: string, category: string, explicitLanguage?: string | null, explicitCountry?: string | null): ChannelPresentationMetadata {
+  // Reuse the two normalized strings for country, language and quality. On a
+  // large import this avoids normalizing each provider label several times.
+  const nameToken = normalizedToken(name);
+  const categoryToken = normalizedToken(category);
   const explicitCountryCode = normalizeCountry(explicitCountry);
-  const categoryCountry = peelPrefixes(category).countryCode ?? countryCodeInText(category);
-  const nameCountry = peelPrefixes(name).countryCode ?? countryCodeInText(name);
-  const country = explicitCountryCode ?? categoryCountry ?? nameCountry;
+  const categoryCountry = flagCountryCode(baseCleanup(category)) ?? countryCodeInComparable(categoryToken);
+  const nameCountry = flagCountryCode(baseCleanup(name)) ?? countryCodeInComparable(nameToken);
+  const algerianChannel = /(?:^|\W)(?:ENTV|CANAL\s*ALGERIE|ALGERIE\s*[1-9]|ECHOUROUK|ENNAHAR|EL\s*HEDD?AF|EL\s*BILAD|SAMIRA|EL\s*FADJR|BERBERE\s*TV)(?:\W|$)|(?:الشروق|النهار|الهداف|سميرة|الأرضية|الارضية)/iu.test(name) ? 'DZ' : null;
+  const country = explicitCountryCode ?? nameCountry ?? algerianChannel ?? categoryCountry;
   const explicitLanguageCode = normalizeLanguage(explicitLanguage);
-  const countryLanguage = country ? COUNTRY_LANGUAGE[country] : undefined;
-  const language = explicitLanguageCode ?? countryLanguage ?? inferredScriptLanguage(`${name} ${category}`);
-  const comparable = normalizedToken(`${name} ${category}`);
+  const language = explicitLanguageCode ?? languageTagInComparable(nameToken) ?? languageTagInComparable(categoryToken) ?? inferredScriptLanguage(`${name} ${category}`);
+  const comparable = `${nameToken}_${categoryToken}`;
   const quality = /(?:^|_)4K(?:_|$)|(?:^|_)UHD(?:_|$)/.test(comparable) ? '4k' : /(?:^|_)FHD(?:_|$)|1080P?/.test(comparable) ? 'fhd' : /(?:^|_)HD(?:_|$)|720P?/.test(comparable) ? 'hd' : /(?:^|_)SD(?:_|$)/.test(comparable) ? 'sd' : null;
   const explicitSignals = Number(Boolean(explicitCountryCode)) + Number(Boolean(explicitLanguageCode));
   const confidence = explicitSignals === 2 ? 1 : explicitSignals === 1 ? 0.9 : categoryCountry || nameCountry ? 0.75 : language ? 0.55 : 0;
