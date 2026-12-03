@@ -75,6 +75,7 @@
     "package:source": "node scripts/package-source.cjs",
     "verify:sync": "node scripts/verify-sync.cjs",
     "verify:native": "node scripts/verify-native-config.cjs",
+    "bench:import": "node scripts/bench-import.cjs",
     "doctor": "npx expo-doctor"
   },
   "expo": {
