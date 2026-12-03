@@ -1,22 +1,25 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { FocusableCard } from '../components/FocusableCard';
-import { ActionButton, EmptyState, PageHeader, Panel } from '../components/NexusUI';
+import { ActionButton, EmptyState, FilterChip, Panel } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { prefetchXtreamMedia, syncXtreamSeriesEpisodes } from '../services/xtreamImportService';
-import { colors, spacing } from '../theme/tokens';
+import { colors, gradients, radii, spacing } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import type { Movie, Series } from '../types/domain';
+import { aggregationRepository } from '../repositories/AggregationRepository';
+import { MediaOrganization } from '../components/MediaOrganization';
 
 const discovery = new DiscoveryRepository();
 const progressRepository = new WatchProgressRepository();
 type EpisodeRow = Awaited<ReturnType<DiscoveryRepository['episodes']>>[number];
 
 export function MediaDetailScreen() {
-  const { tx } = useI18n();
+  const { tx,language } = useI18n();
   const { kind, id } = useLocalSearchParams<{ kind: 'movie' | 'series'; id: string }>();
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -26,36 +29,56 @@ export function MediaDetailScreen() {
   const [resumeEpisodeId, setResumeEpisodeId] = useState<string | null>(null);
   const [hasMovieProgress, setHasMovieProgress] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
+  const [organize,setOrganize]=useState(false);
+  const [revision,setRevision]=useState(0);
+  const [identity,setIdentity]=useState<Awaited<ReturnType<typeof aggregationRepository.presentation>>>(null);
 
   useEffect(() => {
     if (!id) return;
+    let active=true;
     const load = async () => {
+      const currentIdentity=await aggregationRepository.presentation(kind,id);
+      if(!active)return;
+      setIdentity(currentIdentity);setLoading(true);
       if (kind === 'movie') {
         const movie = await discovery.movieById(id);
+        if(!active)return;
         setItem(movie);
         if (movie) void prefetchXtreamMedia(movie.playlistId, movie.streamUrl).catch(() => undefined);
         setHasMovieProgress(Boolean(await progressRepository.get(id, 'movie')));
         return;
       }
       const media = await discovery.seriesById(id);
+      if(!active)return;
       setItem(media);
       let rows = await discovery.episodes(id);
       if (rows.length === 0) {
         await syncXtreamSeriesEpisodes(id);
+        await aggregationRepository.ensure();
         rows = await discovery.episodes(id);
       }
+      if(!active)return;
       setEpisodes(rows);
-      const target = (await progressRepository.resumeEpisodeForSeries(id))?.id ?? rows[0]?.id ?? null;
-      setResumeEpisodeId(target && target !== rows[0]?.id ? target : null);
+      setSelectedSeason(rows[0]?.season_number ?? null);
+      const resume=await progressRepository.resumeEpisodeForSeries(id);
+      if(!active)return;
+      const target=resume?.id??rows[0]?.id??null;
+      setResumeEpisodeId(resume?.id??null);
       if (target) {
         void discovery.episodeById(target).then((episode) => episode && prefetchXtreamMedia(episode.playlist_id, episode.stream_url)).catch(() => undefined);
       }
     };
-    load().catch(() => undefined).finally(() => setLoading(false));
-  }, [id, kind]);
+    load().catch(() => undefined).finally(() => {if(active)setLoading(false);});
+    // Optional enrichment never delays local details/playback and stays disabled without approved access.
+    void aggregationRepository.enrich(kind,id,language==='fr'?'fr-FR':'en-US').then(async outcome=>{if(!active||outcome.status!=='verified')return;const value=kind==='movie'?await discovery.movieById(id):await discovery.seriesById(id);if(active&&value){setItem(value);setIdentity(await aggregationRepository.presentation(kind,id));}}).catch(()=>undefined);
+    return ()=>{active=false;};
+  }, [id, kind,language,revision]);
 
-  if (loading) return <Screen><ActivityIndicator color={colors.accentStrong} size="large" /></Screen>;
-  if (!item) return <Screen><EmptyState detail={tx('Ce contenu n’est plus disponible dans la source.', 'This content is no longer available from the source.')} title={tx('Contenu introuvable', 'Content not found')} /></Screen>;
+  const headerTitle = item?.name ?? (kind === 'series' ? tx('Série', 'Series') : tx('Film', 'Movie'));
+
+  if (loading||item&&item.id!==id) return <><Stack.Screen options={{ title: headerTitle }} /><Screen><ActivityIndicator color={colors.accentStrong} size="large" /></Screen></>;
+  if (!item) return <><Stack.Screen options={{ title: headerTitle }} /><Screen><EmptyState detail={tx('Ce contenu n’est plus disponible dans la source.', 'This content is no longer available from the source.')} title={tx('Contenu introuvable', 'Content not found')} /></Screen></>;
 
   const favorite = item.isFavorite;
   const setFavorite = async () => {
@@ -69,22 +92,46 @@ export function MediaDetailScreen() {
     else if (targetEpisode) router.push({ pathname: '/watch/episode/[id]', params: { id: targetEpisode } });
   };
   const playLabel = kind === 'movie' ? (hasMovieProgress ? tx('Reprendre le film', 'Resume movie') : tx('Lire', 'Play')) : (resumeEpisodeId ? tx('Reprendre la série', 'Resume series') : tx('Lire le premier épisode', 'Play first episode'));
+  const artwork = item.backdropUrl ?? item.posterUrl;
+  const seasons = kind === 'series' ? [...new Set(episodes.map((episode) => episode.season_number))] : [];
+  const visibleEpisodes = selectedSeason === null ? episodes : episodes.filter((episode) => episode.season_number === selectedSeason);
+  const metadata = [item.releaseYear, item.genre, item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter(Boolean);
 
-  return <Screen><View style={[styles.container, compact && styles.containerCompact]}>
-    <PageHeader eyebrow={kind === 'movie' ? tx('FILM', 'MOVIE') : tx('SÉRIE', 'SERIES')} subtitle={item.plot ?? tx('Aucune description disponible.', 'No description available.')} title={item.name} />
-    <Panel><View style={[styles.actions, compact && styles.actionsCompact]}><ActionButton autoFocus disabled={kind === 'series' && !targetEpisode} icon="play" label={playLabel} onPress={play} style={compact && styles.actionCompact} /><ActionButton icon={favorite ? 'bookmark' : 'bookmark-outline'} label={favorite ? tx('Retirer de Ma liste', 'Remove from My list') : tx('Ajouter à Ma liste', 'Add to My list')} onPress={() => void setFavorite()} style={compact && styles.actionCompact} /></View></Panel>
-    {kind === 'series' && (episodes.length ? <FlatList data={episodes} keyExtractor={(episode) => episode.id} renderItem={({ item: episode }) => <FocusableCard onPress={() => router.push({ pathname: '/watch/episode/[id]', params: { id: episode.id } })} style={styles.episode}><Text style={styles.episodeNumber}>S{episode.season_number} · E{episode.episode_number}</Text><Text style={styles.episodeTitle}>{episode.name}</Text>{episode.id === resumeEpisodeId && <Text style={styles.resume}>{tx('À reprendre', 'Resume')}</Text>}</FocusableCard>} /> : <EmptyState detail={tx('La source n’a pas encore fourni le détail des saisons et épisodes.', 'The source has not provided season and episode details yet.')} title={tx('Épisodes indisponibles', 'Episodes unavailable')} />)}
-  </View></Screen>;
+  const header=<View style={{gap:spacing.lg}}>
+    <View style={styles.actions}><ActionButton variant="secondary" icon="options-outline" label={tx('Sources et classement','Sources and organization')} onPress={()=>setOrganize(true)}/>{identity?.status==='unresolved'&&<Text style={styles.plot}>{tx('Identité non vérifiée · les informations de la source restent accessibles.','Unverified identity · source information remains accessible.')}</Text>}</View>
+    <Panel style={[styles.hero, compact && styles.heroCompact]}>{artwork && <Image accessible={false} resizeMode="cover" source={{ uri: artwork }} style={styles.heroArt} />}<LinearGradient colors={gradients.catalogHero} locations={[0, 0.4, 0.78, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} pointerEvents="none" style={StyleSheet.absoluteFill} /><View style={[styles.heroCopy, compact && styles.heroCopyCompact]}><Text style={styles.eyebrow}>{kind === 'movie' ? tx('FILM', 'MOVIE') : tx('SÉRIE', 'SERIES')}</Text><Text numberOfLines={3} style={[styles.title, compact && styles.titleCompact]}>{item.name}</Text>{metadata.length > 0 && <View style={styles.metadata}>{metadata.map((value) => <Text key={String(value)} numberOfLines={1} style={styles.metaPill}>{value}</Text>)}</View>}<Text numberOfLines={compact ? 4 : 5} style={styles.plot}>{item.plot ?? tx('Aucune description disponible.', 'No description available.')}</Text><View style={[styles.actions, compact && styles.actionsCompact]}><ActionButton autoFocus disabled={kind === 'series' && !targetEpisode} icon="play" label={playLabel} onPress={play} style={compact && styles.actionCompact} /><ActionButton icon={favorite ? 'bookmark' : 'bookmark-outline'} label={favorite ? tx('Retirer de Ma liste', 'Remove from My list') : tx('Ajouter à Ma liste', 'Add to My list')} onPress={() => void setFavorite()} style={compact && styles.actionCompact} /></View></View></Panel>
+    {kind==='series'&&episodes.length>0&&<View><Text style={styles.sectionTitle}>{tx('Épisodes','Episodes')}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.seasons}>{seasons.map(season=><FilterChip active={season===selectedSeason} key={season} label={season<0?tx('Saison inconnue','Unknown season'):season===0?tx('Épisodes spéciaux','Specials'):tx(`Saison ${season}`,`Season ${season}`)} onPress={()=>setSelectedSeason(season)}/>)}</ScrollView></View>}
+  </View>;
+  return <><Stack.Screen options={{title:headerTitle}}/><Screen>
+    <FlatList data={kind==='series'?visibleEpisodes:[]} contentContainerStyle={[styles.container,compact&&styles.containerCompact]} ListHeaderComponent={header} keyExtractor={episode=>episode.id} initialNumToRender={8} windowSize={5} maxToRenderPerBatch={8}
+      ListEmptyComponent={kind==='series'?<EmptyState title={tx('Épisodes indisponibles','Episodes unavailable')} detail={tx('La source n’a pas fourni de détail pour ces épisodes.','The source has not supplied details for these episodes.')}/>:null}
+      renderItem={({item:episode})=><FocusableCard onPress={()=>router.push({pathname:'/watch/episode/[id]',params:{id:episode.id}})} style={styles.episode}><Text style={styles.episodeNumber}>{episode.episode_number>0?`E${episode.episode_number}`:'—'}</Text><Text style={styles.episodeTitle}>{episode.name}</Text>{episode.id===resumeEpisodeId&&<Text style={styles.resume}>{tx('À reprendre','Resume')}</Text>}</FocusableCard>}/>
+    {organize&&<MediaOrganization kind={kind} id={id} onClose={()=>setOrganize(false)} onChanged={()=>setRevision(v=>v+1)}/>}
+  </Screen></>;
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, gap: spacing.lg, padding: spacing.xl },
+  container: { gap: spacing.lg, padding: spacing.xl,paddingBottom:80 },
   containerCompact: { gap: spacing.md, padding: 20 },
+  hero: { minHeight: Platform.isTV ? 420 : 330, overflow: 'hidden' },
+  heroCompact: { minHeight: 430 },
+  heroArt: { bottom: 0, height: '100%', position: 'absolute', right: 0, top: 0, width: '68%' },
+  heroCopy: { gap: spacing.md, justifyContent: 'center', maxWidth: 720, minHeight: Platform.isTV ? 370 : 280, width: '72%' },
+  heroCopyCompact: { justifyContent: 'flex-end', minHeight: 380, width: '100%' },
+  eyebrow: { color: colors.emeraldStrong, fontSize: 12, fontWeight: '900', letterSpacing: 2 },
+  title: { color: colors.text, fontSize: Platform.isTV ? 44 : 32, fontWeight: '900', letterSpacing: -1.2 },
+  titleCompact: { fontSize: 30, lineHeight: 35 },
+  plot: { color: colors.textMuted, fontSize: 15, lineHeight: 22 },
+  metadata: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  metaPill: { backgroundColor: 'rgba(7,10,15,0.78)', borderColor: colors.border, borderRadius: radii.pill, borderWidth: 1, color: colors.text, fontSize: 12, fontWeight: '800', maxWidth: 260, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   actionsCompact: { flexDirection: 'column' },
   actionCompact: { justifyContent: 'center', width: '100%' },
+  episodes: { flex: 1, gap: spacing.md },
+  sectionTitle: { color: colors.text, fontSize: Platform.isTV ? 28 : 22, fontWeight: '900', marginBottom: spacing.sm },
+  seasons: { gap: spacing.sm, paddingBottom: spacing.md, paddingRight: spacing.xl },
   episode: { alignItems: 'center', flexDirection: 'row', gap: spacing.lg, marginBottom: spacing.sm },
-  episodeNumber: { color: colors.accentStrong, flexShrink: 0, fontWeight: '900', width: 90 },
+  episodeNumber: { color: colors.accentStrong, flexShrink: 0, fontWeight: '900', width: 54 },
   episodeTitle: { color: colors.text, flex: 1, fontSize: 17, fontWeight: '700' },
   resume: { color: colors.accentStrong, fontSize: 13, fontWeight: '800' },
 });

@@ -7,11 +7,14 @@ import { Screen } from '../components/Screen';
 import { useI18n } from '../i18n';
 import { preferences, type AutoSyncIntervalHours } from '../storage/preferences';
 import { colors, spacing } from '../theme/tokens';
+import { configuredSubscriptionClient } from '../services/subscriptionClient';
+import { CatalogTools } from '../components/CatalogTools';
 
 export function SettingsScreen() {
   const router = useRouter();
   const { language, setLanguage, tx } = useI18n();
   const [contrast, setContrast] = useState(preferences.getHighContrast());
+  const [catalogTools,setCatalogTools] = useState(false);
   const [motion, setMotion] = useState(preferences.getReduceMotion());
   const [textScale, setTextScale] = useState(preferences.getTextScale());
   const [subtitleSize, setSubtitleSize] = useState(preferences.getSubtitleSize());
@@ -34,16 +37,18 @@ export function SettingsScreen() {
     setLanguage(value);
   };
   const syncLabel = syncInterval === 0 ? tx('Manuelle', 'Manual') : tx(`Toutes les ${syncInterval} h`, `Every ${syncInterval} hours`);
-  const rows = [
-    [tx('Compte et abonnement', 'Account & subscription'), tx('Forfait et appareils', 'Plan and devices'), () => router.push('/account' as Href)],
+  const rows: readonly (readonly [string, string, () => void])[] = [
+    ...(configuredSubscriptionClient() ? [[tx('Compte et abonnement', 'Account & subscription'), tx('Forfait et appareils', 'Plan and devices'), () => router.push('/account' as Href)] as const] : []),
     [tx('Langue', 'Language'), language === 'fr' ? 'Français' : 'English', toggleLanguage],
+    [tx('Catalogue et contrôle parental','Catalog and parental controls'),tx('Classement et diagnostic','Organization and diagnostics'),()=>setCatalogTools(true)],
     [tx('Personnalisation du contenu', 'Content personalization'), contentPreferenceCount ? tx(`${contentPreferenceCount} choix`, `${contentPreferenceCount} selected`) : tx('Tout afficher', 'Show all'), () => router.push('/(tabs)/content-preferences' as Href)],
     [tx('Contraste renforcé', 'High contrast'), contrast ? tx('Activé', 'On') : tx('Désactivé', 'Off'), toggleContrast],
     [tx('Réduire les animations', 'Reduce motion'), motion ? tx('Activé', 'On') : tx('Désactivé', 'Off'), toggleMotion],
     [tx('Taille du texte', 'Text size'), `${Math.round(textScale * 100)} %`, cycleText],
     [tx('Taille des sous-titres', 'Subtitle size'), `${Math.round(subtitleSize * 100)} %`, cycleSubtitles],
     [tx('Actualisation des sources', 'Source refresh'), syncLabel, cycleSyncInterval],
-  ] as const;
-  return <Screen navigation><ScrollView contentContainerStyle={styles.container}><PageHeader eyebrow={tx('PROFIL', 'PROFILE')} title={tx('Réglages', 'Settings')} subtitle={tx('Accessibilité, lecture et confidentialité.', 'Accessibility, playback and privacy.')} /><View style={styles.list}>{rows.map(([title, value, action], index) => <FocusableCard accessibilityLabel={`${title}, ${value}`} autoFocus={index === 0} key={title} onPress={action} style={styles.row}><View style={styles.rowText}><Text style={styles.title}>{title}</Text><Text style={styles.detail}>{tx('Appuyez pour modifier', 'Press to change')}</Text></View><Text style={styles.value}>{value}</Text></FocusableCard>)}<FocusableCard style={styles.row}><View style={styles.rowText}><Text style={styles.title}>{tx('Confidentialité', 'Privacy')}</Text><Text style={styles.detail}>{tx('Identifiants protégés localement, diagnostics anonymisés', 'Credentials protected locally, anonymized diagnostics')}</Text></View><Text style={styles.value}>{tx('Sécurisé', 'Secure')}</Text></FocusableCard></View></ScrollView></Screen>;
+    [tx('Confidentialité et mentions légales', 'Privacy and legal'), tx('Politique, conditions et licences', 'Policy, terms, and licenses'), () => router.push('/legal' as Href)],
+  ];
+  return <Screen navigation><ScrollView contentContainerStyle={styles.container}><PageHeader eyebrow={tx('PROFIL', 'PROFILE')} title={tx('Réglages', 'Settings')} subtitle={tx('Accessibilité, lecture et confidentialité.', 'Accessibility, playback and privacy.')} /><View style={styles.list}>{rows.map(([title, value, action], index) => <FocusableCard accessibilityLabel={`${title}, ${value}`} autoFocus={index === 0} key={title} onPress={action} style={styles.row}><View style={styles.rowText}><Text style={styles.title}>{title}</Text><Text style={styles.detail}>{tx('Appuyez pour modifier', 'Press to change')}</Text></View><Text style={styles.value}>{value}</Text></FocusableCard>)}</View></ScrollView>{catalogTools && <CatalogTools kind="movie" onApply={()=>undefined} onClose={()=>setCatalogTools(false)} />}</Screen>;
 }
 const styles = StyleSheet.create({ container: { gap: spacing.lg, padding: 20, paddingBottom: 96 }, list: { gap: spacing.sm }, row: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, justifyContent: 'space-between', minHeight: 76, padding: spacing.md }, rowText: { flex: 1, minWidth: 190 }, title: { color: colors.text, fontSize: 17, fontWeight: '800' }, detail: { color: colors.textMuted, fontSize: 13, marginTop: spacing.xs }, value: { color: colors.accentStrong, flexShrink: 1, fontSize: 14, fontWeight: '900', textAlign: 'right' } });

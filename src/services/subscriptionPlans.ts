@@ -19,13 +19,14 @@ const planAliases: Record<string, SubscriptionPlanId> = {
 
 export function entitlementPlan(entitlement: SubscriptionEntitlement | null, now = new Date()): SubscriptionPlan {
   if (!entitlement?.active) return subscriptionPlans.free;
-  if (entitlement.expiresAt && new Date(entitlement.expiresAt).getTime() <= now.getTime()) return subscriptionPlans.free;
+  if (entitlement.expiresAt && (!Number.isFinite(Date.parse(entitlement.expiresAt)) || Date.parse(entitlement.expiresAt) <= now.getTime())) return subscriptionPlans.free;
   const id = entitlement.plan ? planAliases[entitlement.plan.toLowerCase()] : undefined;
-  const base = subscriptionPlans[id ?? 'free'];
+  if (!id) return subscriptionPlans.free;
+  const base = subscriptionPlans[id];
   return {
     ...base,
-    maxConcurrentStreams: entitlement.maxConcurrentStreams ?? base.maxConcurrentStreams,
-    maxDevices: entitlement.maxDevices > 0 ? entitlement.maxDevices : base.maxDevices,
+    maxConcurrentStreams: Number.isSafeInteger(entitlement.maxConcurrentStreams) && entitlement.maxConcurrentStreams! > 0 ? entitlement.maxConcurrentStreams! : base.maxConcurrentStreams,
+    maxDevices: Number.isSafeInteger(entitlement.maxDevices) && entitlement.maxDevices > 0 ? entitlement.maxDevices : base.maxDevices,
   };
 }
 

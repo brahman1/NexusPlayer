@@ -1,5 +1,5 @@
-export type ContentThemeId = 'general' | 'news' | 'sports' | 'cinema' | 'kids' | 'documentary' | 'music' | 'entertainment' | 'religion' | 'local' | 'international' | 'other';
-export type ContentTopicId = 'football' | 'basketball' | 'tennis' | 'motorsport' | 'combat' | 'rugby' | 'cycling' | 'golf' | 'animation' | 'family' | 'action' | 'comedy' | 'drama' | 'thriller' | 'horror' | 'scifi' | 'romance' | 'crime' | 'history';
+export type ContentThemeId = 'general' | 'news' | 'sports' | 'cinema' | 'kids' | 'documentary' | 'music' | 'entertainment' | 'religion' | 'local' | 'international' | 'culture' | 'education' | 'other';
+export type ContentTopicId = 'football' | 'basketball' | 'tennis' | 'motorsport' | 'combat' | 'rugby' | 'cycling' | 'golf' | 'animation' | 'family' | 'action' | 'adventure' | 'comedy' | 'drama' | 'thriller' | 'horror' | 'scifi' | 'fantasy' | 'romance' | 'crime' | 'mystery' | 'history' | 'war' | 'western' | 'reality' | 'cooking' | 'travel';
 export type ContentQuality = '4k' | 'fhd' | 'hd' | 'sd';
 export type ContentCompetitionId = 'champions-league' | 'premier-league' | 'ligue-1' | 'la-liga' | 'serie-a' | 'bundesliga' | 'nba' | 'euroleague' | 'formula-1' | 'motogp' | 'ufc' | 'atp' | 'wta';
 
@@ -7,6 +7,8 @@ type Language = 'fr' | 'en';
 type Rule<T extends string> = { id: T; pattern: RegExp };
 
 const THEME_RULES: Rule<ContentThemeId>[] = [
+  { id:'culture',pattern:/\b(?:CULTURE|CULTURAL|ARTS)\b|ثقاف/iu },
+  { id:'education',pattern:/\b(?:EDUCATION|EDUCATIONAL|EDUCATIF|LEARNING)\b|تعليم/iu },
   { id: 'sports', pattern: /\b(?:SPORTS?|SPOR|DEPORTES?|FOOTBALL|FUSSBALL|SOCCER|رياض[ةي])\b/iu },
   { id: 'news', pattern: /\b(?:NEWS|INFO|INFORMATION|ACTUALIT|HABER|NOTICIAS?|NACHRICHT|NOVOST)\b|أخبار/iu },
   { id: 'kids', pattern: /\b(?:KIDS?|CHILDREN|JEUNESSE|ENFANTS?|COCUK|CARTOONS?)\b|أطفال/iu },
@@ -32,14 +34,22 @@ const TOPIC_RULES: Rule<ContentTopicId>[] = [
   { id: 'animation', pattern: /\b(?:ANIMATION|ANIME|CARTOON)\b/iu },
   { id: 'family', pattern: /\b(?:FAMILY|FAMILLE|AILE)\b/iu },
   { id: 'action', pattern: /\b(?:ACTION|AKSIYON)\b/iu },
+  { id: 'adventure', pattern: /\b(?:ADVENTURE|AVENTURE|AVENTURA|MACERA)\b/iu },
   { id: 'comedy', pattern: /\b(?:COMEDY|COMEDIE|COMÉDIE|KOMEDI|COMEDIA)\b/iu },
   { id: 'drama', pattern: /\b(?:DRAMA|DRAME|DRAM)\b/iu },
   { id: 'thriller', pattern: /\b(?:THRILLER|SUSPENSE|GERILIM)\b/iu },
   { id: 'horror', pattern: /\b(?:HORROR|HORREUR|KORKU|TERROR)\b/iu },
-  { id: 'scifi', pattern: /\b(?:SCI[ -]?FI|SCIENCE[ -]?FICTION|FANTASY|FANTASTIQUE)\b/iu },
+  { id: 'scifi', pattern: /\b(?:SCI[ -]?FI|SCIENCE[ -]?FICTION|BILIM KURGU)\b/iu },
+  { id: 'fantasy', pattern: /\b(?:FANTASY|FANTASTIQUE|FANTASTIK|FANTASIA)\b/iu },
   { id: 'romance', pattern: /\b(?:ROMANCE|ROMANTIC|ROMANTIQUE)\b/iu },
   { id: 'crime', pattern: /\b(?:CRIME|POLICIER|POLISIYE|DETECTIVE)\b/iu },
+  { id: 'mystery', pattern: /\b(?:MYSTERY|MYSTERE|MYSTÈRE|GIZEM)\b/iu },
   { id: 'history', pattern: /\b(?:HISTORY|HISTORIQUE|TARIH)\b/iu },
+  { id: 'war', pattern: /\b(?:WAR|GUERRE|SAVA[SŞ]|GUERRA)\b/iu },
+  { id: 'western', pattern: /\bWESTERN\b/iu },
+  { id: 'reality', pattern: /\b(?:REALITY|TÉLÉRÉALITÉ|TELEREALITE|REALITY SHOW)\b/iu },
+  { id: 'cooking', pattern: /\b(?:COOKING|CUISINE|CULINAIRE|YEMEK)\b/iu },
+  { id: 'travel', pattern: /\b(?:TRAVEL|VOYAGE|SEYAHAT|VIAJE)\b/iu },
 ];
 
 const COMPETITION_RULES: Rule<ContentCompetitionId>[] = [
@@ -57,11 +67,12 @@ const COMPETITION_LABELS: Record<ContentCompetitionId, string> = {
 };
 
 const THEME_LABELS: Record<ContentThemeId, [string, string]> = {
+  culture:['Culture','Culture'],education:['Éducation','Education'],
   general: ['Généralistes', 'General'], news: ['Information', 'News'], sports: ['Sport', 'Sports'], cinema: ['Cinéma', 'Cinema'], kids: ['Jeunesse', 'Kids'], documentary: ['Documentaires', 'Documentaries'], music: ['Musique', 'Music'], entertainment: ['Divertissement', 'Entertainment'], religion: ['Religion', 'Religion'], local: ['Locales', 'Local'], international: ['International', 'International'], other: ['Autres', 'Other'],
 };
 
 const TOPIC_LABELS: Record<ContentTopicId, [string, string]> = {
-  football: ['Football', 'Football'], basketball: ['Basketball', 'Basketball'], tennis: ['Tennis', 'Tennis'], motorsport: ['Sports automobiles', 'Motorsports'], combat: ['Sports de combat', 'Combat sports'], rugby: ['Rugby', 'Rugby'], cycling: ['Cyclisme', 'Cycling'], golf: ['Golf', 'Golf'], animation: ['Animation', 'Animation'], family: ['Famille', 'Family'], action: ['Action', 'Action'], comedy: ['Comédie', 'Comedy'], drama: ['Drame', 'Drama'], thriller: ['Thriller', 'Thriller'], horror: ['Horreur', 'Horror'], scifi: ['Science-fiction et fantastique', 'Science fiction & fantasy'], romance: ['Romance', 'Romance'], crime: ['Policier', 'Crime'], history: ['Historique', 'History'],
+  football: ['Football', 'Football'], basketball: ['Basketball', 'Basketball'], tennis: ['Tennis', 'Tennis'], motorsport: ['Sports automobiles', 'Motorsports'], combat: ['Sports de combat', 'Combat sports'], rugby: ['Rugby', 'Rugby'], cycling: ['Cyclisme', 'Cycling'], golf: ['Golf', 'Golf'], animation: ['Animation', 'Animation'], family: ['Famille', 'Family'], action: ['Action', 'Action'], adventure: ['Aventure', 'Adventure'], comedy: ['Comédie', 'Comedy'], drama: ['Drame', 'Drama'], thriller: ['Thriller', 'Thriller'], horror: ['Horreur', 'Horror'], scifi: ['Science-fiction', 'Science fiction'], fantasy: ['Fantastique', 'Fantasy'], romance: ['Romance', 'Romance'], crime: ['Policier', 'Crime'], mystery: ['Mystère', 'Mystery'], history: ['Historique', 'History'], war: ['Guerre', 'War'], western: ['Western', 'Western'], reality: ['Téléréalité', 'Reality TV'], cooking: ['Cuisine', 'Cooking'], travel: ['Voyage', 'Travel'],
 };
 
 const LANGUAGE_INTENTS: [string, RegExp][] = [
@@ -76,6 +87,9 @@ export function contentThemeLabel(id: ContentThemeId, language: Language) { retu
 export function contentTopicLabel(id: ContentTopicId, language: Language) { return TOPIC_LABELS[id][language === 'fr' ? 0 : 1]; }
 export function contentCompetitionLabel(id: ContentCompetitionId) { return COMPETITION_LABELS[id]; }
 export function allContentThemes() { return (Object.keys(THEME_LABELS) as ContentThemeId[]).filter((id) => id !== 'other'); }
+export function isContentThemeId(value: unknown): value is ContentThemeId {
+  return typeof value === 'string' && Object.hasOwn(THEME_LABELS, value);
+}
 
 export function detectQuality(value: string): ContentQuality | null {
   const normalized = value.toUpperCase();
@@ -90,12 +104,17 @@ export function classifyContentText(value: string) {
   const topic = TOPIC_RULES.find((rule) => rule.pattern.test(value))?.id ?? null;
   const competition = COMPETITION_RULES.find((rule) => rule.pattern.test(value))?.id ?? null;
   const sportsTopics: ContentTopicId[] = ['football', 'basketball', 'tennis', 'motorsport', 'combat', 'rugby', 'cycling', 'golf'];
-  const mediaTopics: ContentTopicId[] = ['animation', 'family', 'action', 'comedy', 'drama', 'thriller', 'horror', 'scifi', 'romance', 'crime', 'history'];
+  const mediaTopics: ContentTopicId[] = ['animation', 'family', 'action', 'adventure', 'comedy', 'drama', 'thriller', 'horror', 'scifi', 'fantasy', 'romance', 'crime', 'mystery', 'history', 'war', 'western', 'reality', 'cooking', 'travel'];
   const theme = THEME_RULES.find((rule) => rule.pattern.test(value))?.id ?? (topic && sportsTopics.includes(topic) ? 'sports' : topic && mediaTopics.includes(topic) ? 'cinema' : 'other');
   return { theme, topic, competition, quality: detectQuality(value) };
 }
 
 export type ContentSearchIntent = { text: string; theme: ContentThemeId | null; topic: ContentTopicId | null; language: string | null; country: string | null; quality: ContentQuality | null };
+
+// Indexing live channels needs a broad theme, not every movie topic and competition.
+export function classifyLiveTheme(value: string): ContentThemeId {
+  return THEME_RULES.find((rule) => rule.pattern.test(value))?.id ?? 'other';
+}
 
 export function parseContentSearchIntent(query: string): ContentSearchIntent {
   let text = query.normalize('NFKC').trim();

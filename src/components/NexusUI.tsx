@@ -1,10 +1,11 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { FlatList, Platform, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { colors, gradients, layout, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
+import { useI18n } from '../i18n';
 
 export function PageHeader({ eyebrow, title, subtitle, action }: { eyebrow?: string; title: string; subtitle?: string; action?: ReactNode }) {
   const { width } = useWindowDimensions();
@@ -17,7 +18,7 @@ export function ActionButton({ label, icon, variant = 'primary', ...props }: { l
 }
 
 export function FilterChip({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) {
-  return <FocusableCard accessibilityState={{ selected: active }} onPress={onPress} style={[styles.chip, active && styles.chipActive]}><Text numberOfLines={1} style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text></FocusableCard>;
+  return <FocusableCard accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: active }} onPress={onPress} style={[styles.chip, active && styles.chipActive]}><Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text></FocusableCard>;
 }
 
 export function StatusBanner({ kind, title, detail }: { kind: 'success' | 'warning' | 'error'; title: string; detail?: string }) {
@@ -30,7 +31,8 @@ export function EmptyState({ icon = 'albums-outline', title, detail, action }: {
 }
 
 export function LoadingSkeleton({ rows = 4 }: { rows?: number }) {
-  return <View accessibilityLabel="Chargement" style={styles.skeletonList}>{Array.from({ length: rows }, (_, index) => <View key={index} style={[styles.skeleton, { opacity: 1 - index * 0.12 }]} />)}</View>;
+  const { tx } = useI18n();
+  return <View accessibilityLabel={tx('Chargement', 'Loading')} style={styles.skeletonList}>{Array.from({ length: rows }, (_, index) => <View key={index} style={[styles.skeleton, { opacity: 1 - index * 0.12 }]} />)}</View>;
 }
 
 export function SectionTitle({ children, action }: PropsWithChildren<{ action?: ReactNode }>) {

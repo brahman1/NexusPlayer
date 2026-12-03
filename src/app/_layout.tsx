@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppBootstrap } from '../components/AppBootstrap';
 import { colors } from '../theme/tokens';
 import { useI18n } from '../i18n';
+export { RouteError as ErrorBoundary } from '../components/RouteError';
 
 const navigationTheme = {
   ...DarkTheme,
@@ -43,6 +44,7 @@ export default function RootLayout() {
               <Stack.Screen name="playlist/[id]" options={{ title: tx('Chaînes', 'Channels') }} />
               <Stack.Screen name="player/[channelId]" options={{ title: tx('Lecture', 'Playback') }} />
               <Stack.Screen name="account" options={{ title: tx('Compte et abonnement', 'Account & subscription') }} />
+              <Stack.Screen name="legal" options={{ title: tx('Confidentialité et informations légales', 'Privacy and legal information') }} />
             </Stack>
           </AppBootstrap>
         </ThemeProvider>

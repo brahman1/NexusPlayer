@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
 import { Platform, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +12,7 @@ const icons = {
   movies: 'film-outline',
   series: 'albums-outline',
   more: 'grid-outline',
+  explore: 'compass-outline',
   search: 'search-outline',
   'my-list': 'heart-outline',
   library: 'library-outline',
@@ -39,9 +40,9 @@ export default function TabLayout() {
               paddingBottom: Math.max(insets.bottom, 6),
               paddingTop: 6,
             },
-        tabBarAllowFontScaling: false,
+        tabBarAllowFontScaling: true,
         tabBarHideOnKeyboard: true,
-        tabBarLabelStyle: { fontSize: compactLabels ? 9 : 11, fontWeight: '700' },
+        tabBarLabelStyle: { fontSize: compactLabels ? 10 : 12, fontWeight: '700' },
         tabBarIcon: ({ color, size }) => (
           <Ionicons
             color={color}
@@ -52,12 +53,13 @@ export default function TabLayout() {
       })}
     >
       <Tabs.Screen name="index" options={{ title: tx('Accueil', 'Home') }} />
-      <Tabs.Screen name="live" options={{ title: 'Live' }} />
-      <Tabs.Screen name="movies" options={{ title: tx('Films', 'Movies') }} />
-      <Tabs.Screen name="series" options={{ title: tx('Séries', 'Series') }} />
+      <Tabs.Screen name="live" options={{ title: tx('Direct', 'Live') }} />
+      <Tabs.Screen name="explore" options={{ title: tx('Explorer', 'Explore') }} />
       <Tabs.Screen name="my-list" options={{ title: tx('Favoris', 'Favorites') }} />
-      <Tabs.Screen name="more" options={{ title: tx('Plus', 'More') }} />
-      <Tabs.Screen name="search" options={{ href: null }} />
+      <Tabs.Screen name="search" options={{ title: tx('Recherche', 'Search') }} />
+      <Tabs.Screen name="movies" options={{ href: null }} />
+      <Tabs.Screen name="series" options={{ href: null }} />
+      <Tabs.Screen name="more" options={{ href: null }} />
       <Tabs.Screen name="settings" options={{ href: null }} />
       <Tabs.Screen name="content-preferences" options={{ href: null }} />
       <Tabs.Screen name="guide" options={{ href: null }} />

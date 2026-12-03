@@ -25,6 +25,7 @@ import { endpointForDisplay } from '../utils/endpoint';
 import { refreshXtreamPlaylist, removeXtreamCredentials } from '../services/xtreamImportService';
 import { sumXtreamSyncReport } from '../services/xtreamSync';
 import { useI18n } from '../i18n';
+import { describeSourceError } from '../services/sourceError';
 
 const repository = new SQLitePlaylistRepository();
 
@@ -55,11 +56,11 @@ export function LibraryScreen() {
       setError(null);
       setPlaylists(await repository.list());
     } catch (caughtError) {
-      setError(caughtError instanceof Error ? caughtError.message : tx('Impossible de charger la bibliothèque.', 'Unable to load the library.'));
+      setError(describeSourceError(caughtError));
     } finally {
       setLoading(false);
     }
-  }, [tx]);
+  }, []);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
@@ -74,13 +75,13 @@ export function LibraryScreen() {
           style: 'destructive',
           onPress: () => {
             setBusyId(playlist.id);
-            (playlist.sourceKind === 'xtream' ? removeXtreamCredentials(playlist.id) : Promise.resolve())
-              .then(() => repository.remove(playlist.id))
+            repository.remove(playlist.id)
+              .then(() => playlist.sourceKind === 'xtream' ? removeXtreamCredentials(playlist.id) : undefined)
               .then(() => {
                 setNotice(tx(`« ${playlist.name} » a été supprimée.`, `"${playlist.name}" was deleted.`));
                 return load();
               })
-              .catch((caught) => setError(caught instanceof Error ? caught.message : tx('Suppression impossible.', 'Unable to delete.')))
+              .catch((caught) => setError(describeSourceError(caught)))
               .finally(() => setBusyId(null));
           },
         },
@@ -106,8 +107,8 @@ export function LibraryScreen() {
       await load();
     } catch (caught) {
       setNotice(tx('La dernière version valide a été conservée.', 'The latest valid version was kept.'));
-      setError(caught instanceof Error ? caught.message : tx('Actualisation impossible.', 'Unable to refresh.'));
       await load();
+      setError(describeSourceError(caught));
     } finally {
       setBusyId(null);
     }
@@ -133,7 +134,7 @@ export function LibraryScreen() {
       setNotice(tx('Playlist renommée.', 'Playlist renamed.'));
       await load();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : tx('Impossible de renommer la playlist.', 'Unable to rename the playlist.'));
+      setError(describeSourceError(caught));
     } finally {
       setBusyId(null);
     }
@@ -166,7 +167,7 @@ export function LibraryScreen() {
                   >
                     <Text style={styles.playlistName}>{item.name}</Text>
                     <Text style={styles.meta}>
-                      {tx(`${item.channelCount} chaînes`, `${item.channelCount} channels`)} · {item.sourceKind === 'm3u-file' ? tx('Fichier local', 'Local file') : item.sourceKind === 'xtream' ? 'Xtream Codes' : tx('Lien M3U', 'M3U link')}
+                      {tx(`${item.channelCount} chaînes`, `${item.channelCount} channels`)} · {item.sourceKind === 'demo' ? tx('Démo légale', 'Legal demo') : item.sourceKind === 'm3u-file' ? tx('Fichier local', 'Local file') : item.sourceKind === 'xtream' ? 'Xtream Codes' : tx('Lien M3U', 'M3U link')}
                     </Text>
                     <Text numberOfLines={1} style={styles.endpoint}>{endpointForDisplay(item.endpoint)}</Text>
                     {item.lastError && <Text style={styles.cardError}>{item.lastError}</Text>}

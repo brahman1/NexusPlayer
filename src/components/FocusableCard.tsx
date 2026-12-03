@@ -42,9 +42,9 @@ export function FocusableCard({
       }}
       style={({ pressed }) => [
         styles.base,
+        style,
         focused && styles.focused,
         pressed && styles.pressed,
-        style,
       ]}
     >
       {children}

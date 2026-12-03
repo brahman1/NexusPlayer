@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as DocumentPicker from 'expo-document-picker';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -23,10 +23,12 @@ import { colors, radii, spacing } from '../theme/tokens';
 import { m3uUrlInputSchema, xtreamInputSchema } from '../types/validation';
 import { importXtream } from '../services/xtreamImportService';
 import { useI18n } from '../i18n';
+import { installDemoCatalog } from '../services/demoCatalog';
 
 type Mode = 'chooser' | 'm3u-url' | 'xtream';
 
 const sourceOptions = [
+  { id: 'demo', icon: 'sparkles-outline' as const, title: ['Mode démonstration', 'Demo mode'], description: ['Installe un catalogue légal avec Live, films et série pour découvrir et vérifier toutes les fonctions.', 'Installs a legal catalog with Live, movies, and a series to explore and review every feature.'], disabled: false },
   { id: 'xtream', icon: 'server-outline' as const, title: ['Xtream Codes', 'Xtream Codes'], description: ['Adresse du serveur, identifiant et mot de passe.', 'Server address, username and password.'], disabled: false },
   { id: 'm3u-url', icon: 'link-outline' as const, title: ['Lien M3U', 'M3U link'], description: ['Importez une playlist distante via HTTPS ou HTTP autorisé.', 'Import a remote playlist over HTTPS or authorized HTTP.'], disabled: false },
   { id: 'm3u-file', icon: 'document-outline' as const, title: ['Fichier local', 'Local file'], description: ['Sélectionnez un fichier .m3u ou .m3u8 présent sur l’appareil.', 'Select an .m3u or .m3u8 file on the device.'], disabled: false },
@@ -140,6 +142,27 @@ export function AddPlaylistScreen() {
     finally { setBusy(false); submissionRef.current = false; }
   }
 
+  async function installDemo() {
+    if (submissionRef.current) return;
+    submissionRef.current = true;
+    setBusy(true);
+    setError(null);
+    setStatus(tx('Installation du catalogue de démonstration légal…', 'Installing the legal demo catalog…'));
+    try {
+      const report = await installDemoCatalog();
+      setStatus(report.installed
+        ? tx('Mode démonstration installé : Live, films et série prêts à tester.', 'Demo mode installed: Live, movies, and series are ready to test.')
+        : tx('Le mode démonstration est déjà installé.', 'Demo mode is already installed.'));
+      setTimeout(() => router.replace('/(tabs)'), 700);
+    } catch (caught) {
+      setStatus(null);
+      setError(caught instanceof Error ? caught.message : tx('Installation du mode démonstration impossible.', 'Unable to install demo mode.'));
+    } finally {
+      setBusy(false);
+      submissionRef.current = false;
+    }
+  }
+
   useTVEventHandler((event) => {
     if (!Platform.isTV || event.eventKeyAction === 1 || event.eventType !== 'select' || busy) return;
     if (mode === 'm3u-url' && url.trim()) void submitUrl();
@@ -147,6 +170,7 @@ export function AddPlaylistScreen() {
   });
 
   function chooseSource(id: (typeof sourceOptions)[number]['id']) {
+    if (id === 'demo') void installDemo();
     if (id === 'xtream') setMode('xtream');
     if (id === 'm3u-url') setMode('m3u-url');
     if (id === 'm3u-file') void pickLocalFile();

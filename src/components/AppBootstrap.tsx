@@ -8,6 +8,9 @@ import { initializeDatabase } from '../storage/database';
 import { preferences } from '../storage/preferences';
 import { colors, spacing } from '../theme/tokens';
 import { PrimaryButton } from './PrimaryButton';
+import { aggregationRepository } from '../repositories/AggregationRepository';
+import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
+import { catalogParental } from '../storage/catalogParental';
 
 type BootstrapStatus = 'loading' | 'ready' | 'error';
 
@@ -24,8 +27,8 @@ export function AppBootstrap({ children }: PropsWithChildren) {
         if (!active) return;
         setStatus('ready');
       })
-      .catch((error: unknown) => {
-        console.error('Database initialization failed', error);
+      .catch(() => {
+        if (__DEV__) console.error('Local database initialization failed');
         if (active) setStatus('error');
       });
 
@@ -36,14 +39,17 @@ export function AppBootstrap({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (status !== 'ready') return;
-    void runAutomaticSourceSync();
+    // Preserve identities/state before an automatic refresh can remove old source rows.
+    void aggregationRepository.ensure().then(() => runAutomaticSourceSync()).catch(() => undefined);
+    const unsubscribe = subscribeCatalogInvalidation(() => { void aggregationRepository.ensure().catch(() => undefined); });
     const appStateSubscription: NativeEventSubscription = AppState.addEventListener(
       'change',
       (nextState) => {
-        if (nextState === 'active') void runAutomaticSourceSync();
+        if (nextState === 'active') void runAutomaticSourceSync().catch(() => undefined);
+        else if (nextState === 'background') catalogParental.lock();
       },
     );
-    return () => appStateSubscription.remove();
+    return () => { unsubscribe(); appStateSubscription.remove(); };
   }, [status]);
 
   const retry = async () => {
@@ -52,8 +58,8 @@ export function AppBootstrap({ children }: PropsWithChildren) {
     try {
       await initializeDatabase();
       setStatus('ready');
-    } catch (error) {
-      console.error('Database initialization failed', error);
+    } catch {
+      if (__DEV__) console.error('Local database initialization failed');
       setStatus('error');
     }
   };
