@@ -11,6 +11,7 @@ import type { EnrichmentResult } from '../aggregation/enrichment';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import type { CatalogOverview } from './CatalogRepository';
 import { parseContentSearchIntent } from '../services/contentTaxonomy';
+import { perfMark } from '../services/perfMarkers';
 
 type DB = Awaited<ReturnType<typeof getDatabase>>;
 type Row = { id: string; playlist_id: string; name: string; kind: RawContent['legacyKind']; category: string; source_kind: string;
@@ -364,7 +365,11 @@ export class AggregationRepository {
     if (pending) return pending;
     pending = (async () => {
       for (let attempt = 0; attempt < 3; attempt++) {
-        try { return await this.rebuild(); }
+        try {
+          const startedAt = Date.now(), metrics = await this.rebuild();
+          if (metrics.processed) perfMark('aggregation', startedAt, { processed: metrics.processed, unchanged: metrics.unchanged, proposed: metrics.proposed });
+          return metrics;
+        }
         catch (error) { if (!(error instanceof Error) || error.message !== 'Catalog changed during aggregation' || attempt === 2) throw error; }
       }
       throw new Error('Catalog changed during aggregation');

@@ -10,6 +10,7 @@ import type { Channel, Playlist, XtreamCredentials } from '../types/domain';
 import { episodeDisplayName, naturalSortKey } from './channelPresentation';
 import { translate } from '../i18n';
 import { invalidateCatalogData } from './catalogInvalidation';
+import { perfMark } from './perfMarkers';
 import { aggregationRepository, retainProviderPayload } from '../repositories/AggregationRepository';
 
 type XtreamAccess = { endpoint: string; credentials: XtreamCredentials };
@@ -58,17 +59,22 @@ export async function importXtream(name: string, serverUrl: string, credentials:
   const playlistId = createId('playlist2');
   const counts = { channels: 0, movies: 0, series: 0 };
   const report = (stage: XtreamImportStage, id?: string) => onProgress?.({ stage, playlistId: id, ...counts });
+  const startedAt = Date.now();
   report('connecting');
   await verifyXtreamAccount(endpoint, credentials);
+  perfMark('account', startedAt);
   report('live');
   const live = await fetchXtreamSection(endpoint, credentials, 'live');
+  perfMark('live-downloaded', startedAt);
   counts.channels = await storeXtreamLiveSource(playlistId, name, endpoint, stableId('xtream-source', `${endpoint}\0${credentials.username}`), live);
+  perfMark('live-ready', startedAt, { channels: counts.channels });
   try { await saveCredentials(playlistId, credentials); cacheXtreamAccess(playlistId, endpoint, credentials); }
   catch (error) { await getDatabase().then((db) => db.runAsync('DELETE FROM playlists WHERE id = ?', playlistId)); throw error; }
   invalidateCatalogData();
   try {
     report('movies', playlistId);
     counts.movies = await storeXtreamSection(playlistId, 'vod', await fetchXtreamSection(endpoint, credentials, 'vod'));
+    perfMark('movies-ready', startedAt, { movies: counts.movies });
     invalidateCatalogData();
     report('series', playlistId);
     counts.series = await storeXtreamSection(playlistId, 'series', await fetchXtreamSection(endpoint, credentials, 'series'));
@@ -80,6 +86,7 @@ export async function importXtream(name: string, serverUrl: string, credentials:
     throw partial;
   }
   await finishXtreamStagedImport(playlistId, null);
+  perfMark('catalog-ready', startedAt, { series: counts.series });
   invalidateCatalogData();
   report('done', playlistId);
   return { playlistId, ...counts };
