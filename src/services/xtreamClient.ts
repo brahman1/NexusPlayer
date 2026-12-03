@@ -109,24 +109,32 @@ async function apiRequest<T>(serverUrl: string, credentials: XtreamCredentials, 
   }, { headers: { Accept: 'application/json' },timeoutMs:largeCatalog?300000:30000,idleTimeoutMs:largeCatalog?60000:undefined,timeoutMessage:largeCatalog?translate(`${label} : import interrompu après une minute sans données ou cinq minutes au total. Réessayez.`,`${label}: import stopped after one minute without data or five minutes in total. Retry.`):undefined });
 }
 
-export async function fetchXtreamCatalog(serverUrl: string, credentials: XtreamCredentials): Promise<XtreamCatalog> {
+export async function verifyXtreamAccount(serverUrl: string, credentials: XtreamCredentials) {
   const account = await apiRequest<{ user_info?: { auth?: number | string; status?: string }; server_info?: { url?: string } }>(serverUrl, credentials);
   if (!account || Number(account.user_info?.auth) !== 1 || (account.user_info?.status !== undefined && (typeof account.user_info.status !== 'string' || account.user_info.status.toLowerCase() !== 'active'))) {
     throw new Error(translate('Connexion Xtream refusée. Vérifiez l’adresse et les identifiants.', 'Xtream connection denied. Check the address and credentials.'));
   }
-  const actions = ['get_live_categories', 'get_live_streams', 'get_vod_categories', 'get_vod_streams', 'get_series_categories', 'get_series'] as const;
-  // Avoid downloading six bodies and parsing three large catalogs simultaneously on TV.
-  const responses:unknown[][]=[];
-  for(const action of actions)responses.push(await apiRequest<unknown[]>(serverUrl,credentials,action));
-  const [liveCategories, liveStreams, vodCategories, vodStreams, seriesCategories, series] = responses;
-  return {
-    liveCategories: readCatalogItems(liveCategories, 'category_id') as XtreamLiveCategory[],
-    liveStreams: readCatalogItems(liveStreams, 'stream_id') as XtreamLiveStream[],
-    vodCategories: readCatalogItems(vodCategories, 'category_id') as XtreamVodCategory[],
-    vodStreams: readCatalogItems(vodStreams, 'stream_id') as XtreamVodStream[],
-    seriesCategories: readCatalogItems(seriesCategories, 'category_id') as XtreamSeriesCategory[],
-    series: readCatalogItems(series, 'series_id') as XtreamSeriesItem[],
-  };
+}
+
+export type XtreamSection = 'live' | 'vod' | 'series';
+export type XtreamSectionCatalog<S extends XtreamSection> = S extends 'live' ? { categories: XtreamLiveCategory[]; items: XtreamLiveStream[] }
+  : S extends 'vod' ? { categories: XtreamVodCategory[]; items: XtreamVodStream[] } : { categories: XtreamSeriesCategory[]; items: XtreamSeriesItem[] };
+const sectionActions = { live: ['get_live_categories', 'get_live_streams', 'stream_id'], vod: ['get_vod_categories', 'get_vod_streams', 'stream_id'], series: ['get_series_categories', 'get_series', 'series_id'] } as const;
+/** One section at a time: TVs never hold two large provider bodies simultaneously. */
+export async function fetchXtreamSection<S extends XtreamSection>(serverUrl: string, credentials: XtreamCredentials, section: S): Promise<XtreamSectionCatalog<S>> {
+  const [categoryAction, itemAction, idKey] = sectionActions[section];
+  const categories = readCatalogItems(await apiRequest<unknown[]>(serverUrl, credentials, categoryAction), 'category_id');
+  const items = readCatalogItems(await apiRequest<unknown[]>(serverUrl, credentials, itemAction), idKey);
+  return { categories, items } as unknown as XtreamSectionCatalog<S>;
+}
+
+export async function fetchXtreamCatalog(serverUrl: string, credentials: XtreamCredentials): Promise<XtreamCatalog> {
+  await verifyXtreamAccount(serverUrl, credentials);
+  // Sequential on purpose: avoid downloading and parsing large catalogs simultaneously on TV.
+  const live = await fetchXtreamSection(serverUrl, credentials, 'live');
+  const vod = await fetchXtreamSection(serverUrl, credentials, 'vod');
+  const series = await fetchXtreamSection(serverUrl, credentials, 'series');
+  return { liveCategories: live.categories, liveStreams: live.items, vodCategories: vod.categories, vodStreams: vod.items, seriesCategories: series.categories, series: series.items };
 }
 
 export function xtreamMediaUrl(serverUrl: string, credentials: XtreamCredentials, marker: string) {

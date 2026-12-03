@@ -1,0 +1,56 @@
+import { importXtream, XtreamPartialImportError } from '../services/xtreamImportService';
+import { fetchXtreamSection, verifyXtreamAccount } from '../services/xtreamClient';
+import { finishXtreamStagedImport, storeXtreamLiveSource, storeXtreamSection } from '../repositories/XtreamImportRepository';
+import { saveCredentials } from '../storage/credentialVault';
+import { invalidateCatalogData } from '../services/catalogInvalidation';
+
+jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
+jest.mock('../services/xtreamClient', () => ({ ...jest.requireActual('../services/xtreamClient'), verifyXtreamAccount: jest.fn(), fetchXtreamSection: jest.fn() }));
+jest.mock('../repositories/XtreamImportRepository', () => ({ storeXtreamLiveSource: jest.fn(), storeXtreamSection: jest.fn(), finishXtreamStagedImport: jest.fn() }));
+jest.mock('../repositories/XtreamSyncRepository', () => ({ syncXtreamCatalog: jest.fn() }));
+jest.mock('../repositories/AggregationRepository', () => ({ aggregationRepository: { ensure: jest.fn() }, retainProviderPayload: jest.fn() }));
+jest.mock('../storage/credentialVault', () => ({ saveCredentials: jest.fn(), loadCredentials: jest.fn(), deleteCredentials: jest.fn() }));
+jest.mock('../storage/database', () => ({ getDatabase: jest.fn() }));
+jest.mock('../services/catalogInvalidation', () => ({ invalidateCatalogData: jest.fn() }));
+
+const credentials = { username: 'user', password: 'secret' };
+const events: string[] = [];
+beforeEach(() => {
+  jest.clearAllMocks(); events.length = 0;
+  jest.mocked(verifyXtreamAccount).mockImplementation(async () => { events.push('verify'); });
+  jest.mocked(fetchXtreamSection).mockImplementation(async (_server, _credentials, section) => { events.push(`fetch:${section}`); return { categories: [], items: [] } as never; });
+  jest.mocked(storeXtreamLiveSource).mockImplementation(async () => { events.push('store:live'); return 3; });
+  jest.mocked(storeXtreamSection).mockImplementation(async (_id, section) => { events.push(`store:${section}`); return section === 'vod' ? 5 : 2; });
+  jest.mocked(saveCredentials).mockImplementation(async () => { events.push('credentials'); });
+});
+
+it('commits Live and makes it browsable before downloading movies, then series', async () => {
+  const stages: string[] = [];
+  const result = await importXtream('Source', 'https://iptv.example.test/', credentials, progress => stages.push(`${progress.stage}:${progress.channels}/${progress.movies}/${progress.series}`));
+  expect(events).toEqual(['verify', 'fetch:live', 'store:live', 'credentials', 'fetch:vod', 'store:vod', 'fetch:series', 'store:series']);
+  expect(stages).toEqual(['connecting:0/0/0', 'live:0/0/0', 'movies:3/0/0', 'series:3/5/0', 'done:3/5/2']);
+  expect(result).toEqual(expect.objectContaining({ channels: 3, movies: 5, series: 2 }));
+  expect(jest.mocked(storeXtreamLiveSource).mock.calls[0]![2]).toBe('https://iptv.example.test');
+  expect(finishXtreamStagedImport).toHaveBeenCalledWith(result.playlistId, null);
+  // Live, movies and the final state each refresh the catalog screens.
+  expect(invalidateCatalogData).toHaveBeenCalledTimes(3);
+});
+
+it('keeps an installed Live source usable when a later section fails', async () => {
+  const failure = new Error('Network request failed');
+  jest.mocked(fetchXtreamSection).mockImplementation(async (_server, _credentials, section) => { if (section === 'vod') throw failure; return { categories: [], items: [] } as never; });
+  const caught = await importXtream('Source', 'https://iptv.example.test', credentials).catch(error => error);
+  expect(caught).toBeInstanceOf(XtreamPartialImportError);
+  expect(caught.counts).toEqual({ channels: 3, movies: 0, series: 0 });
+  expect(caught.cause).toBe(failure);
+  expect(saveCredentials).toHaveBeenCalledTimes(1);
+  expect(finishXtreamStagedImport).toHaveBeenCalledWith(caught.playlistId, caught.message);
+  expect(storeXtreamSection).not.toHaveBeenCalled();
+});
+
+it('stores nothing when the account is refused', async () => {
+  jest.mocked(verifyXtreamAccount).mockRejectedValue(new Error('denied'));
+  await expect(importXtream('Source', 'https://iptv.example.test', credentials)).rejects.toThrow('denied');
+  expect(storeXtreamLiveSource).not.toHaveBeenCalled();
+  expect(saveCredentials).not.toHaveBeenCalled();
+});

@@ -43,12 +43,27 @@ en debug. **Non remesuré sur émulateur après J1 étape 1.**
 - Migration V16 : index partiel des identités vérifiées, index `aggregation_payloads(legacy_id, kind)`.
 - PRAGMA : `synchronous=NORMAL` (WAL), `temp_store=MEMORY`, `cache_size` 16 Mo.
 
+## J1 étape 2 — Live d'abord
+
+- Import par sections : compte vérifié → Live téléchargé et commité (source visible, statut
+  `syncing`) → films → séries, chacun dans sa transaction ; statut `ready` à la fin.
+- Échec après le Live : la source reste utilisable avec ses chaînes, statut `error` et message
+  « actualisez pour réessayer » (`XtreamPartialImportError`).
+- Écran d'ajout : progression en 4 étapes et bouton « Regarder le Live » dès l'étape films.
+- Téléchargements toujours séquentiels (choix délibéré TV) : une seule grosse réponse en mémoire
+  à la fois, au lieu du catalogue complet auparavant.
+- Une écriture de l'interface n'attend plus que la section en cours, plus tout l'import.
+
+| Mesure PC, scale=1 (écritures seules, hors réseau) | Avant | Après |
+|---|---:|---:|
+| Live disponible | après l'import complet (12,3 s) | **1,9 s** |
+| Import complet | 12,3 s | 8,3 s |
+
 ## Reste à gagner (J1 suite)
 
 - Agrégation : ~4 écritures + 1 lecture par contenu restent (identité, source, genres).
   Prochaine étape : écritures différées par lot avec superposition mémoire pour le dédoublonnage.
-- Live navigable avant films/séries (transactions séparées, progression par étape).
-- Appels `player_api` en parallèle, priorité des écritures de l'interface pendant l'import.
+- Mesure réelle sur émulateur Android (réseau + pont natif).
 
 ## Cibles J1
 

@@ -90,9 +90,14 @@ function catalog(s) {
   const snapshot = () => ({ ...calls });
   const diff = (a, b) => ({ prepared: b.prepared - a.prepared, run: b.run - a.run, read: b.read - a.read });
 
-  const { storeXtreamCatalog } = load('src/repositories/XtreamImportRepository.ts');
+  // Same staged writes as the app: Live commits first, then movies, then series.
+  const { storeXtreamLiveSource, storeXtreamSection, finishXtreamStagedImport } = load('src/repositories/XtreamImportRepository.ts');
   let before = snapshot(); let t = performance.now();
-  const result = await storeXtreamCatalog('bench', 'Bench source', 'https://bench.example.test', 'bench-fingerprint', data);
+  const result = { channels: await storeXtreamLiveSource('bench', 'Bench source', 'https://bench.example.test', 'bench-fingerprint', { categories: data.liveCategories, items: data.liveStreams }) };
+  stages.liveReadyMs = Math.round(performance.now() - t);
+  result.movies = await storeXtreamSection('bench', 'vod', { categories: data.vodCategories, items: data.vodStreams });
+  result.series = await storeXtreamSection('bench', 'series', { categories: data.seriesCategories, items: data.series });
+  await finishXtreamStagedImport('bench', null);
   stages.importMs = Math.round(performance.now() - t); stages.importCalls = diff(before, snapshot());
 
   let aggregation = null;

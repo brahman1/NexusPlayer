@@ -21,7 +21,7 @@ import { importM3uFromFile, importM3uFromUrl } from '../services/m3uImportServic
 import { describeSourceError } from '../services/sourceError';
 import { colors, radii, spacing } from '../theme/tokens';
 import { m3uUrlInputSchema, xtreamInputSchema } from '../types/validation';
-import { importXtream } from '../services/xtreamImportService';
+import { importXtream, XtreamPartialImportError, type XtreamImportProgress } from '../services/xtreamImportService';
 import { useI18n } from '../i18n';
 import { installDemoCatalog } from '../services/demoCatalog';
 
@@ -61,6 +61,7 @@ export function AddPlaylistScreen() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  const [liveReady, setLiveReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [canCancel, setCanCancel] = useState(false);
   const downloadController = useRef<AbortController | null>(null);
@@ -133,12 +134,32 @@ export function AddPlaylistScreen() {
     if (!parsed.success) { setError(validationMessage(parsed.error.issues[0]?.message)); return; }
     if (submissionRef.current) return;
     submissionRef.current = true;
-    setBusy(true); setError(null); setStatus(tx('Connexion et import du catalogue Xtream…', 'Connecting and importing the Xtream catalog…'));
+    setBusy(true); setError(null); setLiveReady(false);
+    // Live is committed first: the viewer can start watching while movies and series import.
+    const describe = (progress: XtreamImportProgress) => {
+      const live = tx(`${progress.channels} chaînes prêtes`, `${progress.channels} channels ready`);
+      switch (progress.stage) {
+        case 'connecting': return tx('Étape 1/4 · Connexion au serveur…', 'Step 1/4 · Connecting to the server…');
+        case 'live': return tx('Étape 2/4 · Import des chaînes Live…', 'Step 2/4 · Importing Live channels…');
+        case 'movies': return tx(`Étape 3/4 · ${live}. Import des films…`, `Step 3/4 · ${live}. Importing movies…`);
+        case 'series': return tx(`Étape 4/4 · ${live}, ${progress.movies} films. Import des séries…`, `Step 4/4 · ${live}, ${progress.movies} movies. Importing series…`);
+        default: return null;
+      }
+    };
     try {
-      const report = await importXtream(parsed.data.name, parsed.data.serverUrl, { username: parsed.data.username, password: parsed.data.password });
+      const report = await importXtream(parsed.data.name, parsed.data.serverUrl, { username: parsed.data.username, password: parsed.data.password }, progress => {
+        if (progress.stage === 'movies') setLiveReady(true);
+        const text = describe(progress);
+        if (text) setStatus(text);
+      });
       setStatus(tx(`${report.channels} chaînes, ${report.movies} films et ${report.series} séries importés.`, `${report.channels} channels, ${report.movies} movies and ${report.series} series imported.`));
       setTimeout(() => router.replace('/(tabs)/library'), 700);
-    } catch (caught) { setStatus(null); setError(describeSourceError(caught)); }
+    } catch (caught) {
+      if (caught instanceof XtreamPartialImportError) {
+        setStatus(tx(`${caught.counts.channels} chaînes Live disponibles.`, `${caught.counts.channels} Live channels available.`));
+        setError(`${caught.message} ${describeSourceError(caught.cause)}`);
+      } else { setStatus(null); setLiveReady(false); setError(describeSourceError(caught)); }
+    }
     finally { setBusy(false); submissionRef.current = false; }
   }
 
@@ -235,6 +256,9 @@ export function AddPlaylistScreen() {
             <Text style={styles.status}>{status}</Text>
             {busy && canCancel && (
               <PrimaryButton label={tx('Annuler', 'Cancel')} onPress={() => downloadController.current?.abort()} />
+            )}
+            {liveReady && (
+              <PrimaryButton autoFocus label={tx('Regarder le Live', 'Watch Live')} onPress={() => router.replace('/(tabs)/live')} />
             )}
           </View>
         )}

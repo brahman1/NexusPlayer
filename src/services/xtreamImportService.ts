@@ -1,10 +1,10 @@
-import { storeXtreamCatalog } from '../repositories/XtreamImportRepository';
+import { finishXtreamStagedImport, storeXtreamLiveSource, storeXtreamSection } from '../repositories/XtreamImportRepository';
 import { syncXtreamCatalog } from '../repositories/XtreamSyncRepository';
 import { Platform } from 'react-native';
 import { deleteCredentials, loadCredentials, saveCredentials } from '../storage/credentialVault';
 import { getDatabase } from '../storage/database';
 import { createId, stableId, xtreamId } from '../utils/ids';
-import { fetchXtreamCatalog, fetchXtreamSeriesEpisodes, normalizeXtreamServer, xtreamMediaUrl } from './xtreamClient';
+import { fetchXtreamCatalog, fetchXtreamSection, fetchXtreamSeriesEpisodes, normalizeXtreamServer, verifyXtreamAccount, xtreamMediaUrl } from './xtreamClient';
 import { liveMarkerCandidates } from './playbackStrategy';
 import type { Channel, Playlist, XtreamCredentials } from '../types/domain';
 import { episodeDisplayName, naturalSortKey } from './channelPresentation';
@@ -38,14 +38,50 @@ async function loadXtreamAccess(playlistId: string): Promise<XtreamAccess> {
   return pending;
 }
 
-export async function importXtream(name: string, serverUrl: string, credentials: XtreamCredentials) {
+export type XtreamImportStage = 'connecting' | 'live' | 'movies' | 'series' | 'done';
+export type XtreamImportProgress = { stage: XtreamImportStage; playlistId?: string; channels: number; movies: number; series: number };
+/** Raised when Live is installed but a later section failed: the source stays usable and can be refreshed. */
+export class XtreamPartialImportError extends Error {
+  constructor(readonly playlistId: string, readonly counts: { channels: number; movies: number; series: number }, readonly cause: unknown) {
+    super(translate('Le Live est installé, mais l’import des films ou séries a échoué. Actualisez la source pour réessayer.', 'Live is installed, but importing movies or series failed. Refresh the source to retry.'));
+    this.name = 'XtreamPartialImportError';
+  }
+}
+
+/**
+ * Staged import: Live is committed first and browsable while movies, then series,
+ * download and commit one after another. Sections are fetched sequentially so a TV
+ * never holds two large provider bodies at once.
+ */
+export async function importXtream(name: string, serverUrl: string, credentials: XtreamCredentials, onProgress?: (progress: XtreamImportProgress) => void) {
   const endpoint = normalizeXtreamServer(serverUrl);
   const playlistId = createId('playlist2');
-  const catalog = await fetchXtreamCatalog(endpoint, credentials);
-  const counts = await storeXtreamCatalog(playlistId, name, endpoint, stableId('xtream-source', `${endpoint}\0${credentials.username}`), catalog);
+  const counts = { channels: 0, movies: 0, series: 0 };
+  const report = (stage: XtreamImportStage, id?: string) => onProgress?.({ stage, playlistId: id, ...counts });
+  report('connecting');
+  await verifyXtreamAccount(endpoint, credentials);
+  report('live');
+  const live = await fetchXtreamSection(endpoint, credentials, 'live');
+  counts.channels = await storeXtreamLiveSource(playlistId, name, endpoint, stableId('xtream-source', `${endpoint}\0${credentials.username}`), live);
   try { await saveCredentials(playlistId, credentials); cacheXtreamAccess(playlistId, endpoint, credentials); }
   catch (error) { await getDatabase().then((db) => db.runAsync('DELETE FROM playlists WHERE id = ?', playlistId)); throw error; }
   invalidateCatalogData();
+  try {
+    report('movies', playlistId);
+    counts.movies = await storeXtreamSection(playlistId, 'vod', await fetchXtreamSection(endpoint, credentials, 'vod'));
+    invalidateCatalogData();
+    report('series', playlistId);
+    counts.series = await storeXtreamSection(playlistId, 'series', await fetchXtreamSection(endpoint, credentials, 'series'));
+  } catch (error) {
+    const partial = new XtreamPartialImportError(playlistId, { ...counts }, error);
+    // The source row keeps the error for the Sources screen; a failure here must not hide the original one.
+    try { await finishXtreamStagedImport(playlistId, partial.message); } catch { /* keep the import error */ }
+    invalidateCatalogData();
+    throw partial;
+  }
+  await finishXtreamStagedImport(playlistId, null);
+  invalidateCatalogData();
+  report('done', playlistId);
   return { playlistId, ...counts };
 }
 
