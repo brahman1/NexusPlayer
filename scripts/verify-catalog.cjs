@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const db = new DatabaseSync(':memory:');
 const adapter = {
+  runAsync: async (sql, ...params) => db.prepare(sql).run(...params),
   getAllAsync: async (sql, ...params) => db.prepare(sql).all(...params),
   getFirstAsync: async (sql, ...params) => db.prepare(sql).get(...params),
 };
@@ -15,9 +16,30 @@ function load(relative) {
   const exports = {};
   vm.runInNewContext(code, {
     exports,
-    require: (request) => request.includes('catalogInvalidation')
-      ? { subscribeCatalogInvalidation: () => () => undefined }
-      : { getDatabase: async () => adapter },
+    require: (request) => {
+      if (request.includes('catalogInvalidation')) return { subscribeCatalogInvalidation: () => () => undefined };
+      if (request.includes('storage/database')) return { getDatabase: async () => adapter };
+      // This older fixture intentionally exercises the fallback before first indexing.
+      if(request.includes('AggregationRepository'))return{aggregationRepository:{ready:async()=>false},legacyCatalogVisibility:()=>'1=1'};
+      if(request.includes('aggregation/rules'))return load('src/aggregation/rules.ts');
+      if (request.includes('/i18n')) return { getAppLanguage: () => 'fr' };
+      if (request.includes('channelPresentation')) return {
+        applyCategoryLabelOverride: (value) => value,
+        countryCodeFromCategoryLabel: () => null,
+        localizedCountryName: (value) => value,
+        localizedLanguageName: (value) => value,
+        localizeCategoryDisplayName: (value) => value,
+        localizePresentationName: (value) => value,
+      };
+      if (request.includes('contentTaxonomy')) return {
+        categorySearchTerms: () => [],
+        classifyContentText: () => ({ theme: 'other', topic: null }),
+        contentThemeLabel: (value) => value,
+        contentTopicLabel: (value) => value,
+        parseContentSearchIntent: (value) => ({ text: value, theme: null, topic: null, country: null, language: null, quality: null }),
+      };
+      throw new Error(`Unexpected module in catalog verification: ${request}`);
+    },
   });
   return exports;
 }
@@ -38,6 +60,13 @@ function load(relative) {
   db.exec('COMMIT');
   const { CatalogRepository } = load('src/repositories/CatalogRepository.ts');
   const repo = new CatalogRepository();
+  const initialRevision = await repo.revision();
+  db.exec("UPDATE playlists SET last_synced_at = 'later', updated_at = 'later'");
+  db.exec("UPDATE movies SET name = name; UPDATE series SET genre = genre");
+  db.exec("INSERT INTO channels(id, playlist_id, name, stream_url) VALUES ('live', 'source', 'Channel', 'https://example.test/live')");
+  assert.equal(await repo.revision(), initialRevision, 'No-op syncs and Live changes must not invalidate VOD');
+  db.exec("UPDATE movies SET plot = 'Changed' WHERE id = 'm0'");
+  assert.notEqual(await repo.revision(), initialRevision, 'A real VOD metadata change must invalidate previews');
   for (const kind of ['movie', 'series']) {
     const overview = await repo.overview(kind);
     assert.equal(overview.total, 2505);

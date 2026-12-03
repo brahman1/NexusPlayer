@@ -1,0 +1,46 @@
+name: Validate production candidate
+on:
+  pull_request:
+  push:
+    branches: [main, feature/accounts-subscriptions]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test -- --cacheDirectory .tmp-tests/jest-ci
+      - run: node scripts/verify-catalog.cjs
+      - run: node scripts/verify-live-catalog.cjs 22500
+      - run: node scripts/verify-release-config.cjs
+      - run: node scripts/verify-sync.cjs
+      - run: node scripts/verify-native-config.cjs
+      - run: npm run verify:routing
+      - run: npx expo install --check
+  bundles:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [android, ios]
+        tv: ['0', '1']
+    env:
+      EXPO_TV: ${{ matrix.tv }}
+      EXPO_PUBLIC_RELEASE_EDITION: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci
+      - run: npx expo export --platform ${{ matrix.platform }} --output-dir dist-ci-${{ matrix.platform }}-${{ matrix.tv }}

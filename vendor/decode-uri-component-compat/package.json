@@ -1,0 +1,11 @@
+{
+  "name": "decode-uri-component",
+  "version": "0.5.1-nexus-cjs.1",
+  "private": true,
+  "description": "CommonJS interop only; decoding is performed by the unmodified patched upstream package.",
+  "main": "index.js",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "upstream-uri-decoder": "npm:decode-uri-component@0.5.1"
+  }
+}

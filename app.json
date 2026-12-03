@@ -23,6 +23,7 @@
       }
     },
     "android": {
+      "allowBackup": false,
       "icon": "./assets/icon.png",
       "package": "com.nexusplayer.app",
       "adaptiveIcon": {
@@ -74,7 +75,9 @@
         }
       ],
       "expo-font",
+      "expo-sqlite",
       "expo-router",
+      "./plugins/withNexusPlayback",
       [
         "expo-splash-screen",
         {

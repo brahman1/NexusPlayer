@@ -2,26 +2,28 @@
   "name": "nexusplayer",
   "version": "1.0.0",
   "main": "expo-router/entry",
+  "engines": {
+    "node": ">=22.14.0 <23"
+  },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
     "@react-native-community/netinfo": "12.0.1",
     "@react-native-community/slider": "5.2.0",
-    "eslint": "^9.0.0",
-    "eslint-config-expo": "~57.0.2",
-    "expo": "~57.0.25",
-    "expo-constants": "~57.0.19",
-    "expo-dev-client": "~57.0.19",
-    "expo-document-picker": "~57.0.2",
+    "decode-uri-component": "file:vendor/decode-uri-component-0.5.1-nexus-cjs.1.tgz",
+    "expo": "~57.0.31",
+    "expo-constants": "~57.0.22",
+    "expo-dev-client": "~57.0.20",
+    "expo-document-picker": "~57.0.3",
     "expo-file-system": "~57.0.7",
     "expo-font": "~57.0.4",
     "expo-libvlc-player": "^57.0.54",
     "expo-linear-gradient": "~57.0.2",
-    "expo-linking": "~57.0.11",
-    "expo-router": "~57.0.23",
-    "expo-screen-orientation": "~57.0.2",
+    "expo-linking": "~57.0.13",
+    "expo-router": "~57.0.29",
+    "expo-screen-orientation": "~57.0.3",
     "expo-secure-store": "~57.0.4",
-    "expo-splash-screen": "~57.0.9",
-    "expo-sqlite": "~57.0.3",
+    "expo-splash-screen": "~57.0.10",
+    "expo-sqlite": "~57.0.4",
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.4",
     "expo-video": "~57.0.5",
@@ -35,7 +37,7 @@
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
     "react-native-worklets": "0.10.1",
-    "zod": "^4.6.5",
+    "zod": "^4.6.7",
     "zustand": "^5.0.15"
   },
   "devDependencies": {
@@ -49,7 +51,7 @@
     "eslint": "^9.0.0",
     "eslint-config-expo": "~57.0.2",
     "jest": "~29.7.0",
-    "jest-expo": "^57.0.5",
+    "jest-expo": "^57.0.6",
     "react-dom": "19.2.3",
     "test-renderer": "1.2.0",
     "typescript": "~6.0.3"
@@ -67,6 +69,12 @@
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "test": "jest --runInBand",
+    "verify:catalogs": "node scripts/verify-catalog.cjs && node scripts/verify-live-catalog.cjs 22500",
+    "verify:release": "node scripts/verify-release-config.cjs",
+    "verify:routing": "node scripts/verify-routing.cjs",
+    "package:source": "node scripts/package-source.cjs",
+    "verify:sync": "node scripts/verify-sync.cjs",
+    "verify:native": "node scripts/verify-native-config.cjs",
     "doctor": "npx expo-doctor"
   },
   "expo": {
@@ -77,7 +85,9 @@
     }
   },
   "overrides": {
-    "react-native": "npm:react-native-tvos@^0.86.3-0"
+    "react-native": "npm:react-native-tvos@^0.86.3-0",
+    "node-forge": "1.4.2",
+    "decode-uri-component": "$decode-uri-component"
   },
   "private": true
 }

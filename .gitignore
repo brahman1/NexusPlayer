@@ -13,6 +13,8 @@ work/
 
 # Native
 .kotlin/
+*.apk
+*.aab
 *.orig.*
 *.jks
 *.p8
@@ -27,13 +29,24 @@ work/
 npm-debug.*
 yarn-debug.*
 yarn-error.*
+.tmp-tests/
+release/
+credentials.json
+.credentials/
+__pycache__/
+*.py[cod]
 
 # macOS
 .DS_Store
 *.pem
 
 # local env files
-.env*.local
+.env*
+!.env.example
+!.env.*.example
+*.db
+*.db-shm
+*.db-wal
 
 # typescript
 *.tsbuildinfo

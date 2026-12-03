@@ -8,6 +8,7 @@
       "jest"
     ]
   },
+  "exclude": ["node_modules", ".tmp-tests", "release", "dist", "dist-*"],
   "include": [
     "**/*.ts",
     "**/*.tsx",
