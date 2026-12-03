@@ -37,6 +37,7 @@ function instance(source, shared) {
       if (request.includes('storage/metadataAccess')) return { enrichMetadata: async () => ({ status: 'disabled' }), metadataRequestCount: () => 0 };
       if (request.includes('storage/liveCatalogPreferences')) return { liveCatalogPreferences: { read: () => ({}), revision: () => 0 } };
       if (request.includes('catalogInvalidation')) return { invalidateCatalogData() {} };
+      if (request.endsWith('/i18n')) return { translate: fr => fr, getAppLanguage: () => 'fr' };
       if (!request.startsWith('.')) throw new Error(`Unmocked dependency: ${request}`);
       return load(path.relative(root, path.resolve(path.dirname(filename), request + '.ts')));
     } }, { filename });

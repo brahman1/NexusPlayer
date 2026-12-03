@@ -14,10 +14,43 @@ describe('Hand-labeled synthetic aggregation reference',()=>{
   });
   const normalized=(name:string,year:number|null=null)=>processBatch([fixtureRaw({legacyKind:'movie',name,year})],aggregationRules).contents[0]!;
   const candidate=(name:string,year:number|null=null)=>({...normalized(name,year),id:'candidate',parentId:null,status:'unresolved' as const});
-  test('similarity, provider TMDB hints, titles and years alone never auto-merge',()=>{
-    const a={...normalized('Dune',2021),tmdbHint:'438631'};
-    const b={...candidate('Dune',2021),tmdbHint:'438631'};
-    const result=decideMatch(a,b,aggregationRules);expect(result.level).toBe('MEDIUM');expect(result.apply).toBe(false);
+  test('similarity, titles and years alone never auto-merge',()=>{
+    const result=decideMatch(normalized('Dune',2021),candidate('Dune',2021),aggregationRules);expect(result.level).toBe('MEDIUM');expect(result.apply).toBe(false);
+  });
+  test('a provider reference groups copies when the cleaned title or the year agrees',()=>{
+    const ref=(name:string,tmdb:string,kind:'movie'|'series'='movie')=>processBatch([fixtureRaw({legacyKind:kind,name,payload:{tmdb}})],aggregationRules).contents[0]!;
+    const into=(value:ReturnType<typeof ref>)=>({...value,id:'candidate',parentId:null,status:'unresolved' as const});
+    // Same title across dubs and qualities.
+    expect(decideMatch(ref('EN - Heat (1995)','949'),into(ref('4K-NF - Heat','949')),aggregationRules).apply).toBe(true);
+    // Translated title, same year.
+    expect(decideMatch(ref('DE - Sie nennen ihn Radio (2003)','13920'),into(ref('NF - Radio (2003)','13920')),aggregationRules).reasons).toEqual(['same-provider-reference','same-year']);
+    // Wrong provider reference on another title without a year: proposal at most.
+    expect(decideMatch(ref('TOP - The Meg','615656'),into(ref('EN - Meg 2: The Trench (2023)','615656')),aggregationRules).apply).toBe(false);
+    // Remakes and kinds stay apart even with one reference.
+    expect(decideMatch(ref('Dune (1984)','438631'),into(ref('Dune (2021)','438631')),aggregationRules).apply).toBe(false);
+    expect(decideMatch(ref('Dark (2017)','70523','series'),into(ref('Dark (2017)','70523')),aggregationRules).apply).toBe(false);
+    expect(decideMatch(ref('Dark (2017)','1'),into(ref('Dark (2017)','2')),aggregationRules).apply).toBe(false);
+  });
+  test('name prefixes become language, platform, quality and labels, not title words',()=>{
+    const movie=(name:string,category='')=>processBatch([fixtureRaw({legacyKind:'movie',name,category})],aggregationRules).contents[0]!;
+    expect(movie('4K-DE-DV - Example Title (2024)')).toMatchObject({title:'Example Title',year:2024,language:'de',quality:'4k',metadata:{dynamicRange:{value:'dv'}}});
+    expect(movie('NF - Example Drama (KR)')).toMatchObject({title:'Example Drama',country:'KR',metadata:{platform:{value:'netflix'}}});
+    expect(movie('EN-TOP - 111. Example (1995)')).toMatchObject({title:'Example',language:'en',metadata:{labels:{value:['TOP']}}});
+    expect(movie('IN - Example','IN - HINDI')).toMatchObject({title:'Example',country:'IN',language:'hi'});
+    // The item prefix wins over the folder language.
+    expect(movie('FR - Example','DE - FILME')).toMatchObject({language:'fr'});
+    expect(movie('Example','NETFLIX MOVIES').metadata.platform?.value).toBe('netflix');
+    // Title words that merely look like tags stay.
+    for(const name of ['CSI: Miami','FBI: Most Wanted','WALL-E: Example','ABBA - The Movie'])expect(movie(name).title).toBe(name);
+    const live=(name:string)=>processBatch([fixtureRaw({name})],aggregationRules).contents[0]!;
+    expect(live('M6 - Boutique').title).toBe('M6 - Boutique');
+    expect(live('AT&T: Example News')).toMatchObject({title:'Example News'});
+    expect(live('24/7: Example Show').metadata.labels?.value).toEqual(['24/7']);
+    expect(live('SE: Example ᴿᴬᵂ ⁵⁰ᶠᵖˢ').title).toBe('Example');
+    expect(live('##### SPORTS #####').metadata.separator?.value).toBe(true);
+    expect(live('NO EVENT STREAMING NOW | US: EXAMPLE PPV 7').metadata.placeholder?.value).toBe(true);
+    // Unknown two-letter tags are labels, not invented countries.
+    expect(live('RK: Example')).toMatchObject({title:'Example',country:null});
   });
   test('remake and type conflicts override even a user confirmation or external proof',()=>{
     expect(decideMatch(normalized('Dune',1984),candidate('Dune',2021),aggregationRules,{sameVerifiedExternalId:true}).apply).toBe(false);

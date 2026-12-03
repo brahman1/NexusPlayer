@@ -17,6 +17,11 @@ export function decideMatch(incoming: NormalizedContent, candidate: CanonicalCon
     reasons.push(proof.userValidated ? 'user-validated' : proof.samePersistentSource ? 'persistent-source-link' : proof.sameEpisodeCoordinates ? 'same-parent-and-episode-coordinates' : proof.sameDirectoryEdition ? 'reviewed-directory-edition-and-provider':'verified-external-identifier');
     return { score: 100, level: 'HIGH', apply: true, reasons, candidateId: candidate.id };
   }
+  // Provider references (Xtream `tmdb` field) group dubbed and quality copies of one title. Wrong
+  // references exist (a sequel id on the first film), so the cleaned title or a known year must agree.
+  if ((incoming.kind === 'movie' || incoming.kind === 'series') && incoming.tmdbHint && incoming.tmdbHint === candidate.tmdbHint
+    && (incoming.key === candidate.key || incoming.year !== null && incoming.year === candidate.year))
+    return { score: 100, level: 'HIGH', apply: true, reasons: ['same-provider-reference', incoming.key === candidate.key ? 'exact-normalized-title' : 'same-year'], candidateId: candidate.id };
   let score = 0;
   if (incoming.key === candidate.key) { score += 55; reasons.push('exact-normalized-title'); }
   else {

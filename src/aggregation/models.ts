@@ -30,4 +30,14 @@ export type Season = { seriesId: string; number: number | null; episodeIds: stri
 export type Episode = { id: string; seriesId: string; season: number | null; number: number | null; endNumber: number | null; sources: ContentSource[] };
 export type AggregationConfig = { version: number; high: number; medium: number;
   suffixes: string[]; languages: Record<string, string>;
+  /** Name prefix tags (`EN - `, `4K-DE - `, `FR| `) that give an audio language. */
+  prefixLanguages: Record<string, string>;
+  /** Language words recognized in folder names only (never removed from titles). */
+  folderLanguages: Record<string, string>;
+  /** ISO 3166 alpha-2 codes, space separated: other two-letter tags are labels, not countries. */
+  countries: string;
+  /** Streaming platform tags and folder words, mapped to a stable platform id. */
+  platforms: Record<string, string>;
+  /** Provider labels removed from name prefixes and kept as metadata (VIP, 24/7, TOP...). */
+  labels: string[];
   categories: (Category & { terms: string[] })[] };

@@ -2,9 +2,26 @@ import type { AggregationConfig } from './models';
 
 // Data rather than hidden UI regexes: extend these versioned rules and their fixtures together.
 export const aggregationRules: AggregationConfig = {
-  version: 1, high: 95, medium: 65,
-  suffixes: ['HD', 'FHD', 'UHD', '4K', '8K', 'SD', 'HEVC', 'H264', 'H265', 'H.264', 'H.265', '2160p', '1080p', '720p', '480p', 'WEB-DL', 'WEBRIP', 'BLURAY', 'REMUX', 'BACKUP', 'VIP'],
+  // v2: name prefixes (language, platform, quality, labels), origin-country suffixes, provider references.
+  version: 2, high: 95, medium: 65,
+  suffixes: ['HD', 'FHD', 'UHD', '4K', '8K', 'SD', 'HEVC', 'H264', 'H265', 'H.264', 'H.265', '2160p', '1080p', '720p', '480p', 'WEB-DL', 'WEBRIP', 'BLURAY', 'REMUX', 'BACKUP', 'VIP',
+    'HDR', 'HDR10', 'DV', 'RAW', '50FPS', '60FPS', '3840P'],
   languages: { VF: 'fr', FRENCH: 'fr', FRANCAIS: 'fr', VOSTFR: 'sub:fr', MULTI: 'multi', ENGLISH: 'en', ENG: 'en', ARABIC: 'ar', ARABE: 'ar', TURKISH: 'tr', SPANISH: 'es', GERMAN: 'de', ITALIAN: 'it' },
+  prefixLanguages: { EN: 'en', ENG: 'en', US: 'en', UK: 'en', GB: 'en', FR: 'fr', VF: 'fr', QC: 'fr', DE: 'de', GER: 'de', ES: 'es', LAT: 'es', MX: 'es',
+    PT: 'pt', BR: 'pt', IT: 'it', NL: 'nl', PL: 'pl', RU: 'ru', TR: 'tr', AR: 'ar', RO: 'ro', BG: 'bg', GR: 'el', SE: 'sv', SV: 'sv', DK: 'da',
+    NO: 'no', FI: 'fi', AL: 'sq', HU: 'hu', CZ: 'cs', SK: 'sk', HR: 'hr', RS: 'sr', SR: 'sr', MK: 'mk', SI: 'sl', UA: 'uk', IR: 'fa', FA: 'fa',
+    KU: 'ku', KR: 'ko', JP: 'ja', CN: 'zh', HI: 'hi', IL: 'he' },
+  folderLanguages: { HINDI: 'hi', TAMIL: 'ta', TELUGU: 'te', MALAYALAM: 'ml', KANNADA: 'kn', PUNJABI: 'pa', BENGALI: 'bn', URDU: 'ur', MARATHI: 'mr',
+    POLISH: 'pl', RUSSIAN: 'ru', PORTUGUESE: 'pt', DUTCH: 'nl', KOREAN: 'ko', JAPANESE: 'ja', CHINESE: 'zh', PERSIAN: 'fa', KURDISH: 'ku',
+    ALBANIAN: 'sq', ROMANIAN: 'ro', GREEK: 'el', SWEDISH: 'sv', DANISH: 'da', NORWEGIAN: 'no', FINNISH: 'fi', BULGARIAN: 'bg', HUNGARIAN: 'hu',
+    CZECH: 'cs', UKRAINIAN: 'uk', HEBREW: 'he', DEUTSCH: 'de', ESPANOL: 'es', ESPAÑOL: 'es', ITALIANO: 'it', ANGLAIS: 'en', ALLEMAND: 'de', ESPAGNOL: 'es', ITALIEN: 'it', TURC: 'tr' },
+  countries: 'AD AE AF AG AL AM AO AR AT AU AZ BA BB BD BE BF BG BH BI BJ BN BO BR BS BT BW BY BZ CA CD CF CG CH CI CL CM CN CO CR CU CV CY CZ DE DJ DK DM DO DZ EC EE EG ER ES ET FI FJ FR GA GB GD GE GH GM GN GQ GR GT GW GY HK HN HR HT HU ID IE IL IN IQ IR IS IT JM JO JP KE KG KH KM KN KP KR KW KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MG MK ML MM MN MO MR MT MU MV MW MX MY MZ NA NE NG NI NL NO NP NZ OM PA PE PG PH PK PL PR PS PT PY QA RO RS RU RW SA SB SC SD SE SG SI SK SL SM SN SO SR SS SV SY SZ TD TG TH TJ TL TM TN TO TR TT TW TZ UA UG US UY UZ VA VC VE VN YE ZA ZM ZW',
+  platforms: { NF: 'netflix', NETFLIX: 'netflix', AMZ: 'prime', PRIME: 'prime', AMAZON: 'prime', 'PRIME VIDEO': 'prime', 'A+': 'appletv', 'ATV+': 'appletv', 'APPLE TV': 'appletv', 'APPLE TV+': 'appletv',
+    'D+': 'disney', 'DISNEY+': 'disney', DSNP: 'disney', DISNEY: 'disney', HBO: 'max', MAX: 'max', 'HBO MAX': 'max', HMAX: 'max', 'DSC+': 'discovery', 'DISCOVERY+': 'discovery',
+    HULU: 'hulu', 'P+': 'paramount', 'PARAMOUNT+': 'paramount', PARAMOUNT: 'paramount', PEACOCK: 'peacock', SKY: 'sky', SKYGO: 'sky', 'SKY GO': 'sky', 'CANAL+': 'canal', CANAL: 'canal',
+    'M+': 'movistar', MOVISTAR: 'movistar', JOYN: 'joyn', TUBI: 'tubi', OSN: 'osn', SHAHID: 'shahid', STARZ: 'starz', SHOWTIME: 'showtime', CRAVE: 'crave', VIAPLAY: 'viaplay',
+    'ESPN+': 'espn', DAZN: 'dazn', MUBI: 'mubi', 'RTL+': 'rtl', PLUTO: 'pluto', 'PLUTO TV': 'pluto', BRITBOX: 'britbox', CRUNCHYROLL: 'crunchyroll', STAN: 'stan', 'PLAY+': 'playplus', MEO: 'meo', 'AT&T': 'att' },
+  labels: ['VIP', 'GOLD', 'PREM', 'PREMIUM', 'PLATINUM', '24/7', 'TOP', 'NEW', 'LIVE', 'NEXT', 'ENDED', 'END', 'SAT', 'BACKUP'],
   categories: [
     { id: 'general', axis: 'theme', fr: 'Généralistes', en: 'General', terms: ['general', 'generaliste', 'generalistes'] },
     { id: 'news', axis: 'theme', fr: 'Informations', en: 'News', terms: ['news', 'information', 'informations', 'اخبار', 'أخبار'] },

@@ -13,6 +13,7 @@ import type { CatalogOverview } from './CatalogRepository';
 import { parseContentSearchIntent } from '../services/contentTaxonomy';
 import { perfMark } from '../services/perfMarkers';
 import { NORMALIZE_PAYLOAD_FIELDS } from '../aggregation/normalize';
+import { getAppLanguage } from '../i18n';
 
 type DB = Awaited<ReturnType<typeof getDatabase>>;
 type Row = { id: string; playlist_id: string; name: string; kind: RawContent['legacyKind']; category: string; source_kind: string;
@@ -115,23 +116,45 @@ function rawContent(row: Row): RawContent {
     year: row.year, genre: row.genre, season: row.season, episode: row.episode,
     duration: row.duration, parentId: row.parent_id, payload: { ...payload, parentName: row.parent_name } };
 }
+const titleRank = (language: string | null, preferred: string) => language === preferred ? 3 : language === 'en' ? 2 : language ? 0 : 1;
+/**
+ * Value written to a movie or series identity that already has copies: its title stays in the
+ * preferred language (app language, then English or untagged original titles), and a copy without
+ * a year keeps the year already known. Captured at indexing time: a language switch applies at the
+ * next indexing, while the default version (`aggregation_sources.language`) follows it at once.
+ */
+function mergedValue(value: NormalizedContent, holder: CanonicalContent | null, preferred: string): NormalizedContent {
+  if (!holder || (value.kind !== 'movie' && value.kind !== 'series')) return value;
+  const keepTitle = value.metadata.title?.origin !== 'user' && Boolean(holder.title) && titleRank(holder.language, preferred) > titleRank(value.language, preferred);
+  const keepYear = value.year === null && holder.year !== null;
+  if (!keepTitle && !keepYear) return value;
+  const merged = { ...value, metadata: { ...value.metadata } };
+  if (keepYear) merged.year = holder.year;
+  if (keepTitle) {
+    merged.title = holder.title; merged.key = holder.key; merged.language = holder.language;
+    for (const field of ['title', 'language'] as const) { const kept = holder.metadata[field]; if (kept) merged.metadata[field] = kept; else delete merged.metadata[field]; }
+  }
+  return merged;
+}
+/** Provider reference of an identity: only movies and series are grouped by it. */
+const providerRef = (value: NormalizedContent) => value.kind === 'movie' || value.kind === 'series' ? value.tmdbHint : null;
 // `verified` lets batch callers skip the per-row lookup: only verified rows keep fields.
 async function insertCanonical(db: DB, id: string, value: NormalizedContent, parent: string | null, verified?: ReadonlySet<string>) {
   const existing = verified && !verified.has(id) ? null : await db.getFirstAsync<{ status: string; metadata_json: string }>('SELECT status,metadata_json FROM canonical_contents WHERE id=?', id);
   if (existing?.status === 'verified') keepVerifiedFields(value, existing.metadata_json);
   const now = new Date().toISOString();
-  await db.runAsync(`INSERT INTO ${canonicalUpsertHead} VALUES(?,?,?,?,?,?,?,?,?,?,?, ?,?,?) ${canonicalUpsertTail}`,
+  await db.runAsync(`INSERT INTO ${canonicalUpsertHead} VALUES(?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?) ${canonicalUpsertTail}`,
   id, value.kind, value.title, value.key, value.year, parent, value.season, value.episode, value.episodeEnd,
-  JSON.stringify(value), 'unresolved', value.adult ? 1 : 0, now, now);
+  JSON.stringify(value), 'unresolved', value.adult ? 1 : 0, now, now, providerRef(value));
 }
-const canonicalUpsertHead = 'canonical_contents(id,kind,title,search_key,release_year,parent_id,season_number,episode_number,episode_end,metadata_json,status,adult,created_at,updated_at)';
+const canonicalUpsertHead = 'canonical_contents(id,kind,title,search_key,release_year,parent_id,season_number,episode_number,episode_end,metadata_json,status,adult,created_at,updated_at,provider_ref)';
 const canonicalUpsertTail = `ON CONFLICT(id) DO UPDATE SET title=excluded.title,search_key=excluded.search_key,
     release_year=excluded.release_year,parent_id=excluded.parent_id,season_number=excluded.season_number,episode_number=excluded.episode_number,
-    episode_end=excluded.episode_end,metadata_json=excluded.metadata_json,adult=excluded.adult,updated_at=excluded.updated_at`;
-const sourceUpsertHead = 'INSERT INTO aggregation_sources(id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,provider_id,canonical_id,raw_json,normalized_json,decision_json,fingerprint,available) VALUES';
+    episode_end=excluded.episode_end,metadata_json=excluded.metadata_json,adult=excluded.adult,updated_at=excluded.updated_at,provider_ref=excluded.provider_ref`;
+const sourceUpsertHead = 'INSERT INTO aggregation_sources(id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,provider_id,canonical_id,raw_json,normalized_json,decision_json,fingerprint,language,available) VALUES';
 const sourceUpsertTail = ` ON CONFLICT(id) DO UPDATE SET legacy_kind=excluded.legacy_kind,legacy_id=excluded.legacy_id,
     provider_id=excluded.provider_id,canonical_id=excluded.canonical_id,raw_json=excluded.raw_json,normalized_json=excluded.normalized_json,
-    decision_json=excluded.decision_json,fingerprint=excluded.fingerprint,available=1`;
+    decision_json=excluded.decision_json,fingerprint=excluded.fingerprint,language=excluded.language,available=1`;
 type Bind = string | number | null;
 // One multi-row statement per chunk (direct call: no prepare/finalize round trips for small batches).
 async function runValues(db: DB, head: string, rows: readonly (readonly Bind[])[], tail = '') {
@@ -143,8 +166,8 @@ async function runValues(db: DB, head: string, rows: readonly (readonly Bind[])[
   }
 }
 type CanonicalRow = { rid: number; id: string; kind: string; search_key: string; release_year: number | null; parent_id: string | null;
-  season_number: number | null; episode_number: number | null; episode_end: number | null; metadata_json: string };
-const canonicalColumns = 'rowid AS rid,id,kind,search_key,release_year,parent_id,season_number,episode_number,episode_end,metadata_json';
+  season_number: number | null; episode_number: number | null; episode_end: number | null; metadata_json: string; provider_ref: string | null };
+const canonicalColumns = 'rowid AS rid,id,kind,search_key,release_year,parent_id,season_number,episode_number,episode_end,metadata_json,provider_ref';
 type AssignmentOp = { type: 'delete'; keepTmdb: boolean } | { type: 'explicit'; genres: readonly string[]; origin: string; confidence: number }
   | { type: 'sources'; origin: string; confidence: number };
 const byIndexOrder = (a: CanonicalRow, b: CanonicalRow) => a.release_year === b.release_year ? a.rid - b.rid
@@ -166,9 +189,12 @@ class AggregationBatch {
   readonly dirty = new Map<string, CanonicalRow>();
   // Dirty ids per kind+key: candidate lookups stay linear in the batch instead of quadratic.
   private readonly dirtyGroups = new Map<string, Set<string>>();
+  // Same for kind+provider reference: copies of one title found whatever their cleaned names.
+  private readonly dirtyRefs = new Map<string, Set<string>>();
   readonly dirtySources = new Map<string, { canonical_id: string; playlist_id: string }>();
   private readonly known = new Map<string, CanonicalRow | null>();
   private readonly groups = new Map<string, CanonicalRow[]>();
+  private readonly refGroups = new Map<string, CanonicalRow[]>();
   private canonicals = new Map<string, Bind[]>();
   private identified = new Set<string>();
   private sources: Bind[][] = [];
@@ -179,16 +205,22 @@ class AggregationBatch {
   constructor(private readonly db: DB, private readonly stages: Record<string, number> = {}) {}
   private time(stage: string, startedAt: number) { this.stages[stage] = (this.stages[stage] ?? 0) + Date.now() - startedAt; }
 
-  async prefetch(lookups: readonly { kind: string; key: string }[], ids: readonly string[]) {
+  async prefetch(lookups: readonly { kind: string; key: string; ref: string | null }[], ids: readonly string[]) {
     const kinds = [...new Set(lookups.map(l => l.kind))], keys = [...new Set(lookups.map(l => l.key))], unique = [...new Set(ids)];
+    const refLookups = lookups.filter(l => l.ref), refKinds = [...new Set(refLookups.map(l => l.kind))], refs = [...new Set(refLookups.map(l => l.ref!))];
     const clauses = [...unique.length ? [`id IN(${unique.map(() => '?').join(',')})`] : [],
-      ...keys.length ? [`(kind IN(${kinds.map(() => '?').join(',')}) AND search_key IN(${keys.map(() => '?').join(',')}))`] : []];
+      ...keys.length ? [`(kind IN(${kinds.map(() => '?').join(',')}) AND search_key IN(${keys.map(() => '?').join(',')}))`] : [],
+      ...refs.length ? [`(kind IN(${refKinds.map(() => '?').join(',')}) AND provider_ref IN(${refs.map(() => '?').join(',')}))`] : []];
     if (!clauses.length) return;
-    const rows = await this.db.getAllAsync<CanonicalRow>(`SELECT ${canonicalColumns} FROM canonical_contents WHERE ${clauses.join(' OR ')}`, ...unique, ...keys.length ? [...kinds, ...keys] : []);
+    const rows = await this.db.getAllAsync<CanonicalRow>(`SELECT ${canonicalColumns} FROM canonical_contents WHERE ${clauses.join(' OR ')}`,
+      ...unique, ...keys.length ? [...kinds, ...keys] : [], ...refs.length ? [...refKinds, ...refs] : []);
     for (const id of unique) this.known.set(id, null);
     for (const row of rows) this.known.set(row.id, row);
-    for (const { kind, key } of lookups) this.groups.set(`${kind}\u0000${key}`, []);
-    for (const row of rows) this.groups.get(`${row.kind}\u0000${row.search_key}`)?.push(row);
+    for (const { kind, key, ref } of lookups) { this.groups.set(`${kind}\u0000${key}`, []); if (ref) this.refGroups.set(`${kind}\u0000${ref}`, []); }
+    for (const row of rows) {
+      this.groups.get(`${row.kind}\u0000${row.search_key}`)?.push(row);
+      if (row.provider_ref) this.refGroups.get(`${row.kind}\u0000${row.provider_ref}`)?.push(row);
+    }
   }
   async row(id: string): Promise<CanonicalRow | null> {
     const dirty = this.dirty.get(id);
@@ -197,7 +229,7 @@ class AggregationBatch {
     return this.known.get(id)!;
   }
   /** Same rows and order as `kind=? AND search_key=? AND (release_year IS ? OR release_year IS NULL OR ? IS NULL) LIMIT 8`. */
-  async candidates(kind: string, key: string, year: number | null) {
+  async candidates(kind: string, key: string, year: number | null, ref: string | null = null) {
     let group = this.groups.get(`${kind}\u0000${key}`);
     if (!group) {
       group = await this.db.getAllAsync<CanonicalRow>(`SELECT ${canonicalColumns} FROM canonical_contents WHERE kind=? AND search_key=?`, kind, key);
@@ -206,7 +238,19 @@ class AggregationBatch {
     const pool = group.filter(row => !this.dirty.has(row.id));
     // The sort below is total (rowids are unique), so the push order does not matter.
     for (const id of this.dirtyGroups.get(`${kind}\u0000${key}`) ?? []) pool.push(this.dirty.get(id)!);
-    return pool.filter(row => row.release_year === year || row.release_year === null || year === null).sort(byIndexOrder).slice(0, 8);
+    const compatible = (row: CanonicalRow) => row.release_year === year || row.release_year === null || year === null;
+    const byKey = pool.filter(compatible).sort(byIndexOrder).slice(0, 8);
+    if (!ref) return byKey;
+    // Copies sharing the provider reference come first: titles differ across dubs (`Le Parrain`).
+    let refGroup = this.refGroups.get(`${kind}\u0000${ref}`);
+    if (!refGroup) {
+      refGroup = await this.db.getAllAsync<CanonicalRow>(`SELECT ${canonicalColumns} FROM canonical_contents WHERE kind=? AND provider_ref=?`, kind, ref);
+      this.refGroups.set(`${kind}\u0000${ref}`, refGroup);
+    }
+    const refPool = refGroup.filter(row => !this.dirty.has(row.id));
+    for (const id of this.dirtyRefs.get(`${kind}\u0000${ref}`) ?? []) refPool.push(this.dirty.get(id)!);
+    const byRef = refPool.filter(compatible).sort(byIndexOrder).slice(0, 8);
+    return [...byRef, ...byKey.filter(row => !byRef.some(other => other.id === row.id))];
   }
   /** Same rows and order as the `canonical_parent` index lookup of episode coordinates (LIMIT 8). */
   async episodeCandidates(parent: string, season: number, episode: number, end: number | null) {
@@ -221,14 +265,16 @@ class AggregationBatch {
     const now = this.now, json = JSON.stringify(value), pending = this.canonicals.get(id);
     // First write of a cycle keeps kind/created_at (INSERT), later writes only change UPDATE columns.
     this.canonicals.set(id, [id, pending?.[1] ?? value.kind, value.title, value.key, value.year, parent, value.season, value.episode, value.episodeEnd,
-      json, 'unresolved', value.adult ? 1 : 0, pending?.[12] ?? now, now]);
+      json, 'unresolved', value.adult ? 1 : 0, pending?.[12] ?? now, now, providerRef(value)]);
     const kind = before?.kind ?? value.kind;
-    const previous = this.dirty.get(id);
+    const previous = this.dirty.get(id), ref = providerRef(value);
     if (previous) this.dirtyGroups.get(`${previous.kind}\u0000${previous.search_key}`)?.delete(id);
+    if (previous?.provider_ref) this.dirtyRefs.get(`${previous.kind}\u0000${previous.provider_ref}`)?.delete(id);
     this.dirty.set(id, { rid: before?.rid ?? this.nextRid++, id, kind, search_key: value.key, release_year: value.year,
-      parent_id: parent, season_number: value.season, episode_number: value.episode, episode_end: value.episodeEnd, metadata_json: json });
+      parent_id: parent, season_number: value.season, episode_number: value.episode, episode_end: value.episodeEnd, metadata_json: json, provider_ref: ref });
     const groupKey = `${kind}\u0000${value.key}`, group = this.dirtyGroups.get(groupKey);
     if (group) group.add(id); else this.dirtyGroups.set(groupKey, new Set([id]));
+    if (ref) { const refKey = `${kind}\u0000${ref}`, refs = this.dirtyRefs.get(refKey); if (refs) refs.add(id); else this.dirtyRefs.set(refKey, new Set([id])); }
     return json;
   }
   identify(id: string) { this.identified.add(id); }
@@ -359,10 +405,11 @@ export class AggregationRepository {
     const table = kind === 'movie' ? 'movies' : 'series';
     // A small indexed source lookup per selected identity avoids materializing raw JSON
     // and ranking every source for every rail/page.
-    const base = `FROM canonical_contents c JOIN aggregation_sources s ON s.id=(SELECT s.id FROM aggregation_sources s WHERE s.canonical_id=c.id AND ${sourceConditions.join(' AND ')} ORDER BY s.available DESC,s.priority DESC,s.id LIMIT 1) LEFT JOIN ${table} m ON m.id=s.legacy_id LEFT JOIN canonical_user_state u ON u.canonical_id=c.id ${where}`;
+    const base = `FROM canonical_contents c JOIN aggregation_sources s ON s.id=(SELECT s.id FROM aggregation_sources s WHERE s.canonical_id=c.id AND ${sourceConditions.join(' AND ')} ORDER BY s.available DESC,s.priority DESC,s.language IS ? DESC,s.id LIMIT 1) LEFT JOIN ${table} m ON m.id=s.legacy_id LEFT JOIN canonical_user_state u ON u.canonical_id=c.id ${where}`;
     // Parameters in the CTE precede the content filters in SQL.
     const sourceParams = params.splice(clauses.reduce((count, clause) => count + (clause.match(/\?/g)?.length ?? 0), 0));
-    const bindings = [...sourceParams, ...params];
+    // The representative copy (opened by the card) is in the app language when one exists.
+    const bindings = [...sourceParams, getAppLanguage(), ...params];
     const prefer=filter.preferredThemes?.slice(0,30)??[],countries=filter.preferredCountries?.slice(0,30)??[];
     const orderParams=[...prefer,...countries];
     const order=prefer.length||countries.length?`(COALESCE(u.is_favorite,0)*100 + ${prefer.length?`CASE WHEN EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id IN(${prefer.map(()=>'?').join(',')})) THEN 35 ELSE 0 END`:'0'} + ${countries.length?`CASE WHEN json_extract(s.normalized_json,'$.country') IN(${countries.map(()=>'?').join(',')}) THEN 5 ELSE 0 END`:'0'}) DESC,`:'';
@@ -424,7 +471,7 @@ export class AggregationRepository {
     const job = await db.getFirstAsync<{ revision: string; status: string; cursor: string }>('SELECT * FROM aggregation_jobs WHERE id=1');
     if (current === lastRevision && job?.status === 'ready') return lastMetrics;
     if (job?.revision === current && job.status === 'ready') { lastRevision = current; return { ...lastMetrics, complete: true }; }
-    const metrics = emptyMetrics(), started = Date.now();
+    const metrics = emptyMetrics(), started = Date.now(), preferredLanguage = getAppLanguage();
     const legacyCorrections = liveCatalogPreferences.read();
     let cursor = job?.revision === current && job.status === 'running' ? job.cursor : '';
     for (const category of aggregationRules.categories) await db.runAsync(`INSERT INTO canonical_categories(id,label_fr,label_en,axis) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING`, category.id, category.fr, category.en, category.axis);
@@ -499,7 +546,7 @@ export class AggregationRepository {
         // write: candidates and likely identities are read once for the whole batch.
         const referencesAt = Date.now();
         const references = new Map<string, ReturnType<typeof lookupChannel>>();
-        const lookups: { kind: string; key: string }[] = [], ids: string[] = [];
+        const lookups: { kind: string; key: string; ref: string | null }[] = [], ids: string[] = [];
         for (let i = 0; i < raws.length; i++) {
           const raw = raws[i]!, previous = previousById.get(raw.sourceId);
           if (unchanged[i]) continue;
@@ -515,7 +562,7 @@ export class AggregationRepository {
             value.genres = [reference.theme, ...value.genres.filter(g => g !== 'other' && g !== reference.theme)];
             value.metadata.title = { value: value.title, origin: 'directory', confidence: 95, verified: false };
           }
-          lookups.push({ kind: value.kind, key: value.key });
+          lookups.push({ kind: value.kind, key: value.key, ref: providerRef(value) });
           ids.push(`canonical:${raw.sourceId}`, `canonical-split:${raw.sourceId}`, ...previous ? [previous.canonical_id] : []);
         }
         const batch = new AggregationBatch(tx, metrics.stages);
@@ -551,9 +598,12 @@ export class AggregationRepository {
             }
           }
           let replacementId: string | null = null;
+          // Identity this source already belongs to or merges into: its title may be kept below.
+          let holder: CanonicalContent | null = null;
           if (previous) {
             const old = await batch.row(previous.canonical_id);
             const prior = old ? JSON.parse(old.metadata_json) as CanonicalContent : null;
+            holder = prior;
             const compatible = prior && decideMatch(value, { ...prior, id: previous.canonical_id, parentId: old!.parent_id }, aggregationRules, { samePersistentSource: true }).apply;
             const hintConflict = prior?.tmdbHint && value.tmdbHint && prior.tmdbHint !== value.tmdbHint;
             if (!compatible || hintConflict) {
@@ -562,16 +612,17 @@ export class AggregationRepository {
               await tx.runAsync('DELETE FROM watch_progress WHERE media_id=? AND media_kind=?', raw.legacyId, raw.legacyKind);
               if (raw.legacyKind === 'movie' || raw.legacyKind === 'series') await tx.runAsync(`UPDATE ${raw.legacyKind === 'movie' ? 'movies' : 'series'} SET is_favorite=0 WHERE id=?`, raw.legacyId);
               row.is_favorite = 0;
-              previous = null;
+              previous = null; holder = null;
             }
           }
           let canonicalId = replacementId ?? (legacyCorrection?.separate ? `canonical-split:${raw.sourceId}` : previous?.canonical_id ?? `canonical:${raw.sourceId}`);
+          if (canonicalId !== previous?.canonical_id) holder = null;
           let decision: MatchDecision = previous?{level:'HIGH',score:100,apply:true,reasons:['persistent-source-link']}:{level:'LOW',score:0,apply:false,reasons:['new-source-identity']};
           const identityAt=Date.now();
           metrics.stages.loopHead=(metrics.stages.loopHead??0)+identityAt-headAt;
           const candidates = value.kind === 'episode' && parent && value.season !== null && value.episode !== null
             ? await batch.episodeCandidates(parent, value.season, value.episode, value.episodeEnd)
-            : await batch.candidates(value.kind, value.key, value.year);
+            : await batch.candidates(value.kind, value.key, value.year, providerRef(value));
           metrics.stages.identification=(metrics.stages.identification??0)+Date.now()-identityAt;
           const matchAt=Date.now();
           if (!previous && !replacementId && !legacyCorrection?.separate) for (const candidate of candidates) {
@@ -585,7 +636,7 @@ export class AggregationRepository {
             const movedEndpoint=value.kind==='movie'&&value.year!==null&&value.year===content.year&&raw.url?await batch.movedEndpoint(candidate.id,raw.playlistId,raw.url):false;
             const match = decideMatch(value, content, aggregationRules, { sameDirectoryEdition, sameEpisodeCoordinates,samePersistentSource:Boolean(movedEndpoint) });
             if(movedEndpoint&&match.apply)match.reasons=['unchanged-media-endpoint-title-year'];
-            if (match.apply) { canonicalId = candidate.id; decision = match; metrics.merged++; break; }
+            if (match.apply) { canonicalId = candidate.id; decision = match; holder = content; metrics.merged++; break; }
             if (match.level === 'MEDIUM') { decision = match; metrics.proposed++; }
           }
           metrics.stages.deduplication=(metrics.stages.deduplication??0)+Date.now()-matchAt;
@@ -604,7 +655,9 @@ export class AggregationRepository {
           if (!decision.apply || !previous) metrics.unresolved++;
           // Nothing changes `value` between here and the source row: one serialization serves both.
           const serializeAt=Date.now();
-          const valueJson = await batch.canonical(canonicalId, value, parent, verified);
+          const canonicalValue = mergedValue(value, holder, preferredLanguage);
+          const canonicalJson = await batch.canonical(canonicalId, canonicalValue, parent, verified);
+          const valueJson = canonicalValue === value ? canonicalJson : JSON.stringify(value);
           const tailAt=Date.now();
           metrics.stages.serialize=(metrics.stages.serialize??0)+tailAt-serializeAt;
           if (reference) batch.identify(canonicalId);
@@ -612,7 +665,7 @@ export class AggregationRepository {
           if (raw.legacyKind === 'channel' && value.kind === 'episode') await batch.flush();
           const legacy = await materializeM3u(tx, raw, value, canonicalId, parent);
           await batch.source([raw.sourceId, raw.playlistId, raw.legacyKind, raw.legacyId, legacy.kind, legacy.id, raw.providerId, canonicalId,
-            rawJsons[i]!, valueJson, JSON.stringify(decision), fingerprint], previousCanonical);
+            rawJsons[i]!, valueJson, JSON.stringify(decision), fingerprint, value.language], previousCanonical);
           batch.assign(canonicalId, { type: 'delete', keepTmdb: !override?.genres });
           // Genres of every available source of this identity, read and written in one statement.
           if (override?.genres) batch.assign(canonicalId, { type: 'explicit', genres: override.genres, origin: 'user', confidence: raw.genre ? 90 : 60 });
@@ -665,7 +718,7 @@ export class AggregationRepository {
     return db.getAllAsync<{ id: string; canonicalId: string; playlistId: string; legacyKind: string; legacyId: string; sourceName: string; language: string | null; quality: string | null }>(`SELECT s.id,s.canonical_id AS canonicalId,s.playlist_id AS playlistId,s.legacy_kind AS legacyKind,s.legacy_id AS legacyId,p.name AS sourceName,
       json_extract(s.normalized_json,'$.language') AS language,json_extract(s.normalized_json,'$.quality') AS quality
       FROM aggregation_sources s JOIN playlists p ON p.id=s.playlist_id WHERE s.canonical_id=(SELECT canonical_id FROM aggregation_sources WHERE legacy_kind=? AND legacy_id=? LIMIT 1)
-      AND s.available=1 ORDER BY s.priority DESC,s.id`, kind, legacyId);
+      AND s.available=1 ORDER BY s.priority DESC,s.language IS ? DESC,s.id`, kind, legacyId, getAppLanguage());
   }
   async mediaRows<T extends { id: string }>(kind: 'movie' | 'series', filter: Parameters<AggregationRepository['catalogPage']>[1], limit: number): Promise<T[]> {
     const cards = (await this.catalogPage(kind, filter, 0, limit)).items;

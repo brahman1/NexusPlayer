@@ -14,6 +14,8 @@ export const matchingReference=[
   {name:'verified same work',a:movie(2021),b:movie(2021),proof:{sameVerifiedExternalId:true},merge:true},
   {name:'explicit user match',a:movie(2021),b:movie(2021),proof:{userValidated:true},merge:true},
   {name:'unknown years not proof',a:movie(null),b:movie(null),proof:{},merge:false},
+  {name:'provider reference and same title',a:value({legacyKind:'movie',name:'FR - Dune (2021)',payload:{tmdb:'438631'}}),b:value({legacyKind:'movie',name:'4K-EN - Dune',payload:{tmdb:'438631'}}),proof:{},merge:true},
+  {name:'provider reference on another title without year',a:value({legacyKind:'movie',name:'Dune',payload:{tmdb:'438631'}}),b:value({legacyKind:'movie',name:'Dune: Part Two (2024)',payload:{tmdb:'438631'}}),proof:{},merge:false},
   {name:'timeshift barrier',a:live('BBC One +1'),b:live('BBC One'),proof:{sameDirectoryEdition:true},merge:false},
   {name:'regional barrier',a:live('BBC One Scotland'),b:live('BBC One'),proof:{userValidated:true},merge:false},
   {name:'language barrier',a:live('beIN Sports 1','FR','fr'),b:live('beIN Sports 1','FR','ar'),proof:{sameDirectoryEdition:true},merge:false},

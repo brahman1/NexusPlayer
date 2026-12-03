@@ -1,4 +1,11 @@
-export const DATABASE_VERSION = 17;
+export const DATABASE_VERSION = 18;
+// V18: provider reference (Xtream `tmdb` field) of movie and series identities, to group their copies,
+// and the audio language of each copy, to open the version in the app language by default.
+export const migrationV18 = `
+  ALTER TABLE canonical_contents ADD COLUMN provider_ref TEXT;
+  ALTER TABLE aggregation_sources ADD COLUMN language TEXT;
+  CREATE INDEX IF NOT EXISTS canonical_provider_ref ON canonical_contents(kind, provider_ref) WHERE provider_ref IS NOT NULL;
+`;
 // V17: an aggregation batch bumps the presentation clock once at commit instead of once per
 // written row. `active` is only set inside the batch transaction, so a rollback clears it too.
 export const migrationV17 = `
