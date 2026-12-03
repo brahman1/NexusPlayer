@@ -1,6 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 
 import { clearAccountSession, getOrCreateDeviceIdentity, loadAccountSession, saveAccountSession } from '../storage/accountVault';
+import { loadCredentials } from '../storage/credentialVault';
 
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'device-only',
@@ -10,6 +11,18 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 beforeEach(() => jest.clearAllMocks());
+
+it('recovers from corrupt persisted JSON without deleting the catalog', async () => {
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValue('{broken');
+  await expect(loadAccountSession()).resolves.toBeNull();
+  await expect(loadCredentials('source')).resolves.toBeNull();
+  await expect(getOrCreateDeviceIdentity()).resolves.toMatchObject({ installationId: expect.stringMatching(/^device_/) });
+});
+
+it.each(['2020-01-01', 'not a date'])('does not reuse an expired or invalid session (%s)', async (expiresAt) => {
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValue(JSON.stringify({ accessToken: 'token', userId: 'user', expiresAt }));
+  await expect(loadAccountSession()).resolves.toBeNull();
+});
 
 it('creates a durable installation identity without using a MAC address', async () => {
   jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);

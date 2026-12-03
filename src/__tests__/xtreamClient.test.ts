@@ -1,10 +1,49 @@
-import { deduplicateXtreamCatalog, fetchXtreamCatalog, fetchXtreamSeriesEpisodes, normalizeXtreamServer, xtreamMediaUrl } from '../services/xtreamClient';
+import { deduplicateXtreamCatalog, fetchXtreamCatalog, fetchXtreamSeriesEpisodes, normalizeXtreamServer, xtreamArtwork, xtreamMediaUrl, xtreamRating, xtreamTimestamp } from '../services/xtreamClient';
 
 describe('Xtream client', () => {
   const credentials = { username: 'user@example.com', password: 'p@ss word' };
+  afterEach(() => jest.restoreAllMocks());
+
+  it('rejects non-HTTP servers', () => {
+    expect(() => normalizeXtreamServer('file:///private/source')).toThrow();
+  });
+
+  it('rejects expired and malformed accounts before importing', async () => {
+    const fetchMock = jest.spyOn(globalThis, 'fetch');
+    for (const status of ['Expired', 123, {}]) {
+      fetchMock.mockResolvedValue(new Response(JSON.stringify({ user_info: { auth: 1, status } })));
+      await expect(fetchXtreamCatalog('https://example.test', credentials)).rejects.toThrow(/refusée|denied/);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects HTML and non-array catalogs instead of replacing local content', async () => {
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<html>bad gateway</html>'));
+    await expect(fetchXtreamCatalog('https://example.test', credentials)).rejects.toThrow(/invalide|Invalid/);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ user_info: { auth: 1 } })))
+      .mockImplementation(async () => new Response(JSON.stringify({ error: 'provider unavailable' })));
+    await expect(fetchXtreamCatalog('https://example.test', credentials)).rejects.toThrow(/invalide|invalid/);
+  });
 
   it('normalise le serveur sans conserver de secret', () => {
     expect(normalizeXtreamServer('https://login:secret@example.com:8080/path/?token=bad')).toBe('https://example.com:8080/path');
+  });
+
+  it('validates required IDs and normalizes inconsistent optional metadata', async () => {
+    const responses: unknown[] = [{ user_info: { auth: 1 } }, [], [], [], [{ stream_id: '42', name: 'Film', genre: {}, releaseDate: 2025, added: 1700000000 }], [], []];
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(responses.shift())));
+    const catalog = await fetchXtreamCatalog('https://example.test', credentials);
+    expect(catalog.vodStreams[0]).toMatchObject({ stream_id: '42', releaseDate: '2025', added: '1700000000' });
+    expect(catalog.vodStreams[0]?.genre).toBeUndefined();
+    responses.push({ user_info: { auth: 1 } }, [], [{ name: 'Missing ID' }], [], [], [], []);
+    await expect(fetchXtreamCatalog('https://example.test', credentials)).rejects.toThrow(/invalide|invalid/);
+  });
+
+  it('rejects damaged episode payloads and deduplicates valid IDs', async () => {
+    const fetcher = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ episodes: { 1: 'bad' } })));
+    await expect(fetchXtreamSeriesEpisodes('https://example.test', credentials, '1')).rejects.toThrow(/invalide|invalid/);
+    fetcher.mockResolvedValue(new Response(JSON.stringify({ episodes: { 1: [{ id: 1, episode_num: 1 }, { id: 1, episode_num: 1 }] } })));
+    await expect(fetchXtreamSeriesEpisodes('https://example.test', credentials, '1')).resolves.toHaveLength(1);
   });
 
   it('construit les flux uniquement au moment de la lecture', () => {
@@ -44,6 +83,14 @@ describe('Xtream client', () => {
     expect(catalog.liveStreams).toHaveLength(1);
     expect(catalog.vodStreams).toHaveLength(1);
     expect(catalog.series).toHaveLength(1);
+  });
+
+  it('normalise sans inventer les métadonnées éditoriales facultatives', () => {
+    expect(xtreamArtwork(['', 'https://images.example/backdrop.jpg'])).toBe('https://images.example/backdrop.jpg');
+    expect(xtreamRating('8.4')).toBe(8.4);
+    expect(xtreamRating('99')).toBeNull();
+    expect(xtreamTimestamp('1700000000')).toMatch(/^2023-/);
+    expect(xtreamTimestamp(undefined)).toBeNull();
   });
 
   it('convertit les épisodes Xtream et envoie series_id séparément', async () => {

@@ -16,6 +16,11 @@ describe('playback strategy', () => {
     expect(alternateEngine('native')).toBe('vlc');
   });
 
+  it('uses the native engine first on Android emulators despite a remembered VLC preference', () => {
+    expect(engineOrder('https://media.test/movie/1.mkv', 'movie', 'vlc', 'android-emulator')).toEqual(['native', 'vlc']);
+    expect(engineOrder('https://media.test/live/1.ts', 'live', 'vlc', 'android-emulator')).toEqual(['native', 'vlc']);
+  });
+
   it('never sends unsupported Apple containers to the native engine', () => {
     expect(engineOrder('https://media.test/series/1.mkv', 'episode', 'native', 'ios')).toEqual(['vlc']);
     expect(engineOrder('https://media.test/movie/1.avi', 'movie', null, 'tvos')).toEqual(['vlc']);

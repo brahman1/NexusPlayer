@@ -10,7 +10,7 @@ describe('WatchProgressRepository', () => {
 
   it('ne conserve qu’un épisode récent par série dans Continuer à regarder', async () => {
     const getAllAsync = jest.fn().mockResolvedValue([]);
-    mockedGetDatabase.mockResolvedValue({ getAllAsync } as never);
+    mockedGetDatabase.mockResolvedValue({ getAllAsync,getFirstAsync:jest.fn().mockResolvedValue(null) } as never);
 
     await new WatchProgressRepository().continueWatching(9);
 
@@ -25,13 +25,13 @@ describe('WatchProgressRepository', () => {
     const runAsync = jest.fn().mockResolvedValue(undefined);
     const database = {
       runAsync,
-      withTransactionAsync: jest.fn(async (action: () => Promise<void>) => action()),
+      withExclusiveTransactionAsync: jest.fn(async (action: (tx: unknown) => Promise<void>) => action({ runAsync })),
     };
     mockedGetDatabase.mockResolvedValue(database as never);
 
     await new WatchProgressRepository().save('episode-2', 'episode', 120, 1800);
 
-    expect(database.withTransactionAsync).toHaveBeenCalledTimes(1);
+    expect(database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
     expect(runAsync.mock.calls[0][0]).toContain("media_kind = 'episode'");
     expect(runAsync.mock.calls[0].slice(1)).toEqual(['episode-2', 'episode-2']);
     expect(runAsync.mock.calls[1][0]).toContain('INSERT INTO watch_progress');

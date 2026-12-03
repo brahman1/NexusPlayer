@@ -1,0 +1,63 @@
+import { LiveCatalogRepository, clearLiveCatalogCache } from '../repositories/LiveCatalogRepository';
+import { getDatabase } from '../storage/database';
+
+jest.mock('../storage/database', () => ({ getDatabase: jest.fn() }));
+
+describe('Live catalog data access', () => {
+  beforeEach(clearLiveCatalogCache);
+  it('reads every channel with a LEFT JOIN and shares one index between concurrent readers and tab returns', async () => {
+    const sources = [{ id: 'source', name: 'Source', updated_at: 'one', last_synced_at: 'one', channel_count: 1 }];
+    const getAllAsync = jest.fn().mockImplementation((sql: string) => sql.includes('FROM playlists') ? Promise.resolve(sources) : Promise.resolve([
+      { id: 'orphan', playlistId: 'source', sourceName: 'Source', name: 'Ennahar HD', categoryName: '', isFavorite: 0, lastWatchedAt: null, logoUrl: null, tvgId: null, tvgName: null, country: null, language: null },
+    ]));
+    jest.mocked(getDatabase).mockResolvedValue({ getAllAsync, getFirstAsync: jest.fn().mockImplementation((sql: string) => Promise.resolve(sql.includes('catalog_revision') ? { value: 1 } : null)), runAsync: jest.fn().mockResolvedValue(undefined) } as never);
+    const repo = new LiveCatalogRepository();
+    const [first, second] = await Promise.all([repo.load(), repo.load()]);
+    expect(first).toBe(second);
+    await repo.load();
+    const catalogCalls = getAllAsync.mock.calls.filter(([sql]) => sql.includes('FROM channels'));
+    expect(catalogCalls).toHaveLength(1);
+    expect(catalogCalls[0]?.[0]).toContain('LEFT JOIN categories');
+    expect(catalogCalls[0]?.[0]).not.toMatch(/stream_url|WHERE.*category/);
+    expect(catalogCalls[0]?.[0]).toContain('LIMIT ?');
+    expect(first.sources[0]).toMatchObject({ imported: 1, expected: 1 });
+    sources[0]!.updated_at = 'two';
+    await repo.load();
+    expect(getAllAsync.mock.calls.filter(([sql]) => sql.includes('FROM channels'))).toHaveLength(1);
+    sources[0]!.name = 'Renamed';
+    await repo.load();
+    expect(getAllAsync.mock.calls.filter(([sql]) => sql.includes('FROM channels'))).toHaveLength(2);
+  });
+
+  it('retries failed index loads instead of caching the failure', async () => {
+    let failed = false;
+    const getAllAsync = jest.fn().mockImplementation((sql: string) => {
+      if (sql.includes('FROM playlists')) return Promise.resolve([]);
+      if (!failed) { failed = true; return Promise.reject(new Error('busy')); }
+      return Promise.resolve([]);
+    });
+    jest.mocked(getDatabase).mockResolvedValue({ getAllAsync, getFirstAsync: jest.fn().mockImplementation((sql: string) => Promise.resolve(sql.includes('catalog_revision') ? { value: 1 } : null)), runAsync: jest.fn().mockResolvedValue(undefined) } as never);
+    const repo = new LiveCatalogRepository();
+    await expect(repo.load()).rejects.toThrow('busy');
+    await expect(repo.load()).resolves.toMatchObject({ streamCount: 0, stations: [] });
+  });
+
+  it('preserves the index identity on unchanged tab returns and overlays activity without regrouping', async () => {
+    let activity: unknown[] = [];
+    const getAllAsync = jest.fn().mockImplementation((sql: string) => {
+      if (sql.includes('FROM playlists')) return Promise.resolve([]);
+      if (sql.includes('WHERE is_favorite')) return Promise.resolve(activity);
+      return Promise.resolve([{ id: 'one', playlistId: 'source', sourceName: 'Source', name: 'TF1 HD', categoryName: 'FR', isFavorite: 0, lastWatchedAt: null, logoUrl: null, tvgId: null, tvgName: null, country: null, language: null }]);
+    });
+    jest.mocked(getDatabase).mockResolvedValue({ getAllAsync, getFirstAsync: jest.fn().mockImplementation((sql: string) => Promise.resolve(sql.includes('catalog_revision') ? { value: 1 } : null)), runAsync: jest.fn().mockResolvedValue(undefined) } as never);
+    const repo = new LiveCatalogRepository();
+    const first = await repo.load();
+    expect(await repo.activity(first)).toBe(first);
+    activity = [{ id: 'one', is_favorite: 1, last_watched_at: '2026-10-15T12:00:00Z' }];
+    const updated = await repo.activity(first);
+    expect(updated.stations[0]?.isFavorite).toBe(true);
+    expect(await repo.load()).toBe(updated);
+    expect(await repo.activity(updated)).toBe(updated);
+    expect(getAllAsync.mock.calls.filter(([sql]) => sql.includes('LEFT JOIN categories'))).toHaveLength(1);
+  });
+});

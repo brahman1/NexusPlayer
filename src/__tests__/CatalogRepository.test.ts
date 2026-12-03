@@ -28,7 +28,7 @@ describe('complete catalog access', () => {
   });
   it('reuses overview queries and refreshes after source revisions', async () => {
     const repo = new CatalogRepository();
-    const overview = jest.spyOn(repo, 'overview').mockResolvedValue({ total: 5000, groups: [], recent: [] });
+    const overview = jest.spyOn(repo, 'overview').mockResolvedValue({ total: 5000, groups: [], collections: [], recent: [] });
     await Promise.all([cachedOverview(repo, 'series', 'one'), cachedOverview(repo, 'series', 'one')]);
     expect(overview).toHaveBeenCalledTimes(1);
     await cachedOverview(repo, 'series', 'two');
@@ -36,7 +36,7 @@ describe('complete catalog access', () => {
   });
   it('does not cache failed loads forever', async () => {
     const repo = new CatalogRepository();
-    jest.spyOn(repo, 'overview').mockRejectedValueOnce(new Error('busy')).mockResolvedValue({ total: 3, groups: [], recent: [] });
+    jest.spyOn(repo, 'overview').mockRejectedValueOnce(new Error('busy')).mockResolvedValue({ total: 3, groups: [], collections: [], recent: [] });
     await expect(cachedOverview(repo, 'movie', 'retry')).rejects.toThrow('busy');
     await expect(cachedOverview(repo, 'movie', 'retry')).resolves.toMatchObject({ total: 3 });
   });
@@ -56,11 +56,12 @@ describe('complete catalog access', () => {
     const getFirstAsync = jest.fn().mockResolvedValue({ total: 3 });
     jest.mocked(getDatabase).mockResolvedValue({ getAllAsync, getFirstAsync } as never);
 
-    const result = await new CatalogRepository().overview('movie');
+    const result = await new CatalogRepository().buildOverview('movie');
 
     expect(result.groups[0]?.preview).toHaveLength(2);
     expect(result.groups[0]?.categoryIds).toEqual(['action', 'action-2']);
     expect(result.groups[1]?.preview[0]?.id).toBe('m3');
+    expect(result.collections.map((collection) => collection.name)).toEqual(expect.arrayContaining(['Action', 'Drame']));
     expect(getAllAsync).toHaveBeenCalledTimes(3);
     expect(getAllAsync.mock.calls[1]?.[0]).toContain('ROW_NUMBER() OVER');
   });
@@ -79,7 +80,7 @@ describe('complete catalog access', () => {
     const getFirstAsync = jest.fn().mockResolvedValue({ total: 0 });
     jest.mocked(getDatabase).mockResolvedValue({ getAllAsync, getFirstAsync } as never);
 
-    const result = await new CatalogRepository().overview('movie', { preferredCountries: ['TR'], showRawCategories: true });
+    const result = await new CatalogRepository().buildOverview('movie', { preferredCountries: ['TR'], showRawCategories: true });
 
     expect(result.groups[0]).toMatchObject({ id: 'tr', preferred: true });
     expect(getAllAsync.mock.calls[0]?.[0]).toContain('c.name AS name');

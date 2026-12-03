@@ -13,7 +13,7 @@ https://stream.test/france2/index.m3u8
 `);
 
     expect(result.channels).toEqual([
-      {
+      expect.objectContaining({
         name: 'France 2 HD',
         streamUrl: 'https://stream.test/france2/index.m3u8',
         groupTitle: 'France',
@@ -22,11 +22,11 @@ https://stream.test/france2/index.m3u8
         logoUrl: 'https://img.test/fr2.png',
         language: null,
         country: null,
-      },
+      }),
     ]);
   });
 
-  it('déduplique les URLs et ignore les protocoles non pris en charge', () => {
+  it('keeps different entries sharing a URL and ignores unsupported protocols', () => {
     const result = parseM3u(`
 #EXTM3U
 #EXTINF:-1 group-title="Test",Une
@@ -37,9 +37,16 @@ https://stream.test/one.m3u8
 file:///secret/video.ts
 `);
 
-    expect(result.channels).toHaveLength(1);
-    expect(result.duplicateCount).toBe(1);
+    expect(result.channels).toHaveLength(2);
+    expect(result.channels[1]?.entryKey).toBeDefined();
+    expect(result.duplicateCount).toBe(0);
     expect(result.ignoredCount).toBe(1);
+  });
+  it('deduplicates exact entries while preserving raw EXTINF and arbitrary provider attributes',()=>{
+    const entry='  #EXTINF:-1 tvg-id="one" tmdb-id="1" group-title="Test",One  ';
+    const result=parseM3u(`#EXTM3U\n${entry}\nhttps://example.org/one\n${entry}\nhttps://example.org/one`);
+    expect(result.channels).toHaveLength(1);expect(result.duplicateCount).toBe(1);
+    expect(result.channels[0]?.rawLine).toBe(entry);expect(result.channels[0]?.attributes?.['tmdb-id']).toBe('1');
   });
 
   it('accepte une URL sans EXTINF avec un nom de secours', () => {

@@ -1,14 +1,18 @@
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { LibVlcPlayerView, type LibVlcPlayerViewProps } from 'expo-libvlc-player';
+import * as ReactNative from 'react-native';
+import { initializeAppLanguage } from '../i18n';
 import { TrackedVideoPlayer } from '../components/TrackedVideoPlayer';
 
 const mockSeek = jest.fn().mockResolvedValue(undefined);
 const mockPlay = jest.fn();
 const mockSave = jest.fn().mockResolvedValue(undefined);
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
+const mockClear = jest.fn().mockResolvedValue(undefined);
+jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: () => null }));
+jest.mock('../storage/experience', () => ({ experience: { get: () => ({ audioLanguages: ['en'], subtitleLanguage: 'fr' }) } }));
 jest.mock('expo-screen-orientation', () => ({ unlockAsync: jest.fn().mockResolvedValue(undefined), lockAsync: jest.fn(), OrientationLock: { LANDSCAPE: 1 } }));
 jest.mock('@react-native-community/slider', () => 'Slider');
-jest.mock('../repositories/WatchProgressRepository', () => ({ WatchProgressRepository: jest.fn().mockImplementation(() => ({ save: (...args: unknown[]) => mockSave(...args), clear: jest.fn().mockResolvedValue(undefined) })) }));
+jest.mock('../repositories/WatchProgressRepository', () => ({ WatchProgressRepository: jest.fn().mockImplementation(() => ({ save: (...args: unknown[]) => mockSave(...args), clear: (...args: unknown[]) => mockClear(...args) })) }));
 jest.mock('expo-libvlc-player', () => ({
   LibVlcPlayerView: jest.fn(function MockVlc(props) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -20,7 +24,7 @@ const events = () => jest.mocked(LibVlcPlayerView).mock.calls.at(-1)![0] as LibV
 
 describe('VLC seek coordination', () => {
   beforeEach(() => { jest.useFakeTimers(); jest.clearAllMocks(); });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); initializeAppLanguage('fr'); });
   it('coalesces taps, ignores stale timestamps and saves only the confirmed target', async () => {
     const view = await render(<TrackedVideoPlayer mediaId="film" mediaKind="movie" name="Film" resumeSeconds={0} uri="https://example.test/movie.mp4" />);
     await act(async () => { events().onFirstPlay?.({ media: { length: 1000000, seekable: true } } as never); events().onTimeChanged?.({ value: 60000 }); });
@@ -44,6 +48,41 @@ describe('VLC seek coordination', () => {
     await act(async () => { jest.advanceTimersByTime(150); });
     await act(async () => { events().onPlaying?.(); events().onBuffering?.({ value: 100 }); jest.advanceTimersByTime(8000); });
     expect(view.getByText(/position demandée n’a pas été confirmée/)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('waits for the final save and advances once even if progress cleanup fails', async () => {
+    let release: () => void = () => {};
+    mockSave.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    mockClear.mockRejectedValueOnce(new Error('storage busy'));
+    const ended = jest.fn().mockRejectedValue(new Error('route disposed'));
+    const view = await render(<TrackedVideoPlayer mediaId="ep" mediaKind="episode" name="Episode" resumeSeconds={0} uri="https://example.test/ep.mp4" onEnded={ended} />);
+    await act(async () => { events().onFirstPlay?.({ media: { length: 1000000, seekable: true } } as never); events().onTimeChanged?.({ value: 999000 }); events().onPositionChanged?.({ value: 0.999 }); });
+    await act(async () => { events().onStopped?.(); events().onStopped?.(); });
+    expect(mockClear).not.toHaveBeenCalled();
+    await act(async () => { release(); });
+    expect(mockClear).toHaveBeenCalledTimes(1);
+    expect(ended).toHaveBeenCalledTimes(1);
+    await view.unmount();
+    expect(mockSave).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['fr', 'en'] as const)('uses an accessible compact fullscreen toolbar and pauses auto-hide during track selection in %s', async (language) => {
+    initializeAppLanguage(language);
+    jest.spyOn(jest.requireActual('react-native') as typeof ReactNative, 'useWindowDimensions').mockReturnValue({ width: 844, height: 390, scale: 3, fontScale: 1.5 });
+    const next = jest.fn();
+    const view = await render(<TrackedVideoPlayer mediaId="ep" mediaKind="episode" name="Episode" resumeSeconds={0} uri="https://example.test/ep.mp4" nextEpisode={{ name: 'Next', onPress: next }} />);
+    await fireEvent.press(view.getByLabelText(language === 'fr' ? 'Plein écran' : 'Full screen'));
+    expect(view.queryByText(language === 'fr' ? 'Quitter le plein écran' : 'Exit full screen')).toBeNull();
+    expect(view.getByLabelText(language === 'fr' ? 'Quitter le plein écran' : 'Exit full screen')).toBeTruthy();
+    await fireEvent.press(view.getByLabelText(language === 'fr' ? 'Lire l’épisode suivant, Next' : 'Play next episode, Next'));
+    expect(next).toHaveBeenCalledTimes(1);
+    await fireEvent.press(view.getByLabelText('Audio'));
+    await act(async () => { jest.advanceTimersByTime(10_000); });
+    expect(view.getByLabelText('Audio')).toBeTruthy();
+    await fireEvent.press(view.getByLabelText('Audio'));
+    await act(async () => { jest.advanceTimersByTime(3600); });
+    expect(view.queryByLabelText('Audio')).toBeNull();
     await view.unmount();
   });
 });

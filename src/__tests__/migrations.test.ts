@@ -1,4 +1,4 @@
-import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11 } from '../storage/migrations';
+import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11, migrationV12 } from '../storage/migrations';
 
 describe('schéma de données', () => {
   it('conserve les secrets hors de SQLite', () => {
@@ -10,7 +10,7 @@ describe('schéma de données', () => {
   it('indexe les recherches Live et EPG', () => {
     expect(migrationV1).toContain('idx_channels_playlist');
     expect(migrationV1).toContain('idx_epg_now_next');
-    expect(DATABASE_VERSION).toBe(11);
+    expect(DATABASE_VERSION).toBe(15);
   });
 
   it('indexe les catalogues globaux et le tri rapide des chaînes', () => {
@@ -50,6 +50,13 @@ describe('schéma de données', () => {
 
   it('indexe la navigation à facettes', () => {
     expect(migrationV11).toContain('idx_channels_faceted_browse');
+  });
+
+  it('conserve les métadonnées éditoriales Xtream facultatives', () => {
+    expect(migrationV12).toContain('backdrop_url');
+    expect(migrationV12).toContain('genre');
+    expect(migrationV12).toContain('rating');
+    expect(migrationV12).toContain('idx_movies_added');
   });
 
   it('indexe de manière unique les sources normalisées', () => {
