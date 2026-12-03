@@ -2,6 +2,7 @@ import { getDatabase, openBatchWriter } from '../storage/database';
 import { normalizeOffThread } from '../aggregation/worker';
 import { aggregationRules } from '../aggregation/rules';
 import { decideMatch } from '../aggregation/matching';
+import { processBatch } from '../aggregation/pipeline';
 import { CHANNEL_DIRECTORY_VERSION, lookupChannel, correctionKey } from '../services/channelDirectory';
 import type { CanonicalContent, MatchDecision, NormalizedContent, RawContent, UserOverride } from '../aggregation/models';
 import { invalidateCatalogData } from '../services/catalogInvalidation';
@@ -802,6 +803,22 @@ export class AggregationRepository {
     const allowed=table?await db.getFirstAsync(`SELECT m.id FROM ${table} m WHERE m.id=? AND ${legacyCatalogVisibility('m',kind as 'channel'|'movie'|'series')}`,id)
       :kind==='episode'?await db.getFirstAsync(`SELECT ep.id FROM episodes ep JOIN series s ON s.id=ep.series_id WHERE ep.id=? AND ${legacyCatalogVisibility('s','series')} AND NOT EXISTS(SELECT 1 FROM aggregation_payloads raw WHERE raw.kind='episode' AND raw.legacy_id=ep.id AND json_extract(raw.payload,'$.is_adult') IN(1,'1'))`,id):null;
     return Boolean(allowed);
+  }
+  /**
+   * Provider genre read after indexing (`get_vod_info` when a movie is opened): classifies its
+   * identity now; the next indexing derives the same categories from the stored row.
+   */
+  async applyProviderGenre(kind: 'movie' | 'series', legacyId: string, genre: string) {
+    const raw: RawContent = { sourceId: '', playlistId: '', legacyKind: kind, legacyId, providerId: null, sourceKind: 'xtream', name: legacyId, category: '', genre, payload: {} };
+    const ids = processBatch([raw], aggregationRules).contents[0]!.genres.filter(id => id !== 'other' && !id.startsWith('platform:'));
+    if (!ids.length) return;
+    const db = await getDatabase();
+    const source = await db.getFirstAsync<{ canonical_id: string; personal: string | null }>(`SELECT s.canonical_id,o.value_json AS personal FROM aggregation_sources s
+      LEFT JOIN canonical_overrides o ON o.canonical_id=s.canonical_id WHERE s.legacy_kind=? AND s.legacy_id=? LIMIT 1`, kind, legacyId);
+    // Categories chosen by the user stay as they are.
+    if (!source || (source.personal && (JSON.parse(source.personal) as UserOverride).genres)) return;
+    await runValues(db, 'INSERT OR IGNORE INTO canonical_assignments(canonical_id,category_id,origin,confidence) VALUES', ids.map(id => [source.canonical_id, id, 'provider', 90]));
+    await db.runAsync("DELETE FROM canonical_assignments WHERE canonical_id=? AND category_id='other'", source.canonical_id);
   }
   async presentation(kind: string, legacyId: string) {
     const db = await getDatabase();

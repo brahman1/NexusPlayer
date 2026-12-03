@@ -152,6 +152,12 @@ function load(file) {
   const report = JSON.stringify(await repository.qualityReport());
   assert.doesNotMatch(report, /private\.example|secret|username|password|xtream:\/\//);
   assert.equal((await repository.ensure()).complete, true);
+  // A genre read on opening (get_vod_info) classifies the identity at once and replaces `other`.
+  const opened = db.prepare("SELECT canonical_id FROM aggregation_sources WHERE legacy_kind='movie' AND legacy_id='dune21'").get().canonical_id;
+  db.prepare("INSERT OR IGNORE INTO canonical_assignments VALUES(?,'other','folder',60)").run(opened);
+  await repository.applyProviderGenre('movie', 'dune21', 'Ciencia ficción / Aventura');
+  const assigned = db.prepare('SELECT category_id FROM canonical_assignments WHERE canonical_id=? ORDER BY category_id').all(opened).map(r => r.category_id);
+  assert.ok(assigned.includes('scifi') && assigned.includes('adventure') && !assigned.includes('other'), assigned.join());
   console.log('Aggregation SQLite OK: V14→15 preserves state, separate remakes, M3U movies and series, multi-axis filtering, rename, privacy.');
   const size = Math.max(1000, Math.min(50000, Number(process.argv[2]) || 1000));
   const raw = Array.from({ length: size }, (_, i) => ({ sourceId: String(i),playlistId:'synthetic',legacyKind:'movie',legacyId:String(i),providerId:String(i),sourceKind:'xtream',name:`Fixture ${i}.2023.MULTI.2160p`,category:'Action / Thriller',payload:{} }));

@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import { deleteCredentials, loadCredentials, saveCredentials } from '../storage/credentialVault';
 import { getDatabase } from '../storage/database';
 import { createId, stableId, xtreamId } from '../utils/ids';
-import { fetchXtreamCatalog, fetchXtreamSection, fetchXtreamSeriesEpisodes, normalizeXtreamServer, verifyXtreamAccount, xtreamMediaUrl } from './xtreamClient';
+import { fetchXtreamCatalog, fetchXtreamSection, fetchXtreamSeriesEpisodes, fetchXtreamVodInfo, normalizeXtreamServer, verifyXtreamAccount, xtreamMediaUrl } from './xtreamClient';
 import { liveMarkerCandidates } from './playbackStrategy';
 import type { Channel, Playlist, XtreamCredentials } from '../types/domain';
 import { episodeDisplayName, naturalSortKey } from './channelPresentation';
@@ -152,6 +152,28 @@ export async function resolveXtreamMedia(playlistId: string, marker: string) {
 
 export function prefetchXtreamMedia(playlistId: string, marker: string) {
   return resolveXtreamMedia(playlistId, marker).then(() => undefined);
+}
+
+/**
+ * Genre, plot, rating and backdrop of an Xtream movie, read from `get_vod_info` the first time it is
+ * opened (the movie list has none). One request per movie: `genre` NULL means "never fetched".
+ * The genre classifies the movie at once; the next indexing derives the same from the stored row.
+ */
+export async function syncXtreamMovieDetails(movieId: string) {
+  const database = await getDatabase();
+  const movie = await database.getFirstAsync<{ playlist_id: string; stream_url: string; genre: string | null; endpoint: string }>(
+    'SELECT m.playlist_id, m.stream_url, m.genre, p.endpoint FROM movies m JOIN playlists p ON p.id = m.playlist_id WHERE m.id = ?', movieId);
+  const vodId = movie?.stream_url.match(/^xtream:\/\/movie\/(\d+)/)?.[1];
+  if (!movie || movie.genre !== null || !vodId) return false;
+  const credentials = await loadCredentials(movie.playlist_id);
+  if (!credentials || !('username' in credentials)) return false;
+  const info = await fetchXtreamVodInfo(movie.endpoint, credentials, vodId);
+  await database.runAsync(`UPDATE movies SET genre = ?, plot = COALESCE(NULLIF(plot, ''), ?), rating = COALESCE(rating, ?),
+    backdrop_url = COALESCE(backdrop_url, ?), release_year = COALESCE(release_year, ?) WHERE id = ?`,
+    info?.genre ?? '', info?.plot ?? null, info?.rating ?? null, info?.backdropUrl ?? null, info?.year ?? null, movieId);
+  if (info?.genre) await aggregationRepository.applyProviderGenre('movie', movieId, info.genre);
+  invalidateCatalogData();
+  return Boolean(info);
 }
 
 export async function syncXtreamSeriesEpisodes(seriesId: string) {

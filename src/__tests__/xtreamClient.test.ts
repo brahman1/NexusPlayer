@@ -1,4 +1,4 @@
-import { deduplicateXtreamCatalog, fetchXtreamCatalog, fetchXtreamSeriesEpisodes, normalizeXtreamServer, xtreamArtwork, xtreamMediaUrl, xtreamRating, xtreamTimestamp } from '../services/xtreamClient';
+import { deduplicateXtreamCatalog, fetchXtreamCatalog, fetchXtreamSeriesEpisodes, fetchXtreamVodInfo, normalizeXtreamServer, xtreamArtwork, xtreamMediaUrl, xtreamRating, xtreamTimestamp } from '../services/xtreamClient';
 
 describe('Xtream client', () => {
   const credentials = { username: 'user@example.com', password: 'p@ss word' };
@@ -44,6 +44,17 @@ describe('Xtream client', () => {
     await expect(fetchXtreamSeriesEpisodes('https://example.test', credentials, '1')).rejects.toThrow(/invalide|invalid/);
     fetcher.mockResolvedValue(new Response(JSON.stringify({ episodes: { 1: [{ id: 1, episode_num: 1 }, { id: 1, episode_num: 1 }] } })));
     await expect(fetchXtreamSeriesEpisodes('https://example.test', credentials, '1')).resolves.toHaveLength(1);
+  });
+
+  it('reads movie details from get_vod_info and ignores unsafe values', async () => {
+    const fetcher = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ info: { genre: 'Drame / Crime', plot: ' Plot ', rating: '7.4',
+      releasedate: '2019-05-01', backdrop_path: ['https://img.example/b.jpg'] } })));
+    await expect(fetchXtreamVodInfo('https://example.test', credentials, '9')).resolves.toEqual({ genre: 'Drame / Crime', plot: 'Plot', rating: 7.4, year: 2019, backdropUrl: 'https://img.example/b.jpg' });
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain('action=get_vod_info');
+    fetcher.mockResolvedValue(new Response(JSON.stringify({ info: { rating: 'n/a', backdrop_path: 'javascript:x', releasedate: 'soon' } })));
+    await expect(fetchXtreamVodInfo('https://example.test', credentials, '9')).resolves.toEqual({ genre: null, plot: null, rating: null, year: null, backdropUrl: null });
+    fetcher.mockResolvedValue(new Response(JSON.stringify([])));
+    await expect(fetchXtreamVodInfo('https://example.test', credentials, '9')).resolves.toBeNull();
   });
 
   it('construit les flux uniquement au moment de la lecture', () => {

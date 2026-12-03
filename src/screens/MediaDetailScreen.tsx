@@ -7,7 +7,7 @@ import { ActionButton, EmptyState, FilterChip, Panel } from '../components/Nexus
 import { Screen } from '../components/Screen';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
-import { prefetchXtreamMedia, syncXtreamSeriesEpisodes } from '../services/xtreamImportService';
+import { prefetchXtreamMedia, syncXtreamMovieDetails, syncXtreamSeriesEpisodes } from '../services/xtreamImportService';
 import { colors, gradients, radii, spacing } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import type { Movie, Series } from '../types/domain';
@@ -46,6 +46,8 @@ export function MediaDetailScreen() {
         if(!active)return;
         setItem(movie);
         if (movie) void prefetchXtreamMedia(movie.playlistId, movie.streamUrl).catch(() => undefined);
+        // Genre, plot and backdrop come from the provider on first opening; never blocks the screen.
+        if (movie) void syncXtreamMovieDetails(id).then(async fetched => { if (!fetched || !active) return; const details = await discovery.movieById(id); if (active && details) setItem(details); }).catch(() => undefined);
         setHasMovieProgress(Boolean(await progressRepository.get(id, 'movie')));
         return;
       }

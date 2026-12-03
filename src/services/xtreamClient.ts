@@ -144,6 +144,21 @@ export function xtreamMediaUrl(serverUrl: string, credentials: XtreamCredentials
   return `${normalizeXtreamServer(serverUrl)}/${match[1]}/${encodeURIComponent(credentials.username)}/${encodeURIComponent(credentials.password)}/${match[2]}${extension}`;
 }
 
+export type XtreamVodInfo = { genre: string | null; plot: string | null; rating: number | null; year: number | null; backdropUrl: string | null };
+/** Details the movie list lacks (genre, plot...), read once when a movie is opened. */
+export async function fetchXtreamVodInfo(serverUrl: string, credentials: XtreamCredentials, vodId: string): Promise<XtreamVodInfo | null> {
+  const payload = await apiRequest<unknown>(serverUrl, credentials, 'get_vod_info', { vod_id: vodId });
+  const info = isRecord(payload) && isRecord(payload.info) ? payload.info : null;
+  if (!info) return null;
+  const text = (value: unknown) => optionalText(value)?.trim() || null;
+  const rating = Number(info.rating);
+  const year = Number(String(text(info.releasedate) ?? text(info.release_date) ?? text(info.year) ?? '').slice(0, 4));
+  const backdrop = Array.isArray(info.backdrop_path) ? info.backdrop_path[0] : info.backdrop_path;
+  const backdropUrl = text(backdrop);
+  return { genre: text(info.genre), plot: text(info.plot) ?? text(info.description), rating: Number.isFinite(rating) && rating > 0 && rating <= 10 ? rating : null,
+    year: Number.isInteger(year) && year >= 1800 && year <= 2199 ? year : null, backdropUrl: backdropUrl && /^https?:\/\//i.test(backdropUrl) ? backdropUrl : null };
+}
+
 export type XtreamEpisode = { id: string; season: number; episode: number; name: string; extension: string; durationSeconds: number | null; rawPayload?: Record<string, unknown> };
 export async function fetchXtreamSeriesEpisodes(serverUrl: string, credentials: XtreamCredentials, seriesId: string): Promise<XtreamEpisode[]> {
   const payload = await apiRequest<{ episodes?: Record<string, { id?: string | number; episode_num?: number; title?: string; container_extension?: string; info?: { duration_secs?: number } }[]> }>(serverUrl, credentials, 'get_series_info', { series_id: seriesId });
