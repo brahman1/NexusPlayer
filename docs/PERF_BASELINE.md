@@ -151,12 +151,34 @@ l'import des films ; la mesure ci-dessous est la passe principale lancée à la 
 - Le marqueur `perf:import:aggregation` détaille aussi les écritures (`writeCanonicals`,
   `writeSources`, `writeGenres`), le préchargement et les lectures par lot.
 
+## Indexation sur appareil — préparation en parallèle des écritures
+
+| Passe principale (émulateur) | `fc2ae50` | Écritures allégées (`ce919e3`) | + préparation en parallèle |
+|---|---:|---:|---:|
+| **Indexation après l'import** | **125 s** | **124 s** | **108 s** |
+| Fin de l'indexation depuis « Connecter » | 231 s | 229 s | **220 s** |
+| Attente de la page suivante (lecture, worker) | ~40 s | ~41 s | **0,65 s** |
+| Écritures du lot (identités / sources / genres) | 25,5 s | 23,8 s | 36,0 s* |
+
+\* Les étapes se partagent désormais le processeur de l'émulateur : chacune s'allonge, le total
+baisse. Le Live (44 167 chaînes) s'indexe en 31 s pendant l'import des films.
+
+- Page suivante lue, analysée et normalisée par le worker pendant l'écriture de la page
+  courante. Si l'écriture a changé la révision du catalogue (matérialisation M3U), la page
+  préparée est jetée et relue : résultats identiques (vérifié par l'équivalence, cas M3U inclus).
+- Traces de normalisation réduites aux noms de règles (les titres n'étaient jamais relus) :
+  ~13 % d'octets en moins, écrits deux fois par contenu.
+- V17 : les déclencheurs d'horloge de présentation sont muets pendant un lot, qui avance
+  l'horloge une fois à la fin (au lieu de jusqu'à 3 fois par contenu).
+- Une connexion d'écriture par reconstruction, avec les PRAGMA de la connexion principale
+  (expo-sqlite ouvrait une connexion par transaction exclusive) : pas de gain mesurable sur
+  l'émulateur, utile sur un stockage eMMC où chaque `fsync` coûte.
+
 ## Reste à gagner (J1 suite)
 
-- Écritures : ~25 s pour ~3 Ko de JSON par contenu (identité, source, brut) ; déclencheurs
-  d'horloge ligne à ligne (~8 % sur PC).
-- Calcul JS de la boucle d'indexation : ~28 s, réparti (sérialisation, décisions, dates).
-- Lecture des pages à indexer : 12,6 s ; préchargement des candidats : 9,5 s.
+- Écritures et validation : ~70 % de la passe, liées au volume (~2,4 Ko de JSON par contenu,
+  écrit deux fois via le WAL).
+- Normalisation sur appareil : 65 µs par contenu (expressions régulières).
 - Films/séries : 78 s pour 131 k films → écriture et validation JSON à profiler.
 - Live : 11 s de téléchargement/validation + 11 s d'écriture pour 44 k chaînes.
 - Écran Live vide trompeur pendant la construction du catalogue.
@@ -172,4 +194,4 @@ l'import des films ; la mesure ci-dessous est la passe principale lancée à la 
 | Total PC (scale=1) | 109 s | 38 s | < 20 s |
 | Live navigable (émulateur) | > 338 s | 22,9 s | < 15 s |
 | Catalogue importé (émulateur) | > 338 s | 114,9 s | < 60 s |
-| Indexation terminée (émulateur) | non mesuré | 231 s | à fixer |
+| Indexation terminée (émulateur) | non mesuré | 220 s | à fixer |

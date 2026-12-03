@@ -430,13 +430,13 @@ export class AggregationRepository {
     for (const category of aggregationRules.categories) await db.runAsync(`INSERT INTO canonical_categories(id,label_fr,label_en,axis) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING`, category.id, category.fr, category.en, category.axis);
     await db.runAsync(`UPDATE aggregation_jobs SET revision=?,cursor=?,status='running' WHERE id=1`, current, cursor);
     let expectedRevision = await revision(db);
-    while (true) {
+    // Reads, parsing and worker normalization of a page: pure with respect to the batch being
+    // written, so the next page is prepared while the current one is persisted.
+    const prepare = async (from: string) => {
       const batchRevision = await revision(db);
-      if (batchRevision !== expectedRevision) throw new Error('Catalog changed during aggregation');
       const readAt = Date.now();
-      const rows = await page(db, cursor, AGGREGATION_BATCH);
+      const rows = await page(db, from, AGGREGATION_BATCH);
       metrics.stages.ingestion = (metrics.stages.ingestion ?? 0) + Date.now() - readAt;
-      if (!rows.length) break;
       const parseAt = Date.now();
       const raws = rows.map(rawContent);
       // A source is unchanged when its rules, directory, correction and raw JSON are unchanged. The raw
@@ -446,7 +446,7 @@ export class AggregationRepository {
       const versions=`${JSON.stringify(aggregationRules.version)},${JSON.stringify(CHANNEL_DIRECTORY_VERSION)}`;
       const corrections=raws.map(raw=>JSON.stringify(raw.legacyKind==='channel'?legacyCorrections[correctionKey(raw.playlistId,raw.legacyId)]??null:null));
       const fingerprints=corrections.map(correction=>`[${versions},${correction}]`);
-      const previousRows=await db.getAllAsync<{id:string;canonical_id:string;fingerprint:string;raw_json:string}>(`SELECT id,canonical_id,fingerprint,raw_json FROM aggregation_sources WHERE id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId));
+      const previousRows=raws.length?await db.getAllAsync<{id:string;canonical_id:string;fingerprint:string;raw_json:string}>(`SELECT id,canonical_id,fingerprint,raw_json FROM aggregation_sources WHERE id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId)):[];
       const previousById=new Map(previousRows.map(row=>[row.id,row]));
       const unchanged=raws.map((raw,i)=>{
         const previous=previousById.get(raw.sourceId);
@@ -462,6 +462,22 @@ export class AggregationRepository {
       const values = new Map(changed.map((raw,i)=>[raw.sourceId,processed.contents[i]!]));
       metrics.stages.workerRoundTrip = (metrics.stages.workerRoundTrip ?? 0) + Date.now() - normalizationAt;
       for (const [stage, duration] of Object.entries(processed.stages)) metrics.stages[stage] = (metrics.stages[stage] ?? 0) + duration;
+      return { batchRevision, rows, raws, rawJsons, fingerprints, previousById, unchanged, values };
+    };
+    let next = prepare(cursor);
+    while (true) {
+      const waitAt = Date.now();
+      let prepared = await next;
+      // A page prepared during the previous write may predate it: prepare again if that write
+      // moved the revision. A change made elsewhere still aborts, as before.
+      if (prepared.batchRevision !== expectedRevision) { prepared = await prepare(cursor); metrics.stages.prepareRetries = (metrics.stages.prepareRetries ?? 0) + 1; }
+      metrics.stages.waitPrepared = (metrics.stages.waitPrepared ?? 0) + Date.now() - waitAt;
+      const { batchRevision, rows, raws, rawJsons, fingerprints, previousById, unchanged, values } = prepared;
+      if (batchRevision !== expectedRevision) throw new Error('Catalog changed during aggregation');
+      if (!rows.length) break;
+      next = prepare(rows.at(-1)!.page_key);
+      // Settled later by `await next`; a write failure must not leave it unhandled meanwhile.
+      next.catch(() => undefined);
       const persist = async (tx: DB) => {
         if (await revision(tx) !== batchRevision) {
           await tx.runAsync("UPDATE aggregation_jobs SET cursor='',status='pending' WHERE id=1");
