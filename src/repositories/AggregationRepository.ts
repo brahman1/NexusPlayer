@@ -434,19 +434,22 @@ export class AggregationRepository {
     const clock=await db.getFirstAsync<{value:number}>('SELECT value FROM aggregation_presentation_clock WHERE id=1');
     const cacheKey=`canonical-overview:${kind}:${language}:${catalogParental.allowed()}`;
     const version=`${aggregationRules.version}:${clock?.value??0}`;
-    try{const cached=await db.getFirstAsync<{payload:string}>('SELECT payload FROM catalog_snapshots WHERE cache_key=? AND revision=?',cacheKey,version);if(cached){const parsed=JSON.parse(cached.payload) as CatalogOverview;if(Array.isArray(parsed.groups)&&Array.isArray(parsed.recent)&&Number.isFinite(parsed.total))return parsed;}}catch{/* Disposable cache only. */}
-    const categories = await db.getAllAsync<{ id: string; name: string; count: number }>(`SELECT COALESCE(category.merged_into,category.id) AS id,
-      CASE ? WHEN 'fr' THEN target.label_fr ELSE target.label_en END AS name,COUNT(DISTINCT c.id) AS count
+    try{const cached=await db.getFirstAsync<{payload:string}>('SELECT payload FROM catalog_snapshots WHERE cache_key=? AND revision=?',cacheKey,version);if(cached){const parsed=JSON.parse(cached.payload) as CatalogOverview;if(Array.isArray(parsed.groups)&&Array.isArray(parsed.platforms)&&Array.isArray(parsed.recent)&&Number.isFinite(parsed.total))return parsed;}}catch{/* Disposable cache only. */}
+    const all = await db.getAllAsync<{ id: string; name: string; count: number; axis: string }>(`SELECT COALESCE(category.merged_into,category.id) AS id,
+      CASE ? WHEN 'fr' THEN target.label_fr ELSE target.label_en END AS name,COUNT(DISTINCT c.id) AS count,target.axis AS axis
       FROM canonical_assignments a JOIN canonical_contents c ON c.id=a.canonical_id
       JOIN canonical_categories category ON category.id=a.category_id JOIN canonical_categories target ON target.id=COALESCE(category.merged_into,category.id)
       WHERE c.kind=? AND ${catalogParental.allowed()?'1=1':'c.adult=0'} AND category.hidden=0 AND target.hidden=0
       AND NOT EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)
       AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND s.available=1)
-      GROUP BY COALESCE(category.merged_into,category.id) ORDER BY COALESCE(category.merged_into,category.id)='other',count DESC,id LIMIT 32`, language, kind);
+      GROUP BY COALESCE(category.merged_into,category.id) ORDER BY COALESCE(category.merged_into,category.id)='other',count DESC,id LIMIT 64`, language, kind);
+    // Streaming-platform collections (`platform:netflix`) are shown apart from genres and themes.
+    const categories = all.filter(category => category.axis !== 'platform').slice(0, 32).map(({ axis: _axis, ...category }) => category);
+    const platforms = all.filter(category => category.axis === 'platform' && category.count >= 3).slice(0, 12).map(({ axis: _axis, ...category }) => ({ ...category, categoryIds: [category.id], preview: [] }));
     const groups = [];
     for (const category of categories) groups.push({ ...category, categoryIds: [category.id], preview: (await this.catalogPage(kind, { categoryId: category.id }, 0, 12)).items });
     const recent = await this.catalogPage(kind, { recent: true }, 0, 18);
-    const result={ total: recent.total, groups, collections: groups, recent: recent.items, themes: categories.map(c => ({ ...c, categoryIds: [c.id] })), countries: [] };
+    const result={ total: recent.total, groups, collections: groups, platforms, recent: recent.items, themes: categories.map(c => ({ ...c, categoryIds: [c.id] })), countries: [] };
     const after=await db.getFirstAsync<{value:number}>('SELECT value FROM aggregation_presentation_clock WHERE id=1');
     if(after?.value===clock?.value)await db.runAsync('INSERT INTO catalog_snapshots(cache_key,revision,payload) VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET revision=excluded.revision,payload=excluded.payload',cacheKey,version,JSON.stringify(result)).catch(()=>undefined);
     return result;

@@ -18,7 +18,7 @@ function localizedCard(card: CatalogCard): CatalogCard {
     return [category ? getAppLanguage() === 'fr' ? category.fr : category.en : id]; }).join(', ') || null };
 }
 export type CatalogPage = { items: CatalogCard[]; total: number };
-export type CatalogOverview = { total: number; groups: CatalogGroup[]; collections: CatalogGroup[]; recent: CatalogCard[]; themes?: CatalogFacet[]; countries?: CatalogFacet[] };
+export type CatalogOverview = { total: number; groups: CatalogGroup[]; collections: CatalogGroup[]; platforms?: CatalogGroup[]; recent: CatalogCard[]; themes?: CatalogFacet[]; countries?: CatalogFacet[] };
 export type CatalogPresentationOptions = { categoryLabelOverrides?: Record<string, string>; preferredCountries?: string[]; preferredThemes?: string[]; showRawCategories?: boolean };
 
 export function buildEditorialCollections(groups: CatalogGroup[]) {

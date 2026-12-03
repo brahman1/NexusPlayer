@@ -1,17 +1,17 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Platform, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { MediaPoster } from '../components/MediaCards';
 import { ActionButton, ContentRail, EmptyState, FilterChip, LoadingSkeleton, PageHeader, Panel } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { cachedOverview, CatalogRepository, staleOverview, type CatalogCard, type CatalogFilter, type CatalogGroup, type CatalogKind, type CatalogOverview } from '../repositories/CatalogRepository';
 import { WatchProgressRepository, type ContinueWatchingItem } from '../repositories/WatchProgressRepository';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
-import { colors, gradients, layout, radii, spacing } from '../theme/tokens';
+import { colors, layout, radii, spacing } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { preferences } from '../storage/preferences';
 import { CatalogTools } from '../components/CatalogTools';
+import { HeroCarousel, PlatformTile, type HeroSlide } from '../components/Showcase';
 
 const repository = new CatalogRepository();
 const progressRepository = new WatchProgressRepository();
@@ -109,15 +109,18 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
   const selectBrowse = useCallback((next: Browse) => setBrowse(next), []);
   const showGrid = Boolean(browse || query.trim());
   const recentTitle = kind === 'movie' ? tx('Films les plus récents · année de sortie', 'Newest movies · release year') : tx('Derniers titres importés', 'Recently imported titles');
-  const featured = overview?.recent[0];
+  // Showcase: the newest titles that have artwork.
+  const heroSlides: HeroSlide[] = (overview?.recent ?? []).filter((item) => item.available !== 0 && (item.backdropUrl || item.posterUrl)).slice(0, 5).map((item) => ({
+    key: item.id, eyebrow: kind === 'movie' ? tx('À L’AFFICHE DE VOS SOURCES', 'NOW IN YOUR SOURCES') : tx('NOUVELLES SÉRIES', 'NEW SERIES'), title: item.name,
+    description: item.plot, imageUrl: item.backdropUrl ?? item.posterUrl, meta: [item.year ? String(item.year) : null, item.genre?.split(',').slice(0, 2).join(', '), item.rating ? `★ ${item.rating.toFixed(1)}` : null],
+    primary: kind === 'movie' ? { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => router.push({ pathname: '/watch/movie/[id]', params: { id: item.id } }) } : { label: tx('Voir les épisodes', 'See episodes'), icon: 'albums-outline', onPress: () => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: item.id } }) },
+    secondary: kind === 'movie' ? { label: tx('Plus d’infos', 'More info'), icon: 'information-circle-outline', onPress: () => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: item.id } }) } : undefined,
+  }));
   const editorialGroups = preferences.getShowRawCategories() ? overview?.groups ?? [] : overview?.collections ?? [];
   const preferredCategoryIds = overview?.groups.filter((group) => group.preferred).flatMap((group) => group.categoryIds) ?? [];
   const header = <View style={styles.section}>
-    {featured && <View style={styles.hero}>
-      {(featured.backdropUrl || featured.posterUrl) && <Image accessible={false} source={{ uri: featured.backdropUrl || featured.posterUrl || undefined }} style={styles.heroArt} resizeMode="cover" />}
-      <LinearGradient colors={gradients.catalogHero} locations={[0, 0.42, 0.76, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
-      <View style={styles.heroCopy}><Text style={styles.eyebrow}>{tx('À DÉCOUVRIR', 'FEATURED')}</Text><Text style={styles.heroTitle} numberOfLines={3}>{featured.name}</Text><Text numberOfLines={3} style={styles.heroDescription}>{featured.plot ?? tx('Découvrez ce titre dans votre catalogue personnel.', 'Discover this title in your personal catalog.')}</Text><View style={styles.heroMeta}>{featured.year && <Text style={styles.metaPill}>{featured.year}</Text>}{featured.genre && <Text numberOfLines={1} style={styles.metaPill}>{featured.genre}</Text>}{featured.rating && <Text style={styles.metaPill}>★ {featured.rating.toFixed(1)}</Text>}</View><ActionButton label={tx('Voir la fiche', 'View details')} icon="information-circle-outline" onPress={() => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: featured.id } })} /></View>
-    </View>}
+    {heroSlides.length > 0 && <HeroCarousel slides={heroSlides} />}
+    {!!overview?.platforms?.length && <View style={styles.section}><Text style={styles.groupTitle}>{tx('Vos plateformes', 'Your platforms')}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontal}>{overview.platforms.map((platform) => <PlatformTile count={platform.count} key={platform.id} name={platform.name} onPress={() => setBrowse({ title: platform.name, filter: { categoryIds: platform.categoryIds } })} />)}</ScrollView></View>}
     <Text style={styles.muted}>{tx('Explorez vos sources par catégorie. Les nouveautés dépendent des informations fournies.', 'Explore your sources by category. New releases depend on the supplied information.')}</Text>
     <Panel style={styles.explorer}>
       <Text style={styles.explorerTitle}>{tx('Explorer selon vos envies', 'Explore your way')}</Text>
@@ -155,14 +158,6 @@ const styles = StyleSheet.create({
   grid: { gap: spacing.md, paddingBottom: 112 },
   muted: { color: colors.textMuted, fontSize: 14 },
   error: { color: colors.danger, fontSize: 14 },
-  hero: { borderRadius: radii.lg, backgroundColor: colors.surface, overflow: 'hidden', minHeight: 240 },
-  heroArt: { position: 'absolute', right: 0, top: 0, bottom: 0, width: '62%' },
-  heroCopy: { gap: spacing.md, padding: spacing.lg, width: '75%' },
-  heroTitle: { color: colors.text, fontSize: Platform.isTV ? 32 : 23, fontWeight: '900' },
-  heroDescription: { color: colors.textMuted, fontSize: 15, lineHeight: 22, maxWidth: 600 },
-  heroMeta: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  metaPill: { backgroundColor: 'rgba(7,10,15,0.72)', borderColor: colors.border, borderRadius: radii.pill, borderWidth: 1, color: colors.text, fontSize: 12, fontWeight: '800', maxWidth: 260, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
-  eyebrow: { color: colors.emeraldStrong, fontSize: 12, fontWeight: '900', letterSpacing: 2 },
   explorer: { gap: spacing.md, overflow: 'hidden' },
   explorerTitle: { color: colors.text, fontSize: Platform.isTV ? 24 : 20, fontWeight: '900' },
   facetLabel: { color: colors.emeraldStrong, fontSize: 11, fontWeight: '900', letterSpacing: 1.4, marginTop: spacing.sm },

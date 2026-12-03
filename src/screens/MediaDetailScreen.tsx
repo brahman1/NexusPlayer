@@ -127,10 +127,11 @@ export function MediaDetailScreen() {
 const styles = StyleSheet.create({
   container: { gap: spacing.lg, padding: spacing.xl,paddingBottom:80 },
   containerCompact: { gap: spacing.md, padding: 20 },
-  hero: { minHeight: Platform.isTV ? 420 : 330, overflow: 'hidden' },
+  hero: { minHeight: Platform.isTV ? 400 : 330, overflow: 'hidden', padding: 0 },
   heroCompact: { minHeight: 430 },
-  heroArt: { bottom: 0, height: '100%', position: 'absolute', right: 0, top: 0, width: '68%' },
-  heroCopy: { gap: spacing.md, justifyContent: 'center', maxWidth: 720, minHeight: Platform.isTV ? 370 : 280, width: '72%' },
+  // Artwork across the whole header; the gradient keeps the text side readable.
+  heroArt: { bottom: 0, height: '100%', left: 0, position: 'absolute', right: 0, top: 0, width: '100%' },
+  heroCopy: { gap: spacing.md, justifyContent: 'center', maxWidth: 760, minHeight: Platform.isTV ? 400 : 330, padding: Platform.isTV ? spacing.xxl : spacing.lg, width: '72%' },
   heroCopyCompact: { justifyContent: 'flex-end', minHeight: 380, width: '100%' },
   eyebrow: { color: colors.emeraldStrong, fontSize: 12, fontWeight: '900', letterSpacing: 2 },
   title: { color: colors.text, fontSize: Platform.isTV ? 44 : 32, fontWeight: '900', letterSpacing: -1.2 },
