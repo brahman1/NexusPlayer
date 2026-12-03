@@ -5,7 +5,8 @@
 ```bash
 npm run bench:import                                   # volume de référence (scale=1)
 node scripts/bench-import.cjs 0.05                     # contrôle rapide (5 %)
-node scripts/bench-import.cjs 0.25 --max-calls 300000  # seuil CI (appels déterministes)
+node scripts/bench-import.cjs 0.25 --max-calls 8000  # seuil CI (appels déterministes, 6 301 mesurés)
+node scripts/verify-aggregation-equivalence.cjs <réf-git>  # mêmes identités/sources/genres qu'une version de référence
 ```
 
 Catalogue Xtream synthétique et déterministe (titres de 3 mots parmi 60, quelques doublons
@@ -19,16 +20,18 @@ l'indicateur principal ; la durée PC ne sert qu'à comparer deux versions entre
 
 ## Résultats PC (Node 22.14, scale=1)
 
-| | Départ J0 (`e3ae059`) | J1 étape 1 | Écart |
-|---|---:|---:|---:|
-| Appels import | 408 866 | 938 | −99,8 % |
-| Appels agrégation | 2 047 232 | 1 034 345 | −49 % |
-| **Appels totaux** | **2 456 098** | **1 035 283** | **−58 %** |
-| Durée import | 12,3 s | 8,0 s | −35 % |
-| Durée agrégation | 97,2 s | 65,4 s | −33 % |
-| **Durée totale** | **109 s** | **73 s** | **−33 %** |
-| Tas JS en fin de mesure | 98 Mo | 118 Mo | |
-| Propositions de fusion | 765 | 765 | identique |
+| | Départ J0 (`e3ae059`) | J1 étape 1 | J1 étape 3 | Écart total |
+|---|---:|---:|---:|---:|
+| Appels import | 408 866 | 938 | 940 | −99,8 % |
+| Appels agrégation | 2 047 232 | 1 034 345 | 24 640 | −98,8 % |
+| **Appels totaux** | **2 456 098** | **1 035 283** | **25 580** | **−99,0 %** |
+| Durée import | 12,3 s | 8,0 s | 8–11 s | |
+| Durée agrégation | 97,2 s | 65,4 s | 27,0 s | −72 % |
+| **Durée totale** | **109 s** | **73 s** | **38 s** | **−65 %** |
+| Tas JS en fin de mesure | 98 Mo | 118 Mo | 170 Mo | |
+| Propositions de fusion | 765 | 765 | 765 | identique |
+
+Les durées PC varient de ±30 % d'une exécution à l'autre ; les appels sont exacts.
 
 Référence appareil connue (`docs/NEXT_STEPS.md`) : import seul ≈ 338 s sur émulateur Android
 en debug. **Non remesuré sur émulateur après J1 étape 1.**
@@ -59,17 +62,30 @@ en debug. **Non remesuré sur émulateur après J1 étape 1.**
 | Live disponible | après l'import complet (12,3 s) | **1,9 s** |
 | Import complet | 12,3 s | 8,3 s |
 
+## J1 étape 3 — écritures d'agrégation par lot
+
+- `AggregationBatch` : identités, sources et genres d'un lot de 128 contenus sont écrits en
+  quelques requêtes multi-lignes à la fin du lot, au lieu de ~5 requêtes par contenu.
+- Les candidats au dédoublonnage et les identités probables sont lus en une requête par lot ;
+  les lectures suivantes superposent les écritures en attente, dans l'ordre exact des index
+  SQLite remplacés : les décisions de fusion restent identiques.
+- Genres : opérations rejouées par identité dans l'ordre d'origine ; le lot est vidé avant
+  qu'une source quitte une identité dont les genres sont en attente.
+- Restent immédiats (rares) : épisodes M3U, favoris et reprises, remplacement d'identité.
+- Filet de sécurité : `scripts/verify-aggregation-equivalence.cjs` compare toutes les tables
+  produites avec une version git de référence (doublons, M3U, épisodes, état utilisateur,
+  renommages, suppressions, nouvelle source). Identique à `46764aa`.
+
 ## Reste à gagner (J1 suite)
 
-- Agrégation : ~4 écritures + 1 lecture par contenu restent (identité, source, genres).
-  Prochaine étape : écritures différées par lot avec superposition mémoire pour le dédoublonnage.
-- Mesure réelle sur émulateur Android (réseau + pont natif).
+- Mesure réelle sur émulateur Android (réseau + pont natif) : le pont ne devrait plus dominer.
+- Normalisation (worker) et JSON : désormais la majorité du temps PC restant.
 
 ## Cibles J1
 
 | Indicateur | Départ | Actuel | Cible |
 |---|---:|---:|---:|
-| Appels SQLite totaux (scale=1) | 2,46 M | 1,04 M | < 250 k |
-| Total PC (scale=1) | 109 s | 73 s | < 20 s |
+| Appels SQLite totaux (scale=1) | 2,46 M | **25,6 k** ✅ | < 250 k |
+| Total PC (scale=1) | 109 s | 38 s | < 20 s |
 | Live navigable (émulateur) | > 338 s | à mesurer | < 15 s |
 | Catalogue complet (émulateur) | > 338 s | à mesurer | < 60 s |
