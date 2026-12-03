@@ -12,6 +12,7 @@ import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import type { CatalogOverview } from './CatalogRepository';
 import { parseContentSearchIntent } from '../services/contentTaxonomy';
 import { perfMark } from '../services/perfMarkers';
+import { NORMALIZE_PAYLOAD_FIELDS } from '../aggregation/normalize';
 
 type DB = Awaited<ReturnType<typeof getDatabase>>;
 type Row = { id: string; playlist_id: string; name: string; kind: RawContent['legacyKind']; category: string; source_kind: string;
@@ -25,6 +26,8 @@ let pending: Promise<AggregationMetrics> | null = null;
 let lastMetrics = emptyMetrics();
 let lastRevision = '';
 let lastProgressAt=0;
+// Rows per transaction: fixed per-batch costs (worker hop, lookups, yield) dominate on devices.
+const AGGREGATION_BATCH = 512;
 const pause = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 const tmdbGenreIds:Record<number,string>={28:'action',12:'adventure',16:'animation',35:'comedy',80:'crime',99:'documentary',18:'drama',10751:'family',14:'fantasy',36:'history',27:'horror',10402:'music',9648:'thriller',10749:'romance',878:'scifi',53:'thriller',10752:'war',10759:'action',10762:'kids',10765:'scifi',10768:'war'};
 async function assignVerifiedGenres(db:DB,id:string,genres:unknown){
@@ -199,6 +202,7 @@ class AggregationBatch {
       json, 'unresolved', value.adult ? 1 : 0, pending?.[12] ?? now, now]);
     this.dirty.set(id, { rid: before?.rid ?? this.nextRid++, id, kind: before?.kind ?? value.kind, search_key: value.key, release_year: value.year,
       parent_id: parent, season_number: value.season, episode_number: value.episode, episode_end: value.episodeEnd, metadata_json: json });
+    return json;
   }
   identify(id: string) { this.identified.add(id); }
   async source(values: Bind[], previousCanonical: string | null) {
@@ -367,7 +371,7 @@ export class AggregationRepository {
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           const startedAt = Date.now(), metrics = await this.rebuild();
-          if (metrics.processed) perfMark('aggregation', startedAt, { processed: metrics.processed, unchanged: metrics.unchanged, proposed: metrics.proposed });
+          if (metrics.processed) perfMark('aggregation', startedAt, { processed: metrics.processed, unchanged: metrics.unchanged, proposed: metrics.proposed, ...metrics.stages });
           return metrics;
         }
         catch (error) { if (!(error instanceof Error) || error.message !== 'Catalog changed during aggregation' || attempt === 2) throw error; }
@@ -396,18 +400,24 @@ export class AggregationRepository {
       const batchRevision = await revision(db);
       if (batchRevision !== expectedRevision) throw new Error('Catalog changed during aggregation');
       const readAt = Date.now();
-      const rows = await page(db, cursor, 128);
+      const rows = await page(db, cursor, AGGREGATION_BATCH);
       metrics.stages.ingestion = (metrics.stages.ingestion ?? 0) + Date.now() - readAt;
       if (!rows.length) break;
       const parseAt = Date.now();
       const raws = rows.map(rawContent);
-      const fingerprints=raws.map(raw=>JSON.stringify([aggregationRules.version,CHANNEL_DIRECTORY_VERSION,raw,raw.legacyKind==='channel'?legacyCorrections[correctionKey(raw.playlistId,raw.legacyId)]:null]));
+      // Each raw is serialized once: the same text is its stored raw_json and part of its fingerprint
+      // (identical to JSON.stringify([version, directory, raw, correction])).
+      const rawJsons=raws.map(raw=>JSON.stringify(raw));
+      const fingerprintHead=`[${JSON.stringify(aggregationRules.version)},${JSON.stringify(CHANNEL_DIRECTORY_VERSION)},`;
+      const fingerprints=raws.map((raw,i)=>`${fingerprintHead}${rawJsons[i]},${JSON.stringify(raw.legacyKind==='channel'?legacyCorrections[correctionKey(raw.playlistId,raw.legacyId)]??null:null)}]`);
       const previousRows=await db.getAllAsync<{id:string;canonical_id:string;fingerprint:string}>(`SELECT id,canonical_id,fingerprint FROM aggregation_sources WHERE id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId));
       const previousById=new Map(previousRows.map(row=>[row.id,row]));
       const changed=raws.filter((raw,i)=>previousById.get(raw.sourceId)?.fingerprint!==fingerprints[i]);
       metrics.stages.parsing = (metrics.stages.parsing ?? 0) + Date.now() - parseAt;
       const normalizationAt = Date.now();
-      const processed = changed.length?await normalizeOffThread(changed, aggregationRules):{contents:[],stages:{normalization:0,classification:0}};
+      // The worker gets only the payload fields normalization reads: far smaller thread copies.
+      const workerInput = changed.map(raw => ({ ...raw, payload: Object.fromEntries(NORMALIZE_PAYLOAD_FIELDS.flatMap(field => raw.payload[field] === undefined ? [] : [[field, raw.payload[field]]])) }));
+      const processed = changed.length?await normalizeOffThread(workerInput, aggregationRules):{contents:[],stages:{normalization:0,classification:0}};
       const values = new Map(changed.map((raw,i)=>[raw.sourceId,processed.contents[i]!]));
       metrics.stages.workerRoundTrip = (metrics.stages.workerRoundTrip ?? 0) + Date.now() - normalizationAt;
       for (const [stage, duration] of Object.entries(processed.stages)) metrics.stages[stage] = (metrics.stages[stage] ?? 0) + duration;
@@ -524,13 +534,14 @@ export class AggregationRepository {
           if (raw.tvgId) value.metadata.epg = { value: raw.tvgId, origin: 'provider', confidence: 90, verified: false };
           if (!previous && canonicalId === `canonical:${raw.sourceId}`) metrics.created++;
           if (!decision.apply || !previous) metrics.unresolved++;
-          await batch.canonical(canonicalId, value, parent, verified);
+          // Nothing changes `value` between here and the source row: one serialization serves both.
+          const valueJson = await batch.canonical(canonicalId, value, parent, verified);
           if (reference) batch.identify(canonicalId);
           // M3U episodes read and write series sources directly: apply pending writes first.
           if (raw.legacyKind === 'channel' && value.kind === 'episode') await batch.flush();
           const legacy = await materializeM3u(tx, raw, value, canonicalId, parent);
           await batch.source([raw.sourceId, raw.playlistId, raw.legacyKind, raw.legacyId, legacy.kind, legacy.id, raw.providerId, canonicalId,
-            JSON.stringify(raw), JSON.stringify(value), JSON.stringify(decision), fingerprint], previousCanonical);
+            rawJsons[i]!, valueJson, JSON.stringify(decision), fingerprint], previousCanonical);
           batch.assign(canonicalId, { type: 'delete', keepTmdb: !override?.genres });
           // Genres of every available source of this identity, read and written in one statement.
           if (override?.genres) batch.assign(canonicalId, { type: 'explicit', genres: override.genres, origin: 'user', confidence: raw.genre ? 90 : 60 });
@@ -559,7 +570,9 @@ export class AggregationRepository {
       else await db.withTransactionAsync(() => persist(db));
       metrics.stages.indexation = (metrics.stages.indexation ?? 0) + Date.now() - indexAt;
       cursor = rows.at(-1)!.page_key;
+      const yieldAt = Date.now();
       await pause();
+      metrics.stages.yield = (metrics.stages.yield ?? 0) + Date.now() - yieldAt;
     }
     // Materializing M3U creates legacy VOD rows; stamp the actual resulting clock.
     if (await revision(db) !== expectedRevision) throw new Error('Catalog changed during aggregation');

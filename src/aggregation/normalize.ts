@@ -1,5 +1,9 @@
 import type { AggregationConfig, Metadata, NormalizedContent, RawContent } from './models';
 
+// Provider payload fields read by normalizeBatch: the worker only receives these (smaller copies).
+export const NORMALIZE_PAYLOAD_FIELDS = ['tvg-language', 'language', 'tvg-country', 'country', 'stream_type', 'tvg-type', 'type', 'is_adult',
+  'edition', 'tmdb_id', 'tmdb-id', 'tmdb', 'original_title', 'original_name', 'plot', 'director', 'cast', 'production_countries', 'duration', 'rating', 'releaseDate'] as const;
+
 /** Self-contained worklet: no native modules, clocks, HTTP, global mutable state or UI work. */
 export function normalizeBatch(records: RawContent[], config: AggregationConfig): NormalizedContent[] {
   'worklet';
@@ -7,6 +11,11 @@ export function normalizeBatch(records: RawContent[], config: AggregationConfig)
   const number = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null;
   const text = (v: unknown) => typeof v === 'string' ? v.trim() : '';
   const suffixes = [...config.suffixes, ...Object.keys(config.languages)].sort((a, b) => b.length - a.length);
+  const upperSuffixes = suffixes.map(suffix => suffix.toUpperCase());
+  const countryNames:Record<string,string>={FRANCE:'FR',ALGERIA:'DZ',ALGERIE:'DZ',MOROCCO:'MA',MAROC:'MA',TUNISIA:'TN',TUNISIE:'TN',TURKEY:'TR',TURQUIE:'TR',USA:'US',UK:'GB','UNITED STATES':'US','UNITED KINGDOM':'GB',GERMANY:'DE',ALLEMAGNE:'DE',SPAIN:'ES',ESPAGNE:'ES',ITALY:'IT',ITALIE:'IT'};
+  const folderLanguageKeys = Object.keys(config.languages).filter(k=>!config.languages[k]?.startsWith('sub:')&&config.languages[k]!=='multi');
+  // Categories repeat across a batch: the folder language is computed once per category.
+  const folderLanguages = new Map<string, string | undefined>();
   return records.map(raw => {
     const trace: NormalizedContent['trace'] = [];
     const metadata: Record<string, Metadata<unknown>> = {};
@@ -17,11 +26,12 @@ export function normalizeBatch(records: RawContent[], config: AggregationConfig)
     let language: string | null = config.languages[suppliedLanguage.toUpperCase()]??(/^[a-z]{2,3}(?:-[a-z]{2})?$/i.test(suppliedLanguage)?suppliedLanguage.toLowerCase():null);
     if(language?.startsWith('sub:')||language==='multi')language=null;
     const suppliedCountry=text(raw.payload['tvg-country']??raw.payload.country??raw.country);
-    const countryNames:Record<string,string>={FRANCE:'FR',ALGERIA:'DZ',ALGERIE:'DZ',MOROCCO:'MA',MAROC:'MA',TUNISIA:'TN',TUNISIE:'TN',TURKEY:'TR',TURQUIE:'TR',USA:'US',UK:'GB','UNITED STATES':'US','UNITED KINGDOM':'GB',GERMANY:'DE',ALLEMAGNE:'DE',SPAIN:'ES',ESPAGNE:'ES',ITALY:'IT',ITALIE:'IT'};
     let country: string | null = countryNames[suppliedCountry.toUpperCase()]??(/^[a-z]{2}$/i.test(suppliedCountry)?suppliedCountry.toUpperCase():null);
     const folderLocale=raw.category.match(/^\s*[#*|\s]*(?:\[([A-Z]{2})\]|([A-Z]{2})\s*[|:])/);
     if(folderLocale){const tag=folderLocale[1]??folderLocale[2]!;if(tag==='AR'&&!language){language='ar';metadata.language={value:'ar',origin:'folder',confidence:50,verified:false};}else if(tag!=='AR'&&!country){country=tag==='UK'?'GB':tag;metadata.country={value:country,origin:'folder',confidence:50,verified:false};}}
-    if(!language){const folderLanguage=Object.keys(config.languages).filter(k=>!config.languages[k]?.startsWith('sub:')&&config.languages[k]!=='multi').find(k=>` ${raw.category.toUpperCase().replace(/[^\p{L}\p{N}]+/gu,' ')} `.includes(` ${k} `));if(folderLanguage){language=config.languages[folderLanguage]!;metadata.language={value:language,origin:'folder',confidence:50,verified:false};}}
+    if(!language){
+      if(!folderLanguages.has(raw.category)){const folder=` ${raw.category.toUpperCase().replace(/[^\p{L}\p{N}]+/gu,' ')} `;folderLanguages.set(raw.category,folderLanguageKeys.find(k=>folder.includes(` ${k} `)));}
+      const folderLanguage=folderLanguages.get(raw.category);if(folderLanguage){language=config.languages[folderLanguage]!;metadata.language={value:language,origin:'folder',confidence:50,verified:false};}}
     let year = number(raw.year, 1800, 2199);
     let season = number(raw.season, 0, 999), episode = number(raw.episode, 1, 99999), episodeEnd: number | null = null;
     let seriesTitle: string | null = null;
@@ -64,10 +74,12 @@ export function normalizeBatch(records: RawContent[], config: AggregationConfig)
     let scanning = true;
     while (scanning) {
       scanning = false;
-      for (const suffix of suffixes) {
+      // The title only changes right before `break`, so its cleaned end is computed once per pass.
+      const end = title.toUpperCase().replace(/[\s\])#|]+$/g, '');
+      for (let s = 0; s < suffixes.length; s++) {
+        const suffix = suffixes[s]!;
         if (title.length <= suffix.length) continue; // '4K', 'MULTI' etc. can themselves be legitimate titles.
-        const end = title.toUpperCase().replace(/[\s\])#|]+$/g, '');
-        if (end.endsWith(suffix.toUpperCase())) {
+        if (end.endsWith(upperSuffixes[s]!)) {
           const start = end.length - suffix.length;
           if (start > 0 && /[\s.([_-]/.test(end[start - 1]!)) {
             const tag = config.languages[suffix.toUpperCase()];

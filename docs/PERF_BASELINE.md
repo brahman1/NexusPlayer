@@ -100,7 +100,36 @@ depuis l'appui sur « Connecter ».
 - Écran Live : pendant 20 à 50 s après l'import, il affiche « Ajoutez une source » au lieu d'un
   état de chargement (le catalogue Live se construit). Aucun plantage pendant la mesure.
 
+## Indexation sur appareil — 3 décembre 2026 (suite)
+
+Même scénario émulateur (release, données vidées). Le marqueur `perf:import:aggregation`
+donne maintenant le temps par étape.
+
+| Étape (émulateur) | Mesure 1 | Lots de 512 | + normalisation optimisée |
+|---|---:|---:|---:|
+| **Indexation totale** | **327 s** | **274 s** | **205 s** |
+| Aller-retour worker (total) | non mesuré | 128,8 s | 64,7 s |
+| ↳ normalisation | non mesuré | 64,0 s | 14,3 s |
+| ↳ classification | non mesuré | 20,0 s | 7,9 s |
+| Écritures du lot (indexation) | non mesuré | 112,5 s | 106,7 s |
+| Lecture des pages + parsing | non mesuré | 19,5 s | 21,0 s |
+| Pauses entre lots | non mesuré | 7,1 s | 7,2 s |
+| Propositions de fusion | 765 | 765 | 765 |
+
+- Lots de 512 contenus au lieu de 128 : 3× moins d'appels SQLite (2 029 à l'échelle 25 %).
+- Normalisation : la fin nettoyée du titre est calculée une fois par passage (au lieu d'une fois
+  par suffixe), tables constantes sorties de la boucle, langue de dossier mémorisée par catégorie.
+- Classification : genres fournis et genres de dossier mémorisés par texte dans le lot.
+- Le worker ne reçoit plus que les champs du payload lus par la normalisation.
+- Chaque contenu brut et chaque contenu normalisé ne sont sérialisés en JSON qu'une fois
+  (non encore remesuré sur l'émulateur).
+- Vérifié : équivalence complète des tables, et 10 771 contenus normalisés/classés identiques
+  entre l'ancien et le nouveau code.
+
 ## Reste à gagner (J1 suite)
+
+- Écritures du lot : ~107 s sur appareil (JSON volumineux, `json_each` des genres).
+- Copie entre threads : ~43 s d'aller-retour worker hors calcul.
 
 - Agrégation sur appareil (327 s) : profiler la normalisation et les décisions de fusion.
 - Films/séries : 78 s pour 131 k films → écriture et validation JSON à profiler.
