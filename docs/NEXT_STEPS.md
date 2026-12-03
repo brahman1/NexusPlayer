@@ -1,5 +1,319 @@
 # Reprise immédiate du développement
 
+## Conflits d'écriture SQLite — 6 novembre 2026
+
+- Le message « base occupée » a révélé un défaut distinct des collisions d'IDs :
+  les transactions exclusives sur connexions différentes n'ordonnaient pas les
+  écritures de l'indexation, de l'import et de l'interface.
+- `storage/databaseWrites.ts` : file partagée par toutes les connexions pour
+  `runAsync`, `execAsync` et `withExclusiveTransactionAsync`, appliquée après les
+  migrations. Les lectures restent disponibles. Une erreur ne bloque pas la file.
+- Transactions M3U, EPG, épisodes, favoris, reprises, démo et suppression de source
+  converties vers la connexion exclusive fournie au callback. Les helpers M3U et
+  les requêtes préparées EPG utilisent cette même connexion (pas de retour à la file
+  depuis une transaction, ce qui provoquerait un interblocage).
+- Validation : campagne complète 70 suites / 349 tests ; deux doubles de test
+  adaptés à l'API exclusive puis leurs 3 tests relancés avec succès (les 347 autres
+  avaient réussi). TypeScript, ESLint et scénario SQLite sync/rollback validés.
+- `scripts/verify-native-writes.cjs` : véritable SQLite Android, base de test séparée
+  supprimée après contrôle. Ordre observé `begin,end,ui`, rollback vérifié, écriture
+  suivante réussie. Application redémarrée complètement sans effacer ses données.
+- Reste à confirmer : nouvelle tentative d'import utilisateur dans le formulaire ;
+  ce test de concurrence ne remplace pas un import complet simultané à l'indexation.
+
+## Import SQLite Xtream — 6 novembre 2026
+
+- Diagnostic suivant dans le vrai runtime Android : deux collisions entre les IDs
+  de films d'une nouvelle source de test et ceux de la source déjà installée.
+  Un doublon natif reproduit exactement le wrapper `NativeStatement.finalizeAsync` ;
+  le détail `UNIQUE constraint failed` était caché par la troncature du message.
+- Nouvelles sources Xtream : IDs `playlist2_*`, identités des contenus sans hash court,
+  distinctes par source/type/fournisseur. Les sources historiques gardent leurs IDs
+  pour préserver favoris, épisodes et reprises. Import/sync/résolution d'épisodes alignés.
+- `withPreparedStatements` libère aussi une préparation partielle, ferme séquentiellement
+  et conserve l'erreur initiale. Une requête de métadonnées est réutilisée, plutôt que
+  préparer/exécuter/fermer par fiche. Même correction sur la synchronisation exclusive.
+- Les causes SQLite reconnues sont traduites FR/EN sans afficher les paramètres privés.
+- Contrôles supplémentaires : 6 suites / 24 tests ciblés ; TS, ESLint et scénario
+  SQLite réel de synchronisation/rollback validés. Test natif de doublon reproduit,
+  puis insertion de deux identités par source réussie.
+- Import complet dans SQLite Android natif, en mémoire isolée : 44 167 chaînes,
+  131 030 films et 28 335 séries en 337 753 ms (~5 min 38, émulateur/debug).
+  Deux sources v2 supplémentaires avec les mêmes 2 contenus/type importées :
+  44 171 chaînes / 131 034 films / 28 339 séries ; zéro erreur de clé étrangère.
+  La durée native reste à optimiser ; ce contrôle n'est pas une promesse de rapidité
+  sur appareil réel. Aucune donnée utilisateur effacée. Retenter l'import depuis
+  le formulaire conservé ; une source déjà installée doit plutôt être actualisée.
+
+- `XtreamImportRepository` : connexion exclusive pour l'import complet, préparation,
+  exécution et fermeture sur cette même connexion. Le fallback de test reste transactionnel.
+- Premier correctif de fermeture des quatre statements remplacé par le gestionnaire
+  de requêtes partagé décrit ci-dessus (inclut les écritures des métadonnées/source).
+- Contrôles : 2 suites / 3 tests ciblés, scénario SQLite de synchronisation/rollback,
+  TypeScript et ESLint réussis.
+- Import complet réel dans SQLite en mémoire : 44 167 chaînes, 131 030 films,
+  28 335 séries, zéro erreur de clé étrangère, ~84 s sur PC (VM de validation incluse).
+  `scripts/verify-real-xtream-import.cjs` requiert des variables NEXUS_TEST_* explicites,
+  ne conserve pas de base et n'affiche que des compteurs/classes d'erreur.
+- Le message natif tronqué ne prouve pas la contrainte d'origine. Disque émulateur :
+  ~2,7 Go disponibles lors du contrôle. Nouvelle tentative native à confirmer après correctif.
+
+## Correctif gros catalogues Xtream — 6 novembre 2026
+
+- Correctif suivant du délai : suppression de l'attente systématique par bloc réseau.
+  Le parseur rend la main selon un budget CPU de 8 ms, plutôt qu'à chaque petit bloc.
+  Surveillance d'inactivité de 60 s et plafond total de 5 min pour les grandes réponses ;
+  un seul timer d'inactivité consulte la dernière progression (pas un timer par bloc).
+- Tests ciblés actualisés : 3 suites / 28 tests, TS/lint réussis.
+- Contrôle réel autorisé du fournisseur, sur PC le 6 novembre : lecture complète et
+  parsing de 44 167 chaînes (1,23 s), 131 030 films (6,35 s), 28 335 séries (1,96 s).
+  Compteurs uniquement, aucun nom/URL/identifiant privé enregistré dans ce rapport.
+  Il ne s'agit pas d'une mesure native de l'émulateur ni d'un test de lecture vidéo.
+
+- Limite des réponses Live/VOD/séries : 128 Mio au lieu de 25 Mio, 250 000 entrées
+  maximum, enregistrement JSON borné à 128 K caractères (cohérent avec la rétention).
+- `streamingCatalogJson.ts` décode les objets progressivement par tranches de 64 Kio,
+  rend la main entre tranches et rejette les réponses tronquées ou malformées.
+  Les six appels de catalogue sont successifs ; délais actualisés ci-dessus.
+  Les limites M3U/EPG et les données existantes ne sont pas modifiées.
+- Tests ciblés : 3 suites / 26 tests, dont un vrai corps JSON >25 Mio, UTF-8 découpé,
+  dépassement avec/sans Content-Length et intégrité des réponses. TS/lint validés.
+- Serveur de test local 8082 : utiliser IPv4 (`NODE_OPTIONS=--dns-result-order=ipv4first`),
+  car `--localhost` avait lié IPv6 seul et provoqué un EOF avec `adb reverse`.
+- Reste à confirmer : import et persistance complets dans l'émulateur après nouvelle tentative.
+
+## Agrégation Live / films / séries — 6 novembre 2026 — ÉTAT ACTUEL
+
+- Lire `docs/AGGREGATION_ENGINE.md` et `docs/AGGREGATION_FILES.md` ; ne pas refaire
+  l'audit. Migration additive V15, moteur pur versionné et runtime Worklets existant.
+- Réalisé : données brutes distinctes des identités et sources, parsing/décodage M3U
+  hors UI, classification multigenre, barrières anti-fusion, suggestions et validation,
+  identités persistantes, M3U films/séries/saisons/épisodes et cas inconnus/spéciaux.
+- Réalisé : favoris et reprise canoniques, une reprise par série, sources préférées,
+  fusion/séparation de fournisseurs avec épisodes, conservation après renommage de
+  dossier/retrait du premier épisode et changement d'identifiant fournisseur prouvé.
+- Réalisé : filtres indépendants, catégories personnelles, corrections prioritaires
+  et réinitialisables, état non identifié, notices FR/EN, contrôle parental et export
+  de qualité sans noms/URLs privés. Palette et composants de navigation conservés.
+- Réalisé : cache persistant des rayons, parcours SQLite indexés, empreintes et
+  checkpoints. L'incrémental ne renormalise que les entrées changées, mais balaie
+  encore les empreintes par lots. Aucune promesse de latence nulle.
+- TMDB : adaptateur/cache/quotas/backoff et attribution conditionnelle implémentés,
+  testés avec transport simulé. **Désactivé en réel** sans accès/licence et logo approuvés.
+- Validation : suite globale 65 suites / 327 tests ; contrôles ciblés finaux et SQLite
+  supplémentaires ; TS/lint propres ; exports Hermes mobile et TV (pas des binaires signés).
+  Les résultats et limites des mesures 50 000 entrées sont dans le rapport.
+- Prochain travail nécessitant des informations/environnements supplémentaires :
+  corpus réel autorisé anonymisé avec validation des correspondances, mesure de précision
+  réelle (objectif 95 % non démontré), vérification Worklets/focus/mémoire sur appareils,
+  puis nouveaux builds de test. Les anciens installateurs/TestFlight n'incluent pas ce lot.
+- Aucun push, envoi store ni publication du site dans cette mission. Les changements
+  antérieurs non commités sont préservés. Sauvegarde des sources avant refonte dans
+  `release/NexusPlayer-before-aggregation-2026-11-06`, sans base utilisateur ni secrets.
+
+## Catalogue Live — 2 novembre 2026 — PRIORITÉ ACTUELLE
+
+- Lire `docs/LIVE_DISCOVERY_2026-11-02.md` pour le périmètre et les limites du lot.
+- Implémenté : référentiel local versionné, éditions/langues/EPG séparés, provenance
+  des indices, langue non déduite du pays, filtres contextuels, Regarder/Explorer,
+  corrections personnelles persistantes/restauration et sélection par lectures récentes.
+- Validation : 61 suites / 258 tests, TypeScript, ESLint, fixtures SQLite Live
+  45 001 flux / 22 501 fiches et films/séries 2 505 + 2 505 ; conservation et
+  restauration des corrections personnelles après actualisation vérifiées.
+  Compilations Hermes finales iOS et Android TV réussies ; cohérence du nom
+  personnalisé dans le lecteur vérifiée par 12 tests ciblés supplémentaires.
+- Les binaires livrés le 1er novembre et TestFlight 6 ne comprennent pas ce lot.
+  Un nouveau build est nécessaire après validation ; pas d’envoi automatique.
+- Étendre le référentiel sur des exemples réels anonymisés, vérifier l’interface
+  sur téléphones/tablettes et TV physiques, mesurer la fluidité native.
+- L’état TestFlight confirmé le 1er novembre : build 6 soumis à la revue bêta,
+  groupe amis avec Amias, instructions démo et FR/EN enregistrées, notification
+  après approbation activée. Reconsulter Apple avant d’annoncer son état actuel.
+
+## Livraison demandée — 1er novembre 2026 — PRIORITÉ ACTUELLE
+
+- Lire d'abord `docs/RELEASE_2026-11-01.md` ; ne pas refaire les audits précédents.
+- Édition locale gratuite, coordonnées Brainfor / France / contact@brainfor.net.
+  Le propriétaire refuse la publication du site : documents seulement, notices
+  dans l'app, pas de liens vers l'ancien site privé (401).
+- Validé : 59 suites / 247 tests, TypeScript, ESLint, Doctor 21/21, installation
+  propre isolée, routage corrigé, SQLite et quatre exports Hermes mobile/TV.
+- Correctifs sécurité : Zod applicatif 4.6.7, node-forge 1.4.2 et décodeur officiel
+  0.5.1 via adaptateur CommonJS portable ; inventaire runtime Android contrôlé.
+  Réserves d'outillage restantes documentées, aucune suppression d'avis d'audit.
+- Trois binaires Release terminés et récupérés : Android mobile AAB (5), Android
+  TV AAB (6), iPhone/iPad IPA (6). Manifestes/ELF 16 Ko/bundletool contrôlés ;
+  limites et avertissements de signature consignés dans le dossier de livraison.
+- Apple TV : échec du profil iOS non compatible tvOS. Le propriétaire réalise
+  lui-même la signature ; profil local et credentials.json.example préparés.
+- Restent : acceptation des binaires en piste interne, validation physique,
+  URL publique de confidentialité et finalisation légale/store. Aucun envoi aux
+  stores ni publication du site ; cloud et achats non activés.
+- Sources remises avec manifeste sans secrets. Pas de push/commit automatique.
+
+## Candidate technique — 23 octobre 2026 — lire en premier
+
+- Dernier lot : pagination Live complète par 1 024 métadonnées, snapshots validés
+  en profondeur, normalisations réutilisées ; fixture 45 001 flux : index initial
+  1 458 ms / restauration 101 ms sur PC, pas une mesure native.
+- Dernier lot : fin d'épisode VLC résistante aux erreurs SQLite, commandes sûres,
+  toolbar plein écran paysage compacte FR/EN, auto-masquage suspendu pendant les
+  réglages/glissements, hauteur native bornée et focus TV toujours visible.
+- Dernier lot : compte/API HTTPS bornés et validés, erreurs/résultats tardifs gérés,
+  prix et promesses commerciales non branchés retirés ; liens natifs malformés filtrés.
+- Validation actuelle : 57 suites / 241 tests, TS/lint et fixtures SQLite réussis.
+  Image réelle de films/épisode légaux et seek Sintel contrôlés dans l'émulateur TV.
+  Première image de l'épisode démo : 2 342 ms. Pas de validation Apple physique.
+- Reste non levé : services Auth/API/achats externes, matrice complète sur appareils
+  réels, trois avis transitifs amont (dernier audit : 84 entrées par propagation).
+  Le propriétaire génère les installateurs ; ne pas repartir sur leur fabrication
+  comme chantier principal. Détails et limites : `docs/PRODUCTION_CANDIDATE.md`.
+
+- Demande actuelle : fiabilité, performances et fonctionnalités avant le légal.
+  Rapport de reprise : `docs/PRODUCTION_CANDIDATE.md` ; ne pas refaire l'audit global.
+- Réalisé : SDK 57 à jour, configuration dynamique/SQLite corrigée, cache V14
+  Live/VOD indépendant des vérifications de source inchangées et du suivi utilisateur.
+- Réalisé : premier affichage vidéo natif vérifié, fin de chargement bornée après
+  échec des moteurs, reprise conservée, sauvegardes ordonnées, navigation VOD
+  protégée des requêtes tardives et compte à rebours d'un ancien épisode annulé.
+- Réalisé : requêtes Xtream/EPG bornées, validation des données fournisseur,
+  gzip limité, erreurs sensibles filtrées, récupération des états locaux endommagés.
+- Réalisé : paquet allégé d'environ 4 Mo via imports d'icônes, profils Release,
+  exclusions EAS et contrôle natif des variantes mobile/TV, HTTP, PiP et sauvegarde.
+- Validation du lot précédent : 54 suites / 208 tests, régressions ciblées,
+  TypeScript, ESLint sans alerte, Expo Doctor 21/21 et quatre exports Hermes.
+  Tests SQLite réels : 45 001 flux, 2 505 films + 2 505 séries et synchronisation
+  avec conservation des favoris/reprises et annulation transactionnelle sur échec.
+- Étape physique restant ouverte (installateurs générés par le propriétaire) :
+  nouveaux builds **natifs** de test et validation/mesures sur
+  appareils physiques. La compilation JS ne remplace ni l'IPA/AAB signé ni la
+  vérification des codecs, du seek, du PiP et des interfaces tactiles/D-pad.
+- Réserve technique : alertes transitives npm restantes décrites dans le rapport,
+  et première indexation native à remesurer. Ne pas annoncer « zéro bug/latence ».
+- Comptes/abonnements cloud : toujours dépendants des services externes non
+  configurés ; non activés dans les profils de production locale gratuite.
+- Pas de commit, push, nouvelle livraison native signée ou soumission store dans
+  ce lot. Légal volontairement différé à la demande de l'éditeur.
+
+## Expérience personnelle mobile / TV — 16 octobre 2026
+
+- Implémenté localement : navigation mobile cinq onglets, Explorer, Mon univers
+  avec langues Live/audio VOD/sous-titres séparés, régions et intérêts indépendants.
+- Implémenté : classement Live explicable, apprentissage local qualifié/effaçable,
+  moins de suggestions, programmes EPG réels et sélections Films/Séries de l'accueil.
+- Implémenté : cache SQLite V13 persistant pour le Live et les aperçus VOD,
+  invalidation des métadonnées, restauration et récupération de cache endommagé.
+- Implémenté : lecteur Live compact à panneaux Programme/Chaînes, vraies pistes
+  audio/sous-titres natives/VLC, qualité disponible adaptée au contexte réseau.
+- Contrôle visuel interrompu par l'utilisateur (Échap) : aucune validation visuelle
+  complète ni validation physique iOS/TV revendiquée. Pas de push/build signé.
+- Validé : 49 suites / 177 tests, TypeScript, ESLint, diff propre et exports Hermes
+  iOS mobile, Android mobile et Android TV. Test SQLite réel : 45 001 flux,
+  restauration persistante ~95 ms sur PC. Pas une mesure de restauration iPhone.
+- Priorité performance encore ouverte : première indexation native de 45 027 flux
+  ~28,7 s en émulation/dev. Optimiser ce premier passage et mesurer la restauration
+  native ; ne pas confondre gain du cache persistant et import initial instantané.
+- Référence : `docs/PERSONAL_EXPERIENCE.md` (règles, fichiers, mesures et limites).
+- Prochaines actions : terminer la validation visuelle et physique, puis profils
+  isolés/synchronisation cloud après configuration Auth/API ; enrichissement
+  équipes/événements avec des données autorisées. Ne pas annoncer le chantier
+  entièrement terminé tant que ces dépendances et validations restent ouvertes.
+
+## Lecteur Live, refonte de composition — 16 octobre 2026
+
+- Livré : commandes intégrées à la vidéo et masquées automatiquement, plein écran
+  immersif sans bouton isolé, titres propres et sans en-tête de dossier fournisseur.
+- Livré : panneau programme actuel/suivant, favoris groupés, variantes langue/
+  qualité et zapping ; disposition portrait puis deux colonnes en paysage/TV.
+- Préservé : expo-video/LibVLC, bascule de secours, options PiP et vidéo montée
+  pendant le passage en plein écran. Orientation initiale restaurée à la sortie.
+- Validé : 44 suites / 164 tests, TypeScript et ESLint ; lecture réelle et plein
+  écran sur émulateur Android TV, contrôles de fenêtre étroite portrait/paysage.
+- À poursuivre : validation physique iPhone/iPad/Android/TV, PiP et pistes internes
+  audio/sous-titres des deux moteurs. Ne pas confondre celles-ci avec les variantes
+  de langue/qualité du catalogue déjà accessibles. Pas de nouveau build signé/push.
+- Référence : `docs/LIVE_PLAYER.md`. Le chantier d'index persistant du catalogue
+  ci-dessous reste ouvert ; ne pas le considérer comme réglé par cette refonte.
+
+## Catalogue TV unifié — 15 octobre 2026
+
+- Livré : véritable vitrine Direct avec thèmes, groupes de chaînes, pays,
+  favoris/récents et collections complètes ; même parcours depuis une source.
+- Livré : recherche globale au catalogue, filtres combinables et une fiche par
+  chaîne rassemblant langues/qualités et tous les flux de secours. Interface FR/EN.
+- Corrigé : noms pollués, lettres décoratives, confusion AR/arabe/Argentine,
+  reconnaissance des chaînes algériennes et accès aux chaînes sans catégorie.
+- Préservé : identifiants, URL, numéros de chaînes, éditions et timeshifts.
+  Aucun flux importé n'est supprimé par le classement. Comptage par source visible.
+- Vérifié : TypeScript, ESLint, 39 suites / 147 tests, intégration SQLite réelle,
+  exports iOS et Android TV ; parcours contrôlé sur émulateur TV avec 45 027 flux.
+- À poursuivre : index persistant pour accélérer le premier chargement après
+  fermeture complète (cache actuel en mémoire ; ~24 s observées sur gros catalogue
+  en émulation/dev), puis validation physique mobile/tablette/TV et distribution
+  d'une nouvelle version. Pas de push ni de nouveau build signé dans cette étape.
+- Référence de reprise : `docs/LIVE_CATALOG.md` décrit règles, fichiers et limites.
+
+## Préparation Google Play — 8 octobre 2026
+
+- Ajouté : mode démonstration légal installable sans compte, avec Live HLS, deux
+  films, une série de trois épisodes et EPG de démonstration. Les œuvres Blender
+  ouvertes, leurs auteurs et leurs licences sont crédités dans l'application.
+- Ajouté : écran bilingue Confidentialité, Conditions, licences et Assistance,
+  accessible depuis Réglages et Plus.
+- Sécurisé : les offres de compte non configurées ne sont plus exposées dans la
+  version locale gratuite.
+- Préparé : checklist de publication, textes Play Store FR/EN et projet de
+  politique dans `docs/PLAY_STORE_RELEASE.md`, `docs/STORE_LISTING_FR_EN.md` et
+  `docs/PRIVACY_POLICY_FR_EN.md`.
+- Validé : TypeScript, ESLint, Expo Doctor (21/21), 36 suites / 122 tests,
+  exports Android mobile et Android TV, installation du catalogue démo et
+  lecture vidéo réelle sur l'émulateur Android TV API 36.
+- Reste obligatoire : validation sur appareils Android physiques, rapport de
+  pré-lancement, coordonnées légales du titulaire et parcours de test fermé du
+  compte Play Console. Le site NexusPlayer doit aussi être rendu public avant
+  d'utiliser ses URL de confidentialité et d'assistance dans Google Play.
+
+## Expérience éditoriale Streaming — 4 octobre 2026
+
+- Réalisé : l'accueil réunit désormais reprise, Live, films et séries dans une
+  même vitrine, avec une mise en avant immersive et des rails adaptés au mobile,
+  à la tablette et à la télévision.
+- Réalisé : les dossiers Xtream équivalents sont regroupés dans des collections
+  éditoriales canoniques. La vue brute du fournisseur reste disponible dans les
+  préférences, mais n'est plus l'organisation proposée par défaut.
+- Réalisé : les métadonnées Xtream facultatives `genre`, `rating`, fond visuel,
+  année et date d'ajout sont conservées en SQLite V12, synchronisées et utilisées
+  sans inventer les informations absentes.
+- Réalisé : nouvelles cartes cinématographiques avec badges et progression,
+  héros enrichis, fiches média immersives et sélection des saisons pour les
+  séries. Le Live possède maintenant sa propre vitrine avant l'exploration par
+  source.
+- Réalisé : taxonomie étendue (aventure, fantastique, mystère, guerre, western,
+  téléréalité, cuisine et voyage) et recherche par genre issu de Xtream ou de la
+  catégorie fournisseur.
+- Direction graphique conservée : Obsidian violet-émeraude. Le changement porte
+  sur la hiérarchie, les images, la densité et les parcours, pas sur une rupture
+  de marque inutile.
+- Validation : TypeScript, ESLint, 34 suites / 117 tests, export iOS mobile
+  `dist-ios-editorial` et export Android TV `dist-tv-editorial` réussis.
+- Prochaine validation : importer de nouveau une source Xtream réelle pour
+  remplir les nouvelles métadonnées, puis contrôler visuellement les héros,
+  collections et saisons sur iPhone et Android TV physique.
+- Enrichissement externe ultérieur : seulement avec un fournisseur de
+  métadonnées autorisé et une clé fournie par le propriétaire. Ne jamais envoyer
+  une URL de lecture ou des identifiants Xtream à ce service.
+
+## Décision vérification Apple — 1er octobre 2026
+
+- Le build TestFlight 5 est bloqué par la règle 2.1(a), car Apple ne peut pas
+  vérifier une application vide sans source multimédia de démonstration.
+- Décision retenue : ajouter un mode de démonstration légal directement dans
+  NexusPlayer avec des flux et médias autorisés, dont les licences et crédits
+  seront conservés. Ne jamais transmettre un abonnement IPTV personnel à Apple.
+- Après implémentation et validation sur appareil, générer un nouveau build iOS,
+  expliquer l'accès au mode démo dans les informations de vérification et répondre
+  au fil App Store Connect. Cette tâche précède la prochaine soumission externe.
+
 ## Branche comptes et abonnements — 29 septembre 2026
 
 - Le chantier commercial est isolé sur `feature/accounts-subscriptions`; `main`

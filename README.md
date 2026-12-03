@@ -1,5 +1,11 @@
 # NexusPlayer
 
+## Livraison du 1er novembre 2026
+
+Édition locale gratuite, FR/EN. Voir **[le dossier de livraison](docs/RELEASE_2026-11-01.md)**
+pour les vérifications, les builds signés et les réserves de publication.
+Les comptes/achats cloud ne sont pas activés dans cette édition.
+
 NexusPlayer est un client IPTV multiplateforme destiné aux téléphones, tablettes,
 Android TV et Apple TV. L'application ne fournit aucun contenu : l'utilisateur
 importe uniquement ses propres sources autorisées.
@@ -9,16 +15,18 @@ importe uniquement ses propres sources autorisées.
 - Expo SDK 57 et TypeScript strict
 - React Native TV pour Android TV et Apple TV
 - Expo Router, basé sur React Navigation 7
-- Expo Video
+- Expo Video et LibVLC, avec sélection et secours de moteur
 - SQLite, MMKV et SecureStore
 - Zustand
 
-Expo Go n'est pas pris en charge. Le projet utilise un Development Build.
+Expo Go n'est pas pris en charge. En développement, utiliser un Development Build.
+Les binaires Release fonctionnent sans serveur Expo/Metro.
 
 ## Commandes
 
 ```bash
-npm install --legacy-peer-deps
+# Node 22.14+ (22.22.0 sur EAS/CI), utiliser le verrou fourni
+npm ci
 npm run doctor
 npm run typecheck
 npm test

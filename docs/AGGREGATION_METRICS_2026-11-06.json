@@ -1,0 +1,65 @@
+{
+  "date": "2026-11-06",
+  "environment": "Windows PC, Node 22.14, SQLite in-memory, pure Node executor, concurrent validation load",
+  "fixture": "synthetic, not validated against authorized real-world playlists",
+  "count": 50000,
+  "baselineThisIteration": {
+    "fullIndexMs": 35242,
+    "oneChangeRefreshMs": 19241,
+    "firstOverviewMs": 7442,
+    "snapshotRestoreMsRounded": 0
+  },
+  "finalMeasurement": {
+    "normalizationMs": 968,
+    "stressHeapDeltaBytes": 165621992,
+    "fullIndexMs": 20961,
+    "incrementalMs": 5813,
+    "incrementalReprocessed": 1,
+    "incrementalUnchanged": 50014,
+    "firstOverviewMs": 944,
+    "snapshotRestoreMsRounded": 0,
+    "realExternalMetadataRequests": 0,
+    "realExternalEnrichmentCoverage": 0
+  },
+  "reference": {
+    "normalizationExamples": 32,
+    "expectedFieldsCorrect": 32,
+    "exactCategorySetsCorrect": 32,
+    "categoryAssignmentsCorrect": 34,
+    "categoryAssignmentsIncorrect": 0,
+    "categoryAssignmentsMissing": 0,
+    "categoryPrecision": 1,
+    "categoryRecall": 1,
+    "matchingPairs": 16,
+    "matchingPairsAccepted": 4,
+    "correctAcceptedMatches": 4,
+    "falseGroupings": 0,
+    "negativePairs": 12,
+    "realWorldValidated": false
+  },
+  "checks": {
+    "fullJestSuites": 65,
+    "fullJestTests": 327,
+    "subsequentTargetedSuites": 4,
+    "subsequentTargetedTests": 69,
+    "targetedTestsAreNotAdditionalUniqueTests": true,
+    "typecheck": "passed",
+    "lint": "passed without warnings",
+    "sqliteAggregation": "passed",
+    "sqliteLegacyCatalog": "passed, 2505 movies and 2505 series",
+    "sqliteLiveCatalog": "passed, 45001 streams and 22501 stations",
+    "sqliteSynchronization": "passed, V13 upgrade, state preservation, rollback and isolated deletion",
+    "hermesExports": ["ios-mobile", "android-mobile", "android-tv", "tvos"],
+    "iosHermesBundle": "entry-3439915d1a92245253f561134b101fea.hbc",
+    "androidHermesBundle": "entry-6840065daf520cb9d9e67cf9e07b7b34.hbc",
+    "physicalDeviceValidation": "not performed; no ADB device connected"
+  },
+  "limits": [
+    "No real-world 95 percent identification accuracy claim",
+    "No licensed TMDB access or approved logo configured in the real application",
+    "No signed native production build or store submission performed",
+    "Snapshot timing is SQLite in-memory with integer millisecond resolution",
+    "Heap stress test retains the entire synthetic fixture; native application processes batches of 128",
+    "Incremental refresh still scans source fingerprints in bounded pages"
+  ]
+}
