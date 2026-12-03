@@ -7,12 +7,12 @@ import { TrackedVideoPlayer } from '../components/TrackedVideoPlayer';
 const mockSeek = jest.fn().mockResolvedValue(undefined);
 const mockPlay = jest.fn();
 const mockSave = jest.fn().mockResolvedValue(undefined);
-const mockClear = jest.fn().mockResolvedValue(undefined);
+const mockFinish = jest.fn().mockResolvedValue(undefined);
 jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: () => null }));
 jest.mock('../storage/experience', () => ({ experience: { get: () => ({ audioLanguages: ['en'], subtitleLanguage: 'fr' }) } }));
 jest.mock('expo-screen-orientation', () => ({ unlockAsync: jest.fn().mockResolvedValue(undefined), lockAsync: jest.fn(), OrientationLock: { LANDSCAPE: 1 } }));
 jest.mock('@react-native-community/slider', () => 'Slider');
-jest.mock('../repositories/WatchProgressRepository', () => ({ WatchProgressRepository: jest.fn().mockImplementation(() => ({ save: (...args: unknown[]) => mockSave(...args), clear: (...args: unknown[]) => mockClear(...args) })) }));
+jest.mock('../repositories/WatchProgressRepository', () => ({ WatchProgressRepository: jest.fn().mockImplementation(() => ({ save: (...args: unknown[]) => mockSave(...args), finish: (...args: unknown[]) => mockFinish(...args) })) }));
 jest.mock('expo-libvlc-player', () => ({
   LibVlcPlayerView: jest.fn(function MockVlc(props) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -54,14 +54,14 @@ describe('VLC seek coordination', () => {
   it('waits for the final save and advances once even if progress cleanup fails', async () => {
     let release: () => void = () => {};
     mockSave.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
-    mockClear.mockRejectedValueOnce(new Error('storage busy'));
+    mockFinish.mockRejectedValueOnce(new Error('storage busy'));
     const ended = jest.fn().mockRejectedValue(new Error('route disposed'));
     const view = await render(<TrackedVideoPlayer mediaId="ep" mediaKind="episode" name="Episode" resumeSeconds={0} uri="https://example.test/ep.mp4" onEnded={ended} />);
     await act(async () => { events().onFirstPlay?.({ media: { length: 1000000, seekable: true } } as never); events().onTimeChanged?.({ value: 999000 }); events().onPositionChanged?.({ value: 0.999 }); });
     await act(async () => { events().onStopped?.(); events().onStopped?.(); });
-    expect(mockClear).not.toHaveBeenCalled();
+    expect(mockFinish).not.toHaveBeenCalled();
     await act(async () => { release(); });
-    expect(mockClear).toHaveBeenCalledTimes(1);
+    expect(mockFinish).toHaveBeenCalledTimes(1);
     expect(ended).toHaveBeenCalledTimes(1);
     await view.unmount();
     expect(mockSave).toHaveBeenCalledTimes(1);

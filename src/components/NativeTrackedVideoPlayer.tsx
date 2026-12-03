@@ -66,7 +66,7 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
     completed.current = true;
     // Finish after pending saves so a late write cannot resurrect a completed
     // episode in Continue watching. A storage error must not stop auto-next.
-    writes.current = writes.current.then(() => progressRepository.clear(mediaId, mediaKind)).catch(() => undefined);
+    writes.current = writes.current.then(() => progressRepository.finish(mediaId, mediaKind, latestDuration.current)).catch(() => undefined);
     void writes.current.then(() => onEnded?.()).catch(() => undefined);
   });
 

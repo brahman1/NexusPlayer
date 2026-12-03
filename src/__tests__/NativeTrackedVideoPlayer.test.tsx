@@ -7,14 +7,14 @@ import { NativeTrackedVideoPlayer } from '../components/NativeTrackedVideoPlayer
 const mockEvents = new Map<string, (event?: unknown) => void>();
 const mockNative = { status: 'readyToPlay', play: jest.fn() };
 const mockSave = jest.fn().mockResolvedValue(undefined);
-const mockClear = jest.fn().mockResolvedValue(undefined);
+const mockFinish = jest.fn().mockResolvedValue(undefined);
 jest.mock('expo', () => ({
   useEvent: () => ({ status: mockNative.status }),
   useEventListener: (_: unknown, event: string, callback: (event?: unknown) => void) => { mockEvents.set(event, callback); },
 }));
 jest.mock('expo-video', () => ({ useVideoPlayer: () => mockNative, VideoView: jest.fn(() => null) }));
 jest.mock('../storage/experience', () => ({ experience: { get: () => ({ audioLanguages: [], subtitleLanguage: 'off' }) } }));
-jest.mock('../repositories/WatchProgressRepository', () => ({ WatchProgressRepository: jest.fn().mockImplementation(() => ({ save: (...args: unknown[]) => mockSave(...args), clear: (...args: unknown[]) => mockClear(...args) })) }));
+jest.mock('../repositories/WatchProgressRepository', () => ({ WatchProgressRepository: jest.fn().mockImplementation(() => ({ save: (...args: unknown[]) => mockSave(...args), finish: (...args: unknown[]) => mockFinish(...args) })) }));
 beforeEach(() => { jest.clearAllMocks(); mockEvents.clear(); });
 
 it('does not claim video readiness before an actual frame is rendered', async () => {
@@ -33,16 +33,16 @@ it('orders progress writes before clearing the finished episode and fires auto-n
   const view = await render(<NativeTrackedVideoPlayer mediaId="episode" mediaKind="episode" name="Episode" uri="https://example.test/episode.mp4" resumeSeconds={0} onEnded={onEnded} />);
   await act(async () => { mockEvents.get('sourceLoad')?.({ duration: 1000, availableAudioTracks: [], availableSubtitleTracks: [] }); mockEvents.get('timeUpdate')?.({ currentTime: 20 }); });
   await act(async () => { mockEvents.get('playToEnd')?.(); mockEvents.get('playToEnd')?.(); });
-  expect(mockClear).not.toHaveBeenCalled();
+  expect(mockFinish).not.toHaveBeenCalled();
   await act(async () => { release(); });
   expect(mockSave).toHaveBeenCalledWith('episode', 'episode', 20, 1000);
-  expect(mockClear).toHaveBeenCalledTimes(1); expect(onEnded).toHaveBeenCalledTimes(1);
+  expect(mockFinish).toHaveBeenCalledTimes(1); expect(onEnded).toHaveBeenCalledTimes(1);
   await view.unmount();
   expect(mockSave).toHaveBeenCalledTimes(1);
 });
 
 it('continues to the next episode even if clearing local progress fails', async () => {
-  mockClear.mockRejectedValueOnce(new Error('storage busy'));
+  mockFinish.mockRejectedValueOnce(new Error('storage busy'));
   const onEnded = jest.fn().mockRejectedValue(new Error('route disposed'));
   const view = await render(<NativeTrackedVideoPlayer mediaId="episode" mediaKind="episode" name="Episode" uri="https://example.test/episode.mp4" resumeSeconds={0} onEnded={onEnded} />);
   await act(async () => { mockEvents.get('playToEnd')?.(); });

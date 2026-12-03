@@ -2,12 +2,19 @@ import { getDatabase } from '../storage/database';
 import { shouldKeepProgress } from '../services/watchProgressPolicy';
 import type { WatchProgress } from '../types/domain';
 import { aggregationRepository,legacyCatalogVisibility } from './AggregationRepository';
+import { DiscoveryRepository } from './DiscoveryRepository';
 
 export type ContinueWatchingItem = WatchProgress & {
   title: string;
   subtitle: string | null;
   imageUrl: string | null;
+  /** Next episode after a finished one: starts at the beginning. */
+  upNext?: boolean;
 };
+
+/** Below this, a title was only sampled: it neither teaches tastes nor counts as watched. */
+const HISTORY_MIN_SECONDS = 120;
+const HISTORY_LIMIT = 2000;
 
 type ProgressRow = {
   media_id: string;
@@ -37,6 +44,8 @@ export class WatchProgressRepository {
   async save(mediaId: string, mediaKind: 'movie' | 'episode', positionSeconds: number, durationSeconds: number) {
     if (!Number.isFinite(positionSeconds) || !Number.isFinite(durationSeconds) || durationSeconds <= 0) return;
     if (!shouldKeepProgress(positionSeconds, durationSeconds)) {
+      // Past the end credits threshold the title is finished; under 10 s it was barely started.
+      if (positionSeconds >= 10) await this.remember(mediaId, mediaKind, positionSeconds, durationSeconds, true);
       await this.clear(mediaId, mediaKind);
       return;
     }
@@ -63,6 +72,65 @@ export class WatchProgressRepository {
     if (mediaKind === 'episode') await database.withExclusiveTransactionAsync(persist);
     else await persist(database);
     await aggregationRepository.progress(mediaKind, mediaId, positionSeconds, durationSeconds);
+    await this.remember(mediaId, mediaKind, positionSeconds, durationSeconds, false);
+  }
+
+  /** Playback reached the end: the title is watched and leaves Continue watching. */
+  async finish(mediaId: string, mediaKind: 'movie' | 'episode', durationSeconds?: number) {
+    await this.remember(mediaId, mediaKind, durationSeconds && durationSeconds > 0 ? durationSeconds : 0, durationSeconds ?? null, true);
+    await this.clear(mediaId, mediaKind);
+  }
+
+  /** Viewing history, kept after Continue watching forgets a title (see migration V19). */
+  private async remember(mediaId: string, mediaKind: 'movie' | 'episode', positionSeconds: number, durationSeconds: number | null, completed: boolean) {
+    if (!completed && positionSeconds < HISTORY_MIN_SECONDS) return;
+    const database = await getDatabase();
+    // A new session (6 h later) counts as another play: replays are a strong taste signal.
+    await database.runAsync(
+      `INSERT INTO watch_history (media_id, media_kind, watched_at, max_position, duration, completed, plays) VALUES (?, ?, ?, ?, ?, ?, 1)
+       ON CONFLICT(media_id, media_kind) DO UPDATE SET
+         plays = watch_history.plays + CASE WHEN julianday(excluded.watched_at) - julianday(watch_history.watched_at) > 0.25 THEN 1 ELSE 0 END,
+         watched_at = excluded.watched_at, max_position = MAX(watch_history.max_position, excluded.max_position),
+         duration = COALESCE(excluded.duration, watch_history.duration), completed = MAX(watch_history.completed, excluded.completed)`,
+      mediaId, mediaKind, new Date().toISOString(), Math.max(0, positionSeconds), durationSeconds, completed ? 1 : 0,
+    );
+    if (completed) await database.runAsync(`DELETE FROM watch_history WHERE watched_at < (SELECT watched_at FROM watch_history ORDER BY watched_at DESC LIMIT 1 OFFSET ${HISTORY_LIMIT - 1})`);
+  }
+
+  /** Forgets what was watched (suggestions and next episodes), not the current resume points. */
+  async clearHistory() {
+    const database = await getDatabase();
+    await database.runAsync('DELETE FROM watch_history');
+  }
+
+  /**
+   * Series whose latest watched episode was finished: their next episode, ready to start.
+   * Series with an episode in progress are already in Continue watching.
+   */
+  async upNext(exclude: Set<string>, limit = 8): Promise<ContinueWatchingItem[]> {
+    const database = await getDatabase();
+    const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
+    const finished = await database.getAllAsync<{ episodeId: string; seriesId: string; watchedAt: string; title: string; imageUrl: string | null }>(
+      `WITH latest AS (
+         SELECT h.media_id, h.watched_at, h.completed, ep.series_id,
+                ROW_NUMBER() OVER (PARTITION BY ep.series_id ORDER BY h.watched_at DESC) AS series_rank
+         FROM watch_history h JOIN episodes ep ON h.media_kind = 'episode' AND ep.id = h.media_id
+         WHERE h.watched_at >= ?
+       )
+       SELECT latest.media_id AS episodeId, latest.series_id AS seriesId, latest.watched_at AS watchedAt,
+              COALESCE(NULLIF(s.display_name, ''), s.name) AS title, s.poster_url AS imageUrl
+       FROM latest JOIN series s ON s.id = latest.series_id
+       WHERE latest.series_rank = 1 AND latest.completed = 1 AND ${legacyCatalogVisibility('s', 'series')}
+       ORDER BY latest.watched_at DESC LIMIT ?`,
+      since, limit * 2,
+    );
+    const items: ContinueWatchingItem[] = [];
+    for (const row of finished) {
+      if (exclude.has(row.seriesId) || items.length >= limit) continue;
+      const next = await new DiscoveryRepository().nextEpisode(row.episodeId);
+      if (next) items.push({ mediaId: next.id, mediaKind: 'episode', positionSeconds: 0, durationSeconds: 0, updatedAt: row.watchedAt, title: row.title, subtitle: next.name, imageUrl: row.imageUrl, upNext: true });
+    }
+    return items;
   }
 
   async clear(mediaId: string, mediaKind: 'movie' | 'episode') {
@@ -71,7 +139,17 @@ export class WatchProgressRepository {
     await aggregationRepository.progress(mediaKind, mediaId, null, null);
   }
 
+  /** Titles in progress, then the next episode of series whose last episode was finished, newest first. */
   async continueWatching(limit = 16): Promise<ContinueWatchingItem[]> {
+    const current = await this.inProgress(limit);
+    const episodes = current.filter(item => item.mediaKind === 'episode').map(item => item.mediaId);
+    const database = await getDatabase();
+    const series = episodes.length ? await database.getAllAsync<{ series_id: string }>(`SELECT series_id FROM episodes WHERE id IN(${episodes.map(() => '?').join(',')})`, ...episodes) : [];
+    const next = await this.upNext(new Set(series.map(row => row.series_id)));
+    return [...current, ...next].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit);
+  }
+
+  private async inProgress(limit: number): Promise<ContinueWatchingItem[]> {
     if (await aggregationRepository.ready()) return aggregationRepository.continuing(limit);
     const database = await getDatabase();
     return database.getAllAsync<ContinueWatchingItem>(

@@ -70,6 +70,9 @@ export class DiscoveryRepository {
     const db = await getDatabase(); const order = recommendationOrder(themes, countries);
     return (await db.getAllAsync<SeriesRow>(`SELECT m.* FROM series m LEFT JOIN categories c ON c.id = m.category_id WHERE ${legacyCatalogVisibility('m','series')} ORDER BY ${order.sql} LIMIT ?`, ...order.bindings, limit)).map(series);
   }
+  /** Movies or series in the order of local suggestions (identity ids), only those still playable. */
+  async rankedMovies(ids: string[], limit = 18) { return ids.length ? (await aggregationRepository.mediaRows<MovieRow>('movie', { canonicalIds: ids }, limit)).map(movie) : []; }
+  async rankedSeries(ids: string[], limit = 18) { return ids.length ? (await aggregationRepository.mediaRows<SeriesRow>('series', { canonicalIds: ids }, limit)).map(series) : []; }
   async catalogCategories(kind: 'movie' | 'series', limit = 12): Promise<CatalogCategory[]> {
     const db = await getDatabase();
     const table = kind === 'movie' ? 'movies' : 'series';

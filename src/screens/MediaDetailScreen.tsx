@@ -3,7 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { FocusableCard } from '../components/FocusableCard';
-import { ActionButton, EmptyState, FilterChip, Panel } from '../components/NexusUI';
+import { ActionButton, ContentRail, EmptyState, FilterChip, Panel } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
@@ -13,6 +13,8 @@ import { useI18n } from '../i18n';
 import type { Movie, Series } from '../types/domain';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import { MediaOrganization } from '../components/MediaOrganization';
+import { MediaPoster } from '../components/MediaCards';
+import { recommendationRepository } from '../repositories/RecommendationRepository';
 
 const discovery = new DiscoveryRepository();
 const progressRepository = new WatchProgressRepository();
@@ -33,6 +35,14 @@ export function MediaDetailScreen() {
   const [organize,setOrganize]=useState(false);
   const [revision,setRevision]=useState(0);
   const [identity,setIdentity]=useState<Awaited<ReturnType<typeof aggregationRepository.presentation>>>(null);
+  const [similarFor,setSimilarFor]=useState<{id:string;items:(Movie|Series)[]}|null>(null);
+  // "More like this": same franchise, then shared categories; computed locally, never blocks the screen.
+  useEffect(()=>{
+    let active=true;
+    const canonicalId=identity?.canonicalId;
+    if(canonicalId)void recommendationRepository.similar(canonicalId,18).then(ids=>kind==='movie'?discovery.rankedMovies(ids):discovery.rankedSeries(ids)).then(items=>{if(active)setSimilarFor({id:canonicalId,items});}).catch(()=>undefined);
+    return()=>{active=false;};
+  },[identity?.canonicalId,kind]);
 
   useEffect(() => {
     if (!id) return;
@@ -77,6 +87,8 @@ export function MediaDetailScreen() {
     return ()=>{active=false;};
   }, [id, kind,language,revision]);
 
+  // Results of the previous title are never shown while the new ones load.
+  const similar = similarFor && similarFor.id === identity?.canonicalId ? similarFor.items : [];
   const headerTitle = item?.name ?? (kind === 'series' ? tx('Série', 'Series') : tx('Film', 'Movie'));
 
   if (loading||item&&item.id!==id) return <><Stack.Screen options={{ title: headerTitle }} /><Screen><ActivityIndicator color={colors.accentStrong} size="large" /></Screen></>;
@@ -105,7 +117,7 @@ export function MediaDetailScreen() {
     {kind==='series'&&episodes.length>0&&<View><Text style={styles.sectionTitle}>{tx('Épisodes','Episodes')}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.seasons}>{seasons.map(season=><FilterChip active={season===selectedSeason} key={season} label={season<0?tx('Saison inconnue','Unknown season'):season===0?tx('Épisodes spéciaux','Specials'):tx(`Saison ${season}`,`Season ${season}`)} onPress={()=>setSelectedSeason(season)}/>)}</ScrollView></View>}
   </View>;
   return <><Stack.Screen options={{title:headerTitle}}/><Screen>
-    <FlatList data={kind==='series'?visibleEpisodes:[]} contentContainerStyle={[styles.container,compact&&styles.containerCompact]} ListHeaderComponent={header} keyExtractor={episode=>episode.id} initialNumToRender={8} windowSize={5} maxToRenderPerBatch={8}
+    <FlatList data={kind==='series'?visibleEpisodes:[]} contentContainerStyle={[styles.container,compact&&styles.containerCompact]} ListHeaderComponent={header} ListFooterComponent={similar.length>0?<ContentRail data={similar} keyExtractor={media=>media.id} renderItem={({item:media})=><MediaPoster imageUrl={media.posterUrl} meta={[media.releaseYear,media.genre].filter(Boolean).join(' · ')||undefined} title={media.name} onPress={()=>router.push({pathname:'/media/[kind]/[id]',params:{kind,id:media.id}})}/>} title={tx('Plus comme ça','More like this')}/>:null} keyExtractor={episode=>episode.id} initialNumToRender={8} windowSize={5} maxToRenderPerBatch={8}
       ListEmptyComponent={kind==='series'?<EmptyState title={tx('Épisodes indisponibles','Episodes unavailable')} detail={tx('La source n’a pas fourni de détail pour ces épisodes.','The source has not supplied details for these episodes.')}/>:null}
       renderItem={({item:episode})=><FocusableCard onPress={()=>router.push({pathname:'/watch/episode/[id]',params:{id:episode.id}})} style={styles.episode}><Text style={styles.episodeNumber}>{episode.episode_number>0?`E${episode.episode_number}`:'—'}</Text><Text style={styles.episodeTitle}>{episode.name}</Text>{episode.id===resumeEpisodeId&&<Text style={styles.resume}>{tx('À reprendre','Resume')}</Text>}</FocusableCard>}/>
     {organize&&<MediaOrganization kind={kind} id={id} onClose={()=>setOrganize(false)} onChanged={()=>setRevision(v=>v+1)}/>}

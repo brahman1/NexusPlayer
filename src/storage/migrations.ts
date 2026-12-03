@@ -1,4 +1,16 @@
-export const DATABASE_VERSION = 18;
+export const DATABASE_VERSION = 19;
+// V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
+// stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
+export const migrationV19 = `
+  CREATE TABLE IF NOT EXISTS watch_history (
+    media_id TEXT NOT NULL, media_kind TEXT NOT NULL, watched_at TEXT NOT NULL,
+    max_position REAL NOT NULL DEFAULT 0, duration REAL, completed INTEGER NOT NULL DEFAULT 0, plays INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (media_id, media_kind)
+  );
+  CREATE INDEX IF NOT EXISTS watch_history_recent ON watch_history(watched_at);
+  INSERT OR IGNORE INTO watch_history(media_id, media_kind, watched_at, max_position, duration)
+    SELECT media_id, media_kind, updated_at, position_seconds, duration_seconds FROM watch_progress;
+`;
 // V18: provider reference (Xtream `tmdb` field) of movie and series identities, to group their copies,
 // and the audio language of each copy, to open the version in the app language by default.
 export const migrationV18 = `

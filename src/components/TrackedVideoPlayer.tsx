@@ -98,7 +98,7 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
     if (completed.current) return;
     completed.current = true;
     queue.current = queue.current
-      .then(() => progressRepository.clear(mediaId, mediaKind))
+      .then(() => progressRepository.finish(mediaId, mediaKind, latestDuration.current))
       .catch(() => undefined)
       .then(() => onEnded?.())
       .catch(() => undefined);

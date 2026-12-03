@@ -385,7 +385,7 @@ export class AggregationRepository {
     const job = await db.getFirstAsync<{ status: string; has_index?: number }>('SELECT status,has_index FROM aggregation_jobs WHERE id=1');
     return Boolean(job?.has_index || job?.status === 'ready');
   }
-  async catalogPage(kind: 'movie' | 'series', filter: { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; preferredThemes?:string[]; preferredCountries?:string[]; availability?: 'available' | 'unavailable' | 'all' } = {}, offset = 0, limit = 48) {
+  async catalogPage(kind: 'movie' | 'series', filter: { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; preferredThemes?:string[]; preferredCountries?:string[]; canonicalIds?: string[]; availability?: 'available' | 'unavailable' | 'all' } = {}, offset = 0, limit = 48) {
     const db = await getDatabase();
     const clauses = ['c.kind=?', catalogParental.allowed() ? '1=1' : 'c.adult=0', `${filter.hidden?'':'NOT '}EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)`];
     const params: (string | number)[] = [kind];
@@ -401,6 +401,9 @@ export class AggregationRepository {
       clauses.push(`EXISTS(SELECT 1 FROM canonical_assignments a JOIN canonical_categories category ON category.id=a.category_id WHERE a.canonical_id=c.id AND category.hidden=0 AND COALESCE(category.merged_into,category.id) IN (${categories.map(() => '?').join(',')}))`); params.push(...categories);
     }
     if (filter.favorites) clauses.push('COALESCE(u.is_favorite,0)=1');
+    // Ranked selections (local suggestions): only these identities, in the given order.
+    const ranked = filter.canonicalIds?.slice(0, 200) ?? null;
+    if (ranked) { clauses.push(ranked.length ? `c.id IN(${ranked.map(() => '?').join(',')})` : '0'); params.push(...ranked); }
     if (filter.year) { clauses.push('c.release_year=?'); params.push(filter.year); }
     if (filter.unclassified) clauses.push(`EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id='other')`);
     const sourceConditions = [filter.availability === 'all' ? '1=1' : filter.availability === 'unavailable' ? `s.available=0 AND NOT EXISTS(SELECT 1 FROM aggregation_sources online WHERE online.canonical_id=s.canonical_id AND online.available=1)` : 's.available=1'];
@@ -416,12 +419,12 @@ export class AggregationRepository {
     // The representative copy (opened by the card) is in the app language when one exists.
     const bindings = [...sourceParams, getAppLanguage(), ...params];
     const prefer=filter.preferredThemes?.slice(0,30)??[],countries=filter.preferredCountries?.slice(0,30)??[];
-    const orderParams=[...prefer,...countries];
+    const separator=String.fromCharCode(31),orderParams=[...ranked?.length?[`${separator}${ranked.join(separator)}${separator}`]:[],...prefer,...countries];
     const order=prefer.length||countries.length?`(COALESCE(u.is_favorite,0)*100 + ${prefer.length?`CASE WHEN EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id IN(${prefer.map(()=>'?').join(',')})) THEN 35 ELSE 0 END`:'0'} + ${countries.length?`CASE WHEN json_extract(s.normalized_json,'$.country') IN(${countries.map(()=>'?').join(',')}) THEN 5 ELSE 0 END`:'0'}) DESC,`:'';
     const [items, count] = await Promise.all([
       db.getAllAsync<{ id: string; canonicalId: string; name: string; posterUrl: string | null; backdropUrl: string | null; year: number | null; plot: string | null; genre: string | null; rating: number | null; sourceCount: number; available: number; identificationStatus: string }>(`SELECT s.legacy_id AS id,c.id AS canonicalId,c.title AS name,m.poster_url AS posterUrl,m.backdrop_url AS backdropUrl,c.release_year AS year,m.plot,s.available,
         (SELECT GROUP_CONCAT(DISTINCT a.category_id) FROM canonical_assignments a WHERE a.canonical_id=c.id) AS genre,m.rating,(SELECT COUNT(*) FROM aggregation_sources variants WHERE variants.canonical_id=c.id AND variants.available=1) AS sourceCount,c.status AS identificationStatus ${base}
-        ORDER BY ${order}${filter.recent ? 'c.release_year DESC,c.updated_at DESC,' : ''}c.search_key,c.id LIMIT ? OFFSET ?`, ...bindings,...orderParams, Math.min(200, Math.max(1, limit)), Math.max(0, offset)),
+        ORDER BY ${ranked?.length?'instr(?,char(31)||c.id||char(31)),':''}${order}${filter.recent ? 'c.release_year DESC,c.updated_at DESC,' : ''}c.search_key,c.id LIMIT ? OFFSET ?`, ...bindings,...orderParams, Math.min(200, Math.max(1, limit)), Math.max(0, offset)),
       db.getFirstAsync<{ total: number }>(`SELECT COUNT(*) AS total FROM canonical_contents c LEFT JOIN canonical_user_state u ON u.canonical_id=c.id ${where} AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND ${sourceConditions.join(' AND ')})`, ...params,...sourceParams),
     ]);
     return { items, total: count?.total ?? 0 };
