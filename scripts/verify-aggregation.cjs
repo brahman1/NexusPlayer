@@ -25,6 +25,7 @@ function load(file) {
       if (request.includes('storage/metadataAccess')) return { enrichMetadata: async () => metadataResult??({status:'disabled'}),metadataRequestCount: () => 0 };
       if (request.includes('storage/liveCatalogPreferences')) return { liveCatalogPreferences: {read:()=>({}),revision:()=>0} };
       if (request.includes('catalogInvalidation')) return { invalidateCatalogData() {} };
+      if (request.endsWith('/i18n')) return { translate: fr => fr, getAppLanguage: () => 'fr' };
       if (!request.startsWith('.')) throw new Error(`Unmocked external dependency: ${request}`);
       return load(path.relative(path.resolve(__dirname, '..'), path.resolve(path.dirname(filename), request + '.ts')));
     } }, { filename });
@@ -37,7 +38,7 @@ function load(file) {
     INSERT INTO playlists(id,name,source_kind,created_at,updated_at) VALUES('a','Source A','xtream','now','now'),('b','Source B','m3u-url','now','now');
     INSERT INTO movies(id,playlist_id,name,stream_url,release_year,is_favorite) VALUES('dune84','a','Dune (1984)','xtream://movie/1.mp4',1984,1),('dune21','a','Dune (2021)','xtream://movie/2.mp4',2021,0);
     INSERT INTO watch_progress VALUES('dune84','movie',500,7200,'2026-11-06T00:00:00Z');`);
-  db.exec(migrations.migrationV15);
+  for (let i = 15; i <= migrations.DATABASE_VERSION; i++) db.exec(migrations['migrationV' + i]);
   assert.equal(db.prepare('SELECT position_seconds FROM watch_progress').get().position_seconds, 500, 'Additive upgrade preserves progress');
   db.exec(`INSERT INTO categories(id,playlist_id,name,kind) VALUES('films','b','FR | FILMS ACTION 4K','live');
     INSERT INTO channels(id,playlist_id,category_id,name,stream_url) VALUES('oppenheimer','b','films','Oppenheimer.2023.MULTI.2160p','https://private.example/movie/user/secret/42.mp4'),
