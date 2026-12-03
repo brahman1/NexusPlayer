@@ -148,6 +148,8 @@ const byIndexOrder = (a: CanonicalRow, b: CanonicalRow) => a.release_year === b.
  */
 class AggregationBatch {
   readonly dirty = new Map<string, CanonicalRow>();
+  // Dirty ids per kind+key: candidate lookups stay linear in the batch instead of quadratic.
+  private readonly dirtyGroups = new Map<string, Set<string>>();
   readonly dirtySources = new Map<string, { canonical_id: string; playlist_id: string }>();
   private readonly known = new Map<string, CanonicalRow | null>();
   private readonly groups = new Map<string, CanonicalRow[]>();
@@ -156,7 +158,8 @@ class AggregationBatch {
   private sources: Bind[][] = [];
   private assignments = new Map<string, AssignmentOp[]>();
   private nextRid = 2 ** 52;
-  constructor(private readonly db: DB) {}
+  constructor(private readonly db: DB, private readonly stages: Record<string, number> = {}) {}
+  private time(stage: string, startedAt: number) { this.stages[stage] = (this.stages[stage] ?? 0) + Date.now() - startedAt; }
 
   async prefetch(lookups: readonly { kind: string; key: string }[], ids: readonly string[]) {
     const kinds = [...new Set(lookups.map(l => l.kind))], keys = [...new Set(lookups.map(l => l.key))], unique = [...new Set(ids)];
@@ -183,7 +186,8 @@ class AggregationBatch {
       this.groups.set(`${kind}\u0000${key}`, group);
     }
     const pool = group.filter(row => !this.dirty.has(row.id));
-    for (const row of this.dirty.values()) if (row.kind === kind && row.search_key === key) pool.push(row);
+    // The sort below is total (rowids are unique), so the push order does not matter.
+    for (const id of this.dirtyGroups.get(`${kind}\u0000${key}`) ?? []) pool.push(this.dirty.get(id)!);
     return pool.filter(row => row.release_year === year || row.release_year === null || year === null).sort(byIndexOrder).slice(0, 8);
   }
   /** Same rows and order as the `canonical_parent` index lookup of episode coordinates (LIMIT 8). */
@@ -200,8 +204,13 @@ class AggregationBatch {
     // First write of a cycle keeps kind/created_at (INSERT), later writes only change UPDATE columns.
     this.canonicals.set(id, [id, pending?.[1] ?? value.kind, value.title, value.key, value.year, parent, value.season, value.episode, value.episodeEnd,
       json, 'unresolved', value.adult ? 1 : 0, pending?.[12] ?? now, now]);
-    this.dirty.set(id, { rid: before?.rid ?? this.nextRid++, id, kind: before?.kind ?? value.kind, search_key: value.key, release_year: value.year,
+    const kind = before?.kind ?? value.kind;
+    const previous = this.dirty.get(id);
+    if (previous) this.dirtyGroups.get(`${previous.kind}\u0000${previous.search_key}`)?.delete(id);
+    this.dirty.set(id, { rid: before?.rid ?? this.nextRid++, id, kind, search_key: value.key, release_year: value.year,
       parent_id: parent, season_number: value.season, episode_number: value.episode, episode_end: value.episodeEnd, metadata_json: json });
+    const groupKey = `${kind}\u0000${value.key}`, group = this.dirtyGroups.get(groupKey);
+    if (group) group.add(id); else this.dirtyGroups.set(groupKey, new Set([id]));
     return json;
   }
   identify(id: string) { this.identified.add(id); }
@@ -238,9 +247,12 @@ class AggregationBatch {
   async flush() {
     const canonicals = [...this.canonicals.values()], identified = [...this.identified], sources = this.sources, assignments = [...this.assignments];
     this.canonicals = new Map(); this.identified = new Set(); this.sources = []; this.assignments = new Map();
+    let at = Date.now();
     await runValues(this.db, `INSERT INTO ${canonicalUpsertHead} VALUES`, canonicals, ` ${canonicalUpsertTail}`);
     if (identified.length) await this.db.runAsync(`UPDATE canonical_contents SET status=CASE WHEN status='verified' THEN status ELSE 'identified' END WHERE id IN(${identified.map(() => '?').join(',')})`, ...identified);
+    this.time('writeCanonicals', at); at = Date.now();
     await runValues(this.db, sourceUpsertHead, sources, sourceUpsertTail);
+    this.time('writeSources', at); at = Date.now();
     for (let round = 0; ; round++) {
       const ops = assignments.flatMap(([id, list]) => list.length > round ? [[id, list[round]!] as const] : []);
       if (!ops.length) break;
@@ -254,6 +266,7 @@ class AggregationBatch {
         `) INSERT OR IGNORE INTO canonical_assignments(canonical_id,category_id,origin,confidence)
         SELECT DISTINCT t.cid,j.value,t.origin,t.confidence FROM t JOIN aggregation_sources s ON s.canonical_id=t.cid AND s.available=1,json_each(s.normalized_json,'$.genres') j`);
     }
+    this.time('writeGenres', at);
   }
 }
 function verifiedGenreIds(genres: unknown) {
@@ -405,14 +418,21 @@ export class AggregationRepository {
       if (!rows.length) break;
       const parseAt = Date.now();
       const raws = rows.map(rawContent);
-      // Each raw is serialized once: the same text is its stored raw_json and part of its fingerprint
-      // (identical to JSON.stringify([version, directory, raw, correction])).
+      // A source is unchanged when its rules, directory, correction and raw JSON are unchanged. The raw
+      // part is not repeated in the fingerprint: it is compared with the stored raw_json instead.
+      // Rows written before this format keep matching their full fingerprint, so no rebuild is forced.
       const rawJsons=raws.map(raw=>JSON.stringify(raw));
-      const fingerprintHead=`[${JSON.stringify(aggregationRules.version)},${JSON.stringify(CHANNEL_DIRECTORY_VERSION)},`;
-      const fingerprints=raws.map((raw,i)=>`${fingerprintHead}${rawJsons[i]},${JSON.stringify(raw.legacyKind==='channel'?legacyCorrections[correctionKey(raw.playlistId,raw.legacyId)]??null:null)}]`);
-      const previousRows=await db.getAllAsync<{id:string;canonical_id:string;fingerprint:string}>(`SELECT id,canonical_id,fingerprint FROM aggregation_sources WHERE id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId));
+      const versions=`${JSON.stringify(aggregationRules.version)},${JSON.stringify(CHANNEL_DIRECTORY_VERSION)}`;
+      const corrections=raws.map(raw=>JSON.stringify(raw.legacyKind==='channel'?legacyCorrections[correctionKey(raw.playlistId,raw.legacyId)]??null:null));
+      const fingerprints=corrections.map(correction=>`[${versions},${correction}]`);
+      const previousRows=await db.getAllAsync<{id:string;canonical_id:string;fingerprint:string;raw_json:string}>(`SELECT id,canonical_id,fingerprint,raw_json FROM aggregation_sources WHERE id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId));
       const previousById=new Map(previousRows.map(row=>[row.id,row]));
-      const changed=raws.filter((raw,i)=>previousById.get(raw.sourceId)?.fingerprint!==fingerprints[i]);
+      const unchanged=raws.map((raw,i)=>{
+        const previous=previousById.get(raw.sourceId);
+        if(!previous)return false;
+        return previous.fingerprint===fingerprints[i]?previous.raw_json===rawJsons[i]:previous.fingerprint===`[${versions},${rawJsons[i]},${corrections[i]}]`;
+      });
+      const changed=raws.filter((_,i)=>!unchanged[i]);
       metrics.stages.parsing = (metrics.stages.parsing ?? 0) + Date.now() - parseAt;
       const normalizationAt = Date.now();
       // The worker gets only the payload fields normalization reads: far smaller thread copies.
@@ -428,18 +448,20 @@ export class AggregationRepository {
         }
         // One read per batch instead of one per row. Overrides bump the aggregation
         // revision (checked above) and rebuild never verifies identities itself.
+        const lookupAt = Date.now();
         const verified = new Set((await tx.getAllAsync<{ id: string }>("SELECT id FROM canonical_contents WHERE status='verified'")).map(r => r.id));
         const overrides = new Map((await tx.getAllAsync<{ canonical_id: string; value_json: string }>('SELECT canonical_id,value_json FROM canonical_overrides')).map(r => [r.canonical_id, r.value_json]));
         // Includes the ids M3U entries materialize to, so progress is copied only when it exists.
         const progressIds = raws.flatMap(raw => [raw.legacyId, ...raw.legacyKind === 'channel' ? ['movie', 'series', 'episode'].map(kind => `m3u-${kind}:${raw.legacyId}`) : []]);
         const progressKeys = new Set((await tx.getAllAsync<{ media_id: string; media_kind: string }>(`SELECT media_id,media_kind FROM watch_progress WHERE media_id IN(${progressIds.map(()=>'?').join(',')})`, ...progressIds)).map(r => `${r.media_kind}:${r.media_id}`));
+        metrics.stages.batchLookups = (metrics.stages.batchLookups ?? 0) + Date.now() - lookupAt;
         // Directory references are pure, so every identity lookup key is known before any
         // write: candidates and likely identities are read once for the whole batch.
         const references = new Map<string, ReturnType<typeof lookupChannel>>();
         const lookups: { kind: string; key: string }[] = [], ids: string[] = [];
         for (let i = 0; i < raws.length; i++) {
           const raw = raws[i]!, previous = previousById.get(raw.sourceId);
-          if (previous?.fingerprint === fingerprints[i]) continue;
+          if (unchanged[i]) continue;
           const value=values.get(raw.sourceId)!;
           const reference = value.kind === 'live' ? lookupChannel(value.title) : null;
           references.set(raw.sourceId, reference);
@@ -455,14 +477,16 @@ export class AggregationRepository {
           lookups.push({ kind: value.kind, key: value.key });
           ids.push(`canonical:${raw.sourceId}`, `canonical-split:${raw.sourceId}`, ...previous ? [previous.canonical_id] : []);
         }
-        const batch = new AggregationBatch(tx);
+        const batch = new AggregationBatch(tx, metrics.stages);
+        const prefetchAt = Date.now();
         await batch.prefetch(lookups, ids);
+        metrics.stages.prefetch = (metrics.stages.prefetch ?? 0) + Date.now() - prefetchAt;
         for (let i = 0; i < raws.length; i++) {
           const raw = raws[i]!, row = rows[i]!;
           let previous=previousById.get(raw.sourceId)??null;
           const previousCanonical = previous?.canonical_id ?? null;
           const fingerprint=fingerprints[i]!;
-          if(previous?.fingerprint===fingerprint){metrics.unchanged++;continue;}
+          if(unchanged[i]){metrics.unchanged++;continue;}
           const value=values.get(raw.sourceId)!;
           const reference = references.get(raw.sourceId) ?? null;
           const legacyCorrection = raw.legacyKind === 'channel' ? legacyCorrections[correctionKey(raw.playlistId, raw.legacyId)] : null;
@@ -561,9 +585,11 @@ export class AggregationRepository {
           metrics.processed++;
         }
         await batch.flush();
+        const closeAt = Date.now();
         await tx.runAsync(`UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId));
         await tx.runAsync('UPDATE aggregation_jobs SET cursor=? WHERE id=1', rows.at(-1)!.page_key);
         expectedRevision = await revision(tx);
+        metrics.stages.batchClose = (metrics.stages.batchClose ?? 0) + Date.now() - closeAt;
       };
       const indexAt = Date.now();
       if (db.withExclusiveTransactionAsync) await db.withExclusiveTransactionAsync(tx => persist(tx as DB));

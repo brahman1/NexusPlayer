@@ -5,7 +5,7 @@
 ```bash
 npm run bench:import                                   # volume de référence (scale=1)
 node scripts/bench-import.cjs 0.05                     # contrôle rapide (5 %)
-node scripts/bench-import.cjs 0.25 --max-calls 8000  # seuil CI (appels déterministes, 6 301 mesurés)
+node scripts/bench-import.cjs 0.25 --max-calls 8000  # seuil CI (appels déterministes, 2 029 mesurés)
 node scripts/verify-aggregation-equivalence.cjs <réf-git>  # mêmes identités/sources/genres qu'une version de référence
 ```
 
@@ -121,17 +121,42 @@ donne maintenant le temps par étape.
   par suffixe), tables constantes sorties de la boucle, langue de dossier mémorisée par catégorie.
 - Classification : genres fournis et genres de dossier mémorisés par texte dans le lot.
 - Le worker ne reçoit plus que les champs du payload lus par la normalisation.
-- Chaque contenu brut et chaque contenu normalisé ne sont sérialisés en JSON qu'une fois
-  (non encore remesuré sur l'émulateur).
+- Chaque contenu brut et chaque contenu normalisé ne sont sérialisés en JSON qu'une fois.
 - Vérifié : équivalence complète des tables, et 10 771 contenus normalisés/classés identiques
   entre l'ancien et le nouveau code.
 
+## Indexation sur appareil — écritures et copies entre threads
+
+Même scénario. L'indexation du Live (44 167 chaînes, 37 s) se termine désormais pendant
+l'import des films ; la mesure ci-dessous est la passe principale lancée à la fin de l'import.
+
+| Étape (émulateur) | Avant | Après |
+|---|---:|---:|
+| **Indexation après l'import** | **205 s** | **125 s** |
+| Fin de l'indexation depuis « Connecter » | ~320 s | **231 s** |
+| Aller-retour worker (calcul inclus) | 64,7 s | 21,9 s |
+| ↳ dont copie entre threads | ~43 s | ~7 s |
+| Recherche des identités probables | 15,8 s | 2,1 s |
+| Écritures du lot (total) | 106,7 s | 72,9 s |
+| ↳ identités / sources / genres | non mesuré | 9,7 / 11,4 / 4,4 s |
+| ↳ lecture des candidats (préchargement) | non mesuré | 9,5 s |
+| Propositions de fusion | 765 | 765 |
+
+- Worker : une seule chaîne JSON dans chaque sens au lieu d'objets copiés propriété par
+  propriété (le banc PC, sans vrai thread, paie ce JSON sans rien y gagner : +1,7 s).
+- Candidats en attente indexés par type et titre : recherche linéaire au lieu de quadratique.
+- Empreinte d'une source : le JSON brut n'y est plus recopié (~650 octets de moins par source) ;
+  il est comparé au `raw_json` déjà stocké. Les empreintes de l'ancien format restent reconnues :
+  pas de réindexation à la mise à jour (vérifié par `verify-aggregation-equivalence`).
+- Le marqueur `perf:import:aggregation` détaille aussi les écritures (`writeCanonicals`,
+  `writeSources`, `writeGenres`), le préchargement et les lectures par lot.
+
 ## Reste à gagner (J1 suite)
 
-- Écritures du lot : ~107 s sur appareil (JSON volumineux, `json_each` des genres).
-- Copie entre threads : ~43 s d'aller-retour worker hors calcul.
-
-- Agrégation sur appareil (327 s) : profiler la normalisation et les décisions de fusion.
+- Écritures : ~25 s pour ~3 Ko de JSON par contenu (identité, source, brut) ; déclencheurs
+  d'horloge ligne à ligne (~8 % sur PC).
+- Calcul JS de la boucle d'indexation : ~28 s, réparti (sérialisation, décisions, dates).
+- Lecture des pages à indexer : 12,6 s ; préchargement des candidats : 9,5 s.
 - Films/séries : 78 s pour 131 k films → écriture et validation JSON à profiler.
 - Live : 11 s de téléchargement/validation + 11 s d'écriture pour 44 k chaînes.
 - Écran Live vide trompeur pendant la construction du catalogue.
@@ -147,4 +172,4 @@ donne maintenant le temps par étape.
 | Total PC (scale=1) | 109 s | 38 s | < 20 s |
 | Live navigable (émulateur) | > 338 s | 22,9 s | < 15 s |
 | Catalogue importé (émulateur) | > 338 s | 114,9 s | < 60 s |
-| Indexation terminée (émulateur) | non mesuré | 442 s | à fixer |
+| Indexation terminée (émulateur) | non mesuré | 231 s | à fixer |

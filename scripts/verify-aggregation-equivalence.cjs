@@ -14,8 +14,9 @@ const ref = process.argv[2] ?? 'HEAD';
 const target = 'src/repositories/AggregationRepository.ts';
 const referenceSource = execFileSync('git', ['show', `${ref}:${target}`], { cwd: root, encoding: 'utf8' });
 
-function instance(source) {
-  const db = new DatabaseSync(':memory:');
+// `shared` runs this source on an existing database (upgrade check) instead of a fresh one.
+function instance(source, shared) {
+  const db = shared ?? new DatabaseSync(':memory:');
   const adapter = {
     getAllAsync: async (sql, ...a) => db.prepare(sql).all(...a),
     getFirstAsync: async (sql, ...a) => db.prepare(sql).get(...a) ?? null,
@@ -42,6 +43,7 @@ function instance(source) {
     return exports;
   };
   const migrations = load('src/storage/migrations.ts');
+  if (shared) return { db, repository: new (load(target).AggregationRepository)() };
   for (let v = 1; v <= migrations.DATABASE_VERSION; v++) db.exec(migrations[`migrationV${v}`]);
   db.exec('PRAGMA foreign_keys=ON');
   return { db, repository: new (load(target).AggregationRepository)() };
@@ -49,7 +51,7 @@ function instance(source) {
 
 const tables = {
   canonical_contents: 'id,kind,title,search_key,release_year,parent_id,season_number,episode_number,episode_end,metadata_json,status,adult',
-  aggregation_sources: 'id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,provider_id,canonical_id,available,priority,raw_json,normalized_json,decision_json,fingerprint',
+  aggregation_sources: 'id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,provider_id,canonical_id,available,priority,raw_json,normalized_json,decision_json,length(fingerprint)>0 AS fingerprinted',
   canonical_assignments: 'canonical_id,category_id,origin,confidence',
   canonical_user_state: 'canonical_id,is_favorite,position,duration,progress_updated_at IS NOT NULL AS has_progress',
   canonical_overrides: '*', aggregation_materialized: '*', movies: 'id,playlist_id,name,display_name,sort_name,stream_url,release_year,is_favorite',
@@ -112,11 +114,16 @@ const steps = [
 (async () => {
   const reference = instance(referenceSource), current = instance(null);
   for (const [name, sql, action] of steps) {
+    const metrics = [];
     for (const side of [reference, current]) {
       if (sql) side.db.exec(sql);
       if (action) await action(side.repository, side.db);
-      await side.repository.ensure();
+      const { processed, unchanged, created, merged, proposed } = await side.repository.ensure();
+      metrics.push({ processed, unchanged, created, merged, proposed });
     }
+    // Fingerprint formats may differ; which sources are reprocessed must not.
+    try { assert.deepEqual(metrics[1], metrics[0]); }
+    catch { console.error(JSON.stringify({ step: name, reference: metrics[0], current: metrics[1] })); process.exit(1); }
     const [left, right] = [dump(reference.db), dump(current.db)];
     for (const table of Object.keys(tables)) {
       try { assert.deepEqual(right[table], left[table]); }
@@ -125,5 +132,12 @@ const steps = [
     }
     console.log(`${name}: identical (${left.canonical_contents.length} identities, ${left.aggregation_sources.length} sources, ${left.canonical_assignments.length} assignments)`);
   }
+  // Upgrade: rows written by the reference must still be recognized as unchanged.
+  const before = dump(reference.db), upgraded = instance(null, reference.db);
+  reference.db.exec('UPDATE aggregation_clock SET value=value+1');
+  const upgrade = await upgraded.repository.ensure();
+  assert.equal(upgrade.processed, 0, `upgrade reprocessed ${upgrade.processed} sources`);
+  assert.deepEqual(dump(reference.db), before);
+  console.log(`upgrade from ${ref}: ${upgrade.unchanged} sources unchanged, none reprocessed`);
   console.log(`Aggregation equivalence OK against ${ref}.`);
 })().catch(error => { console.error(error); process.exitCode = 1; });
