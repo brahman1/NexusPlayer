@@ -15,7 +15,8 @@ export type NormalizedContent = {
   language: string | null; country: string | null; quality: string | null; edition: string;
   genres: string[]; adult: boolean; tmdbHint: string | null;
   metadata: Record<string, Metadata<unknown>>;
-  trace: { rule: string; before: string; after: string }[];
+  // Rule names only: stored twice per content (identity and source), titles would double its size.
+  trace: { rule: string }[];
 };
 export type CanonicalContent = NormalizedContent & { id: string; status: 'unresolved' | 'identified' | 'verified'; parentId: string | null };
 export type ContentSource = { id: string; canonicalId: string; playlistId: string; providerId: string | null;

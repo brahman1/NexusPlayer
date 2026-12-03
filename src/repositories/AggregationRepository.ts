@@ -1,4 +1,4 @@
-import { getDatabase } from '../storage/database';
+import { getDatabase, openBatchWriter } from '../storage/database';
 import { normalizeOffThread } from '../aggregation/worker';
 import { aggregationRules } from '../aggregation/rules';
 import { decideMatch } from '../aggregation/matching';
@@ -58,6 +58,22 @@ export async function retainProviderPayload(db: DB, playlist: string, kind: stri
 
 function parsePayload(value: string | null): Record<string, unknown> {
   try { const parsed: unknown = JSON.parse(value ?? '{}'); return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}; } catch { return {}; }
+}
+/** Batch transactions of one rebuild share a dedicated connection, opened on the first batch. */
+function batchWriter(db: DB) {
+  let opened: ReturnType<typeof openBatchWriter> | null = null;
+  return {
+    async transaction(task: (tx: DB) => Promise<void>) {
+      // Test doubles of the database module may not provide a dedicated connection.
+      if (typeof openBatchWriter === 'function') {
+        opened ??= openBatchWriter();
+        return (await opened).transaction(task);
+      }
+      if (db.withExclusiveTransactionAsync) return db.withExclusiveTransactionAsync(tx => task(tx as DB));
+      return db.withTransactionAsync(() => task(db));
+    },
+    async close() { if (opened) await opened.then(writer => writer.close(), () => undefined); },
+  };
 }
 async function revision(db: DB) {
   return JSON.stringify([liveCatalogPreferences.revision(), await db.getFirstAsync(`SELECT c.value AS catalog, a.value AS payloads,
@@ -158,6 +174,8 @@ class AggregationBatch {
   private sources: Bind[][] = [];
   private assignments = new Map<string, AssignmentOp[]>();
   private nextRid = 2 ** 52;
+  // One timestamp per batch transaction: per-row dates cost more than they tell on TV devices.
+  private readonly now = new Date().toISOString();
   constructor(private readonly db: DB, private readonly stages: Record<string, number> = {}) {}
   private time(stage: string, startedAt: number) { this.stages[stage] = (this.stages[stage] ?? 0) + Date.now() - startedAt; }
 
@@ -200,7 +218,7 @@ class AggregationBatch {
   async canonical(id: string, value: NormalizedContent, parent: string | null, verified: ReadonlySet<string>) {
     const before = await this.row(id);
     if (before && verified.has(id)) keepVerifiedFields(value, before.metadata_json);
-    const now = new Date().toISOString(), json = JSON.stringify(value), pending = this.canonicals.get(id);
+    const now = this.now, json = JSON.stringify(value), pending = this.canonicals.get(id);
     // First write of a cycle keeps kind/created_at (INSERT), later writes only change UPDATE columns.
     this.canonicals.set(id, [id, pending?.[1] ?? value.kind, value.title, value.key, value.year, parent, value.season, value.episode, value.episodeEnd,
       json, 'unresolved', value.adult ? 1 : 0, pending?.[12] ?? now, now]);
@@ -398,7 +416,10 @@ export class AggregationRepository {
     return pending;
   }
   private async rebuild() {
-    const db = await getDatabase();
+    const db = await getDatabase(), writer = batchWriter(db);
+    try { return await this.rebuildBatches(db, writer); } finally { await writer.close(); }
+  }
+  private async rebuildBatches(db: DB, writer: ReturnType<typeof batchWriter>) {
     const current = `${aggregationRules.version}:${CHANNEL_DIRECTORY_VERSION}:${await revision(db)}`;
     const job = await db.getFirstAsync<{ revision: string; status: string; cursor: string }>('SELECT * FROM aggregation_jobs WHERE id=1');
     if (current === lastRevision && job?.status === 'ready') return lastMetrics;
@@ -446,6 +467,9 @@ export class AggregationRepository {
           await tx.runAsync("UPDATE aggregation_jobs SET cursor='',status='pending' WHERE id=1");
           throw new Error('Catalog changed during aggregation');
         }
+        // Presentation triggers are muted for this transaction; the clock moves once at the end.
+        await tx.runAsync('UPDATE aggregation_bulk SET active=1 WHERE id=1');
+        const processedBefore = metrics.processed;
         // One read per batch instead of one per row. Overrides bump the aggregation
         // revision (checked above) and rebuild never verifies identities itself.
         const lookupAt = Date.now();
@@ -457,6 +481,7 @@ export class AggregationRepository {
         metrics.stages.batchLookups = (metrics.stages.batchLookups ?? 0) + Date.now() - lookupAt;
         // Directory references are pure, so every identity lookup key is known before any
         // write: candidates and likely identities are read once for the whole batch.
+        const referencesAt = Date.now();
         const references = new Map<string, ReturnType<typeof lookupChannel>>();
         const lookups: { kind: string; key: string }[] = [], ids: string[] = [];
         for (let i = 0; i < raws.length; i++) {
@@ -479,6 +504,7 @@ export class AggregationRepository {
         }
         const batch = new AggregationBatch(tx, metrics.stages);
         const prefetchAt = Date.now();
+        metrics.stages.references = (metrics.stages.references ?? 0) + prefetchAt - referencesAt;
         await batch.prefetch(lookups, ids);
         metrics.stages.prefetch = (metrics.stages.prefetch ?? 0) + Date.now() - prefetchAt;
         for (let i = 0; i < raws.length; i++) {
@@ -487,6 +513,7 @@ export class AggregationRepository {
           const previousCanonical = previous?.canonical_id ?? null;
           const fingerprint=fingerprints[i]!;
           if(unchanged[i]){metrics.unchanged++;continue;}
+          const headAt=Date.now();
           const value=values.get(raw.sourceId)!;
           const reference = references.get(raw.sourceId) ?? null;
           const legacyCorrection = raw.legacyKind === 'channel' ? legacyCorrections[correctionKey(raw.playlistId, raw.legacyId)] : null;
@@ -525,6 +552,7 @@ export class AggregationRepository {
           let canonicalId = replacementId ?? (legacyCorrection?.separate ? `canonical-split:${raw.sourceId}` : previous?.canonical_id ?? `canonical:${raw.sourceId}`);
           let decision: MatchDecision = previous?{level:'HIGH',score:100,apply:true,reasons:['persistent-source-link']}:{level:'LOW',score:0,apply:false,reasons:['new-source-identity']};
           const identityAt=Date.now();
+          metrics.stages.loopHead=(metrics.stages.loopHead??0)+identityAt-headAt;
           const candidates = value.kind === 'episode' && parent && value.season !== null && value.episode !== null
             ? await batch.episodeCandidates(parent, value.season, value.episode, value.episodeEnd)
             : await batch.candidates(value.kind, value.key, value.year);
@@ -559,7 +587,10 @@ export class AggregationRepository {
           if (!previous && canonicalId === `canonical:${raw.sourceId}`) metrics.created++;
           if (!decision.apply || !previous) metrics.unresolved++;
           // Nothing changes `value` between here and the source row: one serialization serves both.
+          const serializeAt=Date.now();
           const valueJson = await batch.canonical(canonicalId, value, parent, verified);
+          const tailAt=Date.now();
+          metrics.stages.serialize=(metrics.stages.serialize??0)+tailAt-serializeAt;
           if (reference) batch.identify(canonicalId);
           // M3U episodes read and write series sources directly: apply pending writes first.
           if (raw.legacyKind === 'channel' && value.kind === 'episode') await batch.flush();
@@ -582,18 +613,20 @@ export class AggregationRepository {
               position=CASE WHEN excluded.progress_updated_at>COALESCE(canonical_user_state.progress_updated_at,'') THEN excluded.position ELSE canonical_user_state.position END,
               duration=CASE WHEN excluded.progress_updated_at>COALESCE(canonical_user_state.progress_updated_at,'') THEN excluded.duration ELSE canonical_user_state.duration END,
               progress_updated_at=MAX(COALESCE(canonical_user_state.progress_updated_at,''),excluded.progress_updated_at)`, canonicalId, legacy.id, legacy.kind);
+          metrics.stages.loopTail=(metrics.stages.loopTail??0)+Date.now()-tailAt;
           metrics.processed++;
         }
         await batch.flush();
         const closeAt = Date.now();
-        await tx.runAsync(`UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId));
+        const restored = await tx.runAsync(`UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId));
+        await tx.runAsync('UPDATE aggregation_bulk SET active=0 WHERE id=1');
+        if (metrics.processed > processedBefore || restored.changes > 0) await tx.runAsync('UPDATE aggregation_presentation_clock SET value=value+1');
         await tx.runAsync('UPDATE aggregation_jobs SET cursor=? WHERE id=1', rows.at(-1)!.page_key);
         expectedRevision = await revision(tx);
         metrics.stages.batchClose = (metrics.stages.batchClose ?? 0) + Date.now() - closeAt;
       };
       const indexAt = Date.now();
-      if (db.withExclusiveTransactionAsync) await db.withExclusiveTransactionAsync(tx => persist(tx as DB));
-      else await db.withTransactionAsync(() => persist(db));
+      await writer.transaction(persist);
       metrics.stages.indexation = (metrics.stages.indexation ?? 0) + Date.now() - indexAt;
       cursor = rows.at(-1)!.page_key;
       const yieldAt = Date.now();

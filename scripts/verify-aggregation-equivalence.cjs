@@ -32,7 +32,7 @@ function instance(source, shared) {
     const text = file === target && source ? source : readFileSync(filename, 'utf8');
     const code = ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     vm.runInNewContext(code, { exports, console, setTimeout, clearTimeout, URL, AbortSignal, __DEV__: false, require(request) {
-      if (request.includes('storage/database')) return { getDatabase: async () => adapter };
+      if (request.includes('storage/database')) return { getDatabase: async () => adapter, openBatchWriter: async () => ({ transaction: task => adapter.withTransactionAsync(() => task(adapter)), close: async () => {} }) };
       if (request.includes('storage/catalogParental')) return { catalogParental: { allowed: () => false } };
       if (request.includes('storage/metadataAccess')) return { enrichMetadata: async () => ({ status: 'disabled' }), metadataRequestCount: () => 0 };
       if (request.includes('storage/liveCatalogPreferences')) return { liveCatalogPreferences: { read: () => ({}), revision: () => 0 } };
@@ -57,7 +57,10 @@ const tables = {
   canonical_overrides: '*', aggregation_materialized: '*', movies: 'id,playlist_id,name,display_name,sort_name,stream_url,release_year,is_favorite',
   series: 'id,playlist_id,name,display_name,sort_name', episodes: 'id,series_id,season_number,episode_number,name,stream_url', watch_progress: 'media_id,media_kind,position_seconds,duration_seconds',
 };
-const dump = db => Object.fromEntries(Object.entries(tables).map(([t, c]) => [t, db.prepare(`SELECT ${c} FROM ${t}`).all().map(r => JSON.stringify(r)).sort()]));
+// Normalization traces now keep rule names only: titles in older traces are ignored.
+const ruleNames = json => { const value = JSON.parse(json); if (Array.isArray(value?.trace)) value.trace = value.trace.map(step => ({ rule: step.rule })); return JSON.stringify(value); };
+const comparable = row => { for (const column of ['metadata_json', 'normalized_json']) if (typeof row[column] === 'string') row[column] = ruleNames(row[column]); return row; };
+const dump = db => Object.fromEntries(Object.entries(tables).map(([t, c]) => [t, db.prepare(`SELECT ${c} FROM ${t}`).all().map(r => JSON.stringify(comparable(r))).sort()]));
 
 // Small dictionary on purpose: many identical titles exceed the 8-candidate lookup limit.
 let seed = 7; const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -118,8 +121,11 @@ const steps = [
     for (const side of [reference, current]) {
       if (sql) side.db.exec(sql);
       if (action) await action(side.repository, side.db);
+      const clock = () => side.db.prepare('SELECT value FROM aggregation_presentation_clock').get().value;
+      const before = clock();
       const { processed, unchanged, created, merged, proposed } = await side.repository.ensure();
-      metrics.push({ processed, unchanged, created, merged, proposed });
+      // Clock values may differ (one bump per batch instead of per row); whether screens refresh must not.
+      metrics.push({ processed, unchanged, created, merged, proposed, presentationChanged: clock() > before });
     }
     // Fingerprint formats may differ; which sources are reprocessed must not.
     try { assert.deepEqual(metrics[1], metrics[0]); }

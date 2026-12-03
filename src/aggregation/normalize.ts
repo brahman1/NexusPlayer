@@ -20,7 +20,7 @@ export function normalizeBatch(records: RawContent[], config: AggregationConfig)
     const trace: NormalizedContent['trace'] = [];
     const metadata: Record<string, Metadata<unknown>> = {};
     let title = raw.name.slice(0, 2048).normalize('NFKC');
-    const change = (rule: string, value: string) => { if (title !== value) { trace.push({ rule, before: title, after: value }); title = value; } };
+    const change = (rule: string, value: string) => { if (title !== value) { trace.push({ rule }); title = value; } };
     let kind: NormalizedContent['kind'] = raw.legacyKind === 'channel' ? 'live' : raw.legacyKind;
     const suppliedLanguage=text(raw.payload['tvg-language']??raw.payload.language??raw.language);
     let language: string | null = config.languages[suppliedLanguage.toUpperCase()]??(/^[a-z]{2,3}(?:-[a-z]{2})?$/i.test(suppliedLanguage)?suppliedLanguage.toLowerCase():null);
@@ -69,7 +69,7 @@ export function normalizeBatch(records: RawContent[], config: AggregationConfig)
       const hint = Number(ym[1]);
       if (year === null) { year = hint; metadata.year = { value: year, origin: 'name', confidence: 80, verified: false }; }
       if (year === hint) change('release-year', title.slice(0, ym.index) + ' ' + title.slice(ym.index! + ym[0].length));
-      else trace.push({ rule: 'conflicting-year-kept', before: title, after: title });
+      else trace.push({ rule: 'conflicting-year-kept' });
     }
     let scanning = true;
     while (scanning) {

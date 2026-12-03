@@ -1,8 +1,8 @@
 import * as SQLite from 'expo-sqlite';
-import { coordinateDatabaseWrites } from './databaseWrites';
+import { coordinateDatabaseWrites, enqueueDatabaseWrite } from './databaseWrites';
 
 import { categoryDisplayName, categorySortKey, channelDisplayName, episodeDisplayName, inferChannelMetadata, mediaDisplayName, naturalSortKey, type CategoryKind } from '../services/channelPresentation';
-import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV4, migrationV5, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11, migrationV12, migrationV13, migrationV14, migrationV15, migrationV16 } from './migrations';
+import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV4, migrationV5, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11, migrationV12, migrationV13, migrationV14, migrationV15, migrationV16, migrationV17 } from './migrations';
 import { translate } from '../i18n';
 
 const DATABASE_NAME = 'nexusplayer.db';
@@ -181,6 +181,12 @@ async function migrate(database: SQLite.SQLiteDatabase) {
       await database.execAsync('PRAGMA user_version = 16');
     });
   }
+  if (currentVersion < 17) {
+    await database.withTransactionAsync(async () => {
+      await database.execAsync(migrationV17);
+      await database.execAsync('PRAGMA user_version = 17');
+    });
+  }
 }
 
 export async function getDatabase() {
@@ -204,6 +210,23 @@ export async function getDatabase() {
   }
 
   return databasePromise;
+}
+
+/**
+ * Dedicated connection for a long batch job (catalog aggregation). expo-sqlite opens a new
+ * connection for every exclusive transaction: cold page cache, schema parsed again and default
+ * PRAGMAs (an fsync per commit). One connection per job keeps the main connection's settings
+ * (`foreign_keys` stays at its default, as with those per-transaction connections) and each
+ * transaction still goes through the application's single writer queue.
+ */
+export async function openBatchWriter() {
+  await getDatabase();
+  const connection = await SQLite.openDatabaseAsync(DATABASE_NAME, { useNewConnection: true });
+  await connection.execAsync('PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000;');
+  return {
+    transaction: (task: (database: SQLite.SQLiteDatabase) => Promise<void>) => enqueueDatabaseWrite(() => connection.withTransactionAsync(() => task(connection))),
+    close: () => connection.closeAsync(),
+  };
 }
 
 export async function initializeDatabase() {

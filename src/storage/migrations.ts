@@ -1,4 +1,22 @@
-export const DATABASE_VERSION = 16;
+export const DATABASE_VERSION = 17;
+// V17: an aggregation batch bumps the presentation clock once at commit instead of once per
+// written row. `active` is only set inside the batch transaction, so a rollback clears it too.
+export const migrationV17 = `
+  CREATE TABLE IF NOT EXISTS aggregation_bulk (id INTEGER PRIMARY KEY CHECK (id = 1), active INTEGER NOT NULL DEFAULT 0);
+  INSERT OR IGNORE INTO aggregation_bulk(id, active) VALUES (1, 0);
+  DROP TRIGGER IF EXISTS canonical_changed;
+  CREATE TRIGGER canonical_changed AFTER INSERT ON canonical_contents WHEN (SELECT active FROM aggregation_bulk WHERE id=1)=0 BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  DROP TRIGGER IF EXISTS canonical_updated;
+  CREATE TRIGGER canonical_updated AFTER UPDATE ON canonical_contents WHEN (OLD.metadata_json IS NOT NEW.metadata_json OR OLD.status IS NOT NEW.status) AND (SELECT active FROM aggregation_bulk WHERE id=1)=0 BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  DROP TRIGGER IF EXISTS canonical_source_added;
+  CREATE TRIGGER canonical_source_added AFTER INSERT ON aggregation_sources WHEN (SELECT active FROM aggregation_bulk WHERE id=1)=0 BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  DROP TRIGGER IF EXISTS canonical_source_updated;
+  CREATE TRIGGER canonical_source_updated AFTER UPDATE ON aggregation_sources WHEN (OLD.canonical_id IS NOT NEW.canonical_id OR OLD.available IS NOT NEW.available OR OLD.priority IS NOT NEW.priority) AND (SELECT active FROM aggregation_bulk WHERE id=1)=0 BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  DROP TRIGGER IF EXISTS canonical_assignment_added;
+  CREATE TRIGGER canonical_assignment_added AFTER INSERT ON canonical_assignments WHEN (SELECT active FROM aggregation_bulk WHERE id=1)=0 BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  DROP TRIGGER IF EXISTS canonical_assignment_removed;
+  CREATE TRIGGER canonical_assignment_removed AFTER DELETE ON canonical_assignments WHEN (SELECT active FROM aggregation_bulk WHERE id=1)=0 BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+`;
 // V16: lookups used once per aggregation batch instead of once per row.
 export const migrationV16 = `
   CREATE INDEX IF NOT EXISTS canonical_verified ON canonical_contents(id) WHERE status='verified';
