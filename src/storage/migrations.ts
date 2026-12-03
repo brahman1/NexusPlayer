@@ -1,4 +1,152 @@
-export const DATABASE_VERSION = 11;
+export const DATABASE_VERSION = 15;
+
+// Additive identity layer. The playback tables and their IDs remain intact.
+export const migrationV15 = `
+  CREATE TABLE IF NOT EXISTS canonical_contents (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, search_key TEXT NOT NULL,
+    release_year INTEGER, parent_id TEXT, season_number INTEGER, episode_number INTEGER, episode_end INTEGER,
+    metadata_json TEXT NOT NULL, status TEXT NOT NULL, adult INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS canonical_kind_title ON canonical_contents(kind, search_key, release_year);
+  CREATE INDEX IF NOT EXISTS canonical_parent ON canonical_contents(parent_id, season_number, episode_number);
+  CREATE TABLE IF NOT EXISTS aggregation_sources (
+    id TEXT PRIMARY KEY, playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    origin_kind TEXT NOT NULL, origin_id TEXT NOT NULL, legacy_kind TEXT NOT NULL, legacy_id TEXT NOT NULL,
+    provider_id TEXT, canonical_id TEXT NOT NULL REFERENCES canonical_contents(id),
+    available INTEGER NOT NULL DEFAULT 1, priority INTEGER NOT NULL DEFAULT 0,
+    raw_json TEXT NOT NULL, normalized_json TEXT NOT NULL, decision_json TEXT NOT NULL, fingerprint TEXT NOT NULL,
+    UNIQUE(playlist_id, origin_kind, origin_id)
+  );
+  CREATE INDEX IF NOT EXISTS aggregation_by_canonical ON aggregation_sources(canonical_id, available, priority);
+  CREATE INDEX IF NOT EXISTS aggregation_by_legacy ON aggregation_sources(legacy_kind, legacy_id);
+  CREATE TABLE IF NOT EXISTS aggregation_payloads (
+    playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL, legacy_id TEXT NOT NULL, payload TEXT NOT NULL,
+    PRIMARY KEY(playlist_id, kind, legacy_id)
+  );
+  CREATE TABLE IF NOT EXISTS canonical_external_ids (
+    namespace TEXT NOT NULL, external_id TEXT NOT NULL, kind TEXT NOT NULL,
+    canonical_id TEXT NOT NULL REFERENCES canonical_contents(id), verified INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(namespace, external_id, kind, canonical_id)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS canonical_verified_external ON canonical_external_ids(namespace, external_id, kind) WHERE verified=1;
+  CREATE TABLE IF NOT EXISTS canonical_categories (id TEXT PRIMARY KEY, label_fr TEXT NOT NULL, label_en TEXT NOT NULL, axis TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, merged_into TEXT);
+  CREATE TABLE IF NOT EXISTS canonical_assignments (canonical_id TEXT NOT NULL REFERENCES canonical_contents(id), category_id TEXT NOT NULL REFERENCES canonical_categories(id), origin TEXT NOT NULL, confidence INTEGER NOT NULL, PRIMARY KEY(canonical_id, category_id, origin));
+  CREATE INDEX IF NOT EXISTS canonical_category_contents ON canonical_assignments(category_id, canonical_id);
+  CREATE TABLE IF NOT EXISTS canonical_overrides (canonical_id TEXT PRIMARY KEY REFERENCES canonical_contents(id), value_json TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS canonical_aliases (old_id TEXT PRIMARY KEY,canonical_id TEXT NOT NULL REFERENCES canonical_contents(id));
+  CREATE TABLE IF NOT EXISTS canonical_user_state (canonical_id TEXT PRIMARY KEY REFERENCES canonical_contents(id), is_favorite INTEGER NOT NULL DEFAULT 0, position REAL, duration REAL, progress_updated_at TEXT);
+  CREATE TABLE IF NOT EXISTS aggregation_jobs (id INTEGER PRIMARY KEY CHECK(id=1), revision TEXT NOT NULL DEFAULT '', cursor TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', has_index INTEGER NOT NULL DEFAULT 0);
+  INSERT OR IGNORE INTO aggregation_jobs(id) VALUES(1);
+  CREATE TABLE IF NOT EXISTS metadata_cache (cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL, expires_at INTEGER NOT NULL, negative INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS aggregation_materialized (kind TEXT NOT NULL, legacy_id TEXT NOT NULL, source_id TEXT NOT NULL, PRIMARY KEY(kind,legacy_id));
+  CREATE TABLE IF NOT EXISTS aggregation_clock (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS aggregation_presentation_clock (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL DEFAULT 0);
+  INSERT OR IGNORE INTO aggregation_presentation_clock(id) VALUES(1);
+  INSERT OR IGNORE INTO aggregation_clock(id) VALUES(1);
+  CREATE TRIGGER IF NOT EXISTS aggregation_payload_insert AFTER INSERT ON aggregation_payloads BEGIN UPDATE aggregation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_payload_update AFTER UPDATE ON aggregation_payloads WHEN OLD.payload IS NOT NEW.payload BEGIN UPDATE aggregation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_movie_delete BEFORE DELETE ON movies BEGIN
+    INSERT INTO canonical_user_state(canonical_id,is_favorite,position,duration,progress_updated_at)
+      SELECT s.canonical_id, OLD.is_favorite, wp.position_seconds, wp.duration_seconds, wp.updated_at
+      FROM aggregation_sources s LEFT JOIN watch_progress wp ON wp.media_id=OLD.id AND wp.media_kind='movie'
+      WHERE s.legacy_kind='movie' AND s.legacy_id=OLD.id
+      ON CONFLICT(canonical_id) DO UPDATE SET is_favorite=MAX(canonical_user_state.is_favorite,excluded.is_favorite),
+        position=CASE WHEN excluded.progress_updated_at>COALESCE(canonical_user_state.progress_updated_at,'') THEN excluded.position ELSE canonical_user_state.position END,
+        duration=CASE WHEN excluded.progress_updated_at>COALESCE(canonical_user_state.progress_updated_at,'') THEN excluded.duration ELSE canonical_user_state.duration END,
+        progress_updated_at=MAX(COALESCE(canonical_user_state.progress_updated_at,''),COALESCE(excluded.progress_updated_at,''));
+    UPDATE aggregation_sources SET available=0 WHERE legacy_kind='movie' AND legacy_id=OLD.id;
+  END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_episode_delete BEFORE DELETE ON episodes BEGIN
+    INSERT INTO canonical_user_state(canonical_id,position,duration,progress_updated_at)
+      SELECT s.canonical_id,wp.position_seconds,wp.duration_seconds,wp.updated_at FROM aggregation_sources s JOIN watch_progress wp ON wp.media_id=OLD.id AND wp.media_kind='episode'
+      WHERE s.legacy_kind='episode' AND s.legacy_id=OLD.id
+      ON CONFLICT(canonical_id) DO UPDATE SET position=CASE WHEN excluded.progress_updated_at>COALESCE(canonical_user_state.progress_updated_at,'') THEN excluded.position ELSE canonical_user_state.position END,
+        duration=CASE WHEN excluded.progress_updated_at>COALESCE(canonical_user_state.progress_updated_at,'') THEN excluded.duration ELSE canonical_user_state.duration END,
+        progress_updated_at=MAX(COALESCE(canonical_user_state.progress_updated_at,''),COALESCE(excluded.progress_updated_at,''));
+    UPDATE aggregation_sources SET available=0 WHERE legacy_kind='episode' AND legacy_id=OLD.id;
+  END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_series_delete BEFORE DELETE ON series BEGIN UPDATE aggregation_sources SET available=0 WHERE legacy_kind='series' AND legacy_id=OLD.id; END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_channel_delete BEFORE DELETE ON channels BEGIN UPDATE aggregation_sources SET available=0 WHERE origin_kind='channel' AND origin_id=OLD.id; END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_episode_insert AFTER INSERT ON episodes BEGIN UPDATE aggregation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_episode_update AFTER UPDATE ON episodes WHEN OLD.name IS NOT NEW.name OR OLD.season_number IS NOT NEW.season_number OR OLD.episode_number IS NOT NEW.episode_number OR OLD.stream_url IS NOT NEW.stream_url BEGIN UPDATE aggregation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_episode_remove AFTER DELETE ON episodes BEGIN UPDATE aggregation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_channel_url AFTER UPDATE ON channels WHEN OLD.stream_url IS NOT NEW.stream_url BEGIN UPDATE aggregation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_movie_url AFTER UPDATE ON movies WHEN OLD.stream_url IS NOT NEW.stream_url OR OLD.external_id IS NOT NEW.external_id BEGIN UPDATE aggregation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_series_provider AFTER UPDATE ON series WHEN OLD.external_id IS NOT NEW.external_id BEGIN UPDATE aggregation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS canonical_changed AFTER INSERT ON canonical_contents BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS canonical_updated AFTER UPDATE ON canonical_contents WHEN OLD.metadata_json IS NOT NEW.metadata_json OR OLD.status IS NOT NEW.status BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS canonical_source_added AFTER INSERT ON aggregation_sources BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS canonical_source_updated AFTER UPDATE ON aggregation_sources WHEN OLD.canonical_id IS NOT NEW.canonical_id OR OLD.available IS NOT NEW.available OR OLD.priority IS NOT NEW.priority BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS canonical_category_updated AFTER UPDATE ON canonical_categories BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS canonical_category_added AFTER INSERT ON canonical_categories BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS canonical_assignment_added AFTER INSERT ON canonical_assignments BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS canonical_assignment_removed AFTER DELETE ON canonical_assignments BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS canonical_source_removed AFTER DELETE ON aggregation_sources BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS canonical_favorite_updated AFTER UPDATE ON canonical_user_state WHEN OLD.is_favorite IS NOT NEW.is_favorite BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_manual_added AFTER INSERT ON canonical_overrides BEGIN UPDATE aggregation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_manual_updated AFTER UPDATE ON canonical_overrides BEGIN UPDATE aggregation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_manual_removed AFTER DELETE ON canonical_overrides BEGIN UPDATE aggregation_clock SET value=value+1; END;
+  CREATE TRIGGER IF NOT EXISTS aggregation_identity_reassigned AFTER UPDATE ON aggregation_sources WHEN OLD.canonical_id IS NOT NEW.canonical_id BEGIN UPDATE aggregation_clock SET value=value+1; END;
+`;
+
+// Live metadata has its own clock: a VOD refresh or an unchanged source check
+// must not force tens of thousands of channels through the JS index again.
+export const migrationV14 = `
+  CREATE TABLE IF NOT EXISTS vod_catalog_revision (id INTEGER PRIMARY KEY CHECK(id = 1), value INTEGER NOT NULL);
+  INSERT OR IGNORE INTO vod_catalog_revision(id, value) VALUES (1, 0);
+  CREATE TRIGGER IF NOT EXISTS vod_movie_insert AFTER INSERT ON movies BEGIN UPDATE vod_catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS vod_movie_delete AFTER DELETE ON movies BEGIN UPDATE vod_catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS vod_series_insert AFTER INSERT ON series BEGIN UPDATE vod_catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS vod_series_delete AFTER DELETE ON series BEGIN UPDATE vod_catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS vod_movie_metadata AFTER UPDATE ON movies
+  WHEN OLD.name IS NOT NEW.name OR OLD.display_name IS NOT NEW.display_name OR OLD.sort_name IS NOT NEW.sort_name
+    OR OLD.category_id IS NOT NEW.category_id OR OLD.playlist_id IS NOT NEW.playlist_id OR OLD.genre IS NOT NEW.genre
+    OR OLD.release_year IS NOT NEW.release_year OR OLD.added_at IS NOT NEW.added_at OR OLD.poster_url IS NOT NEW.poster_url
+    OR OLD.backdrop_url IS NOT NEW.backdrop_url OR OLD.plot IS NOT NEW.plot OR OLD.rating IS NOT NEW.rating
+  BEGIN UPDATE vod_catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS vod_series_metadata AFTER UPDATE ON series
+  WHEN OLD.name IS NOT NEW.name OR OLD.display_name IS NOT NEW.display_name OR OLD.sort_name IS NOT NEW.sort_name
+    OR OLD.category_id IS NOT NEW.category_id OR OLD.playlist_id IS NOT NEW.playlist_id OR OLD.genre IS NOT NEW.genre
+    OR OLD.release_year IS NOT NEW.release_year OR OLD.added_at IS NOT NEW.added_at OR OLD.poster_url IS NOT NEW.poster_url
+    OR OLD.backdrop_url IS NOT NEW.backdrop_url OR OLD.plot IS NOT NEW.plot OR OLD.rating IS NOT NEW.rating
+  BEGIN UPDATE vod_catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS vod_category_metadata AFTER UPDATE ON categories
+  WHEN (OLD.name IS NOT NEW.name OR OLD.display_name IS NOT NEW.display_name OR OLD.sort_name IS NOT NEW.sort_name OR OLD.kind IS NOT NEW.kind)
+    AND (EXISTS(SELECT 1 FROM movies WHERE category_id = NEW.id) OR EXISTS(SELECT 1 FROM series WHERE category_id = NEW.id))
+  BEGIN UPDATE vod_catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TABLE IF NOT EXISTS live_catalog_revision (id INTEGER PRIMARY KEY CHECK(id = 1), value INTEGER NOT NULL);
+  INSERT OR IGNORE INTO live_catalog_revision(id, value) VALUES (1, 0);
+  CREATE TRIGGER IF NOT EXISTS live_index_insert AFTER INSERT ON channels BEGIN UPDATE live_catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS live_index_delete AFTER DELETE ON channels BEGIN UPDATE live_catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS live_index_metadata AFTER UPDATE OF name, playlist_id, category_id, tvg_id, tvg_name, logo_url, language, country ON channels
+  WHEN OLD.name IS NOT NEW.name OR OLD.playlist_id IS NOT NEW.playlist_id OR OLD.category_id IS NOT NEW.category_id
+    OR OLD.tvg_id IS NOT NEW.tvg_id OR OLD.tvg_name IS NOT NEW.tvg_name OR OLD.logo_url IS NOT NEW.logo_url
+    OR OLD.language IS NOT NEW.language OR OLD.country IS NOT NEW.country
+  BEGIN UPDATE live_catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS live_index_category AFTER UPDATE OF name ON categories
+  WHEN OLD.name IS NOT NEW.name AND EXISTS(SELECT 1 FROM channels WHERE category_id = NEW.id)
+  BEGIN UPDATE live_catalog_revision SET value = value + 1 WHERE id = 1; END;
+`;
+
+// Derived data only: never store playback URLs or authentication here.
+export const migrationV13 = `
+  CREATE TABLE IF NOT EXISTS catalog_revision (id INTEGER PRIMARY KEY CHECK(id = 1), value INTEGER NOT NULL);
+  INSERT OR IGNORE INTO catalog_revision(id, value) VALUES (1, 0);
+  CREATE TABLE IF NOT EXISTS catalog_snapshots (cache_key TEXT PRIMARY KEY, revision TEXT NOT NULL, payload TEXT NOT NULL);
+  CREATE TRIGGER IF NOT EXISTS live_insert AFTER INSERT ON channels BEGIN UPDATE catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS live_delete AFTER DELETE ON channels BEGIN UPDATE catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS live_metadata AFTER UPDATE OF name, playlist_id, category_id, tvg_id, tvg_name, logo_url, language, country ON channels
+  BEGIN UPDATE catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS live_category AFTER UPDATE OF name ON categories BEGIN UPDATE catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS movie_insert AFTER INSERT ON movies BEGIN UPDATE catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS movie_delete AFTER DELETE ON movies BEGIN UPDATE catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS movie_metadata AFTER UPDATE OF name, category_id, genre, release_year, added_at, poster_url, backdrop_url, plot, rating ON movies BEGIN UPDATE catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS series_insert AFTER INSERT ON series BEGIN UPDATE catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS series_delete AFTER DELETE ON series BEGIN UPDATE catalog_revision SET value = value + 1 WHERE id = 1; END;
+  CREATE TRIGGER IF NOT EXISTS series_metadata AFTER UPDATE OF name, category_id, genre, release_year, added_at, poster_url, backdrop_url, plot, rating ON series BEGIN UPDATE catalog_revision SET value = value + 1 WHERE id = 1; END;
+`;
 
 export const migrationV1 = `
   CREATE TABLE IF NOT EXISTS playlists (
@@ -207,4 +355,22 @@ export const migrationV10 = `
 export const migrationV11 = `
   CREATE INDEX IF NOT EXISTS idx_channels_faceted_browse
     ON channels(playlist_id, language, country, category_id, sort_name COLLATE NOCASE);
+`;
+
+export const migrationV12 = `
+  ALTER TABLE movies ADD COLUMN genre TEXT;
+  ALTER TABLE movies ADD COLUMN rating REAL;
+  ALTER TABLE movies ADD COLUMN backdrop_url TEXT;
+  ALTER TABLE movies ADD COLUMN added_at TEXT;
+  ALTER TABLE series ADD COLUMN genre TEXT;
+  ALTER TABLE series ADD COLUMN rating REAL;
+  ALTER TABLE series ADD COLUMN backdrop_url TEXT;
+  ALTER TABLE series ADD COLUMN release_year INTEGER;
+  ALTER TABLE series ADD COLUMN added_at TEXT;
+  CREATE INDEX IF NOT EXISTS idx_movies_added
+    ON movies(added_at DESC, id);
+  CREATE INDEX IF NOT EXISTS idx_series_added
+    ON series(added_at DESC, id);
+  CREATE INDEX IF NOT EXISTS idx_series_release
+    ON series(release_year DESC, id);
 `;

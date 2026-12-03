@@ -1,4 +1,4 @@
-export type SourceKind = 'm3u-url' | 'm3u-file' | 'xtream' | 'stalker';
+export type SourceKind = 'm3u-url' | 'm3u-file' | 'xtream' | 'stalker' | 'demo';
 
 export type SyncStatus = 'idle' | 'syncing' | 'ready' | 'error';
 
@@ -53,6 +53,10 @@ export interface Movie {
   posterUrl: string | null;
   plot: string | null;
   releaseYear: number | null;
+  genre: string | null;
+  rating: number | null;
+  backdropUrl: string | null;
+  addedAt: string | null;
   isFavorite: boolean;
 }
 
@@ -64,6 +68,11 @@ export interface Series {
   displayName: string;
   posterUrl: string | null;
   plot: string | null;
+  releaseYear: number | null;
+  genre: string | null;
+  rating: number | null;
+  backdropUrl: string | null;
+  addedAt: string | null;
   isFavorite: boolean;
 }
 

@@ -30,7 +30,8 @@ export async function loadCredentials(sourceId: string): Promise<SourceCredentia
     return null;
   }
 
-  return credentialSchema.parse(JSON.parse(stored));
+  try { const parsed = credentialSchema.safeParse(JSON.parse(stored)); return parsed.success ? parsed.data : null; }
+  catch { return null; }
 }
 
 export async function deleteCredentials(sourceId: string) {

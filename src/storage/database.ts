@@ -1,7 +1,8 @@
 import * as SQLite from 'expo-sqlite';
+import { coordinateDatabaseWrites } from './databaseWrites';
 
 import { categoryDisplayName, categorySortKey, channelDisplayName, episodeDisplayName, inferChannelMetadata, mediaDisplayName, naturalSortKey, type CategoryKind } from '../services/channelPresentation';
-import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV4, migrationV5, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11 } from './migrations';
+import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV4, migrationV5, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11, migrationV12, migrationV13, migrationV14, migrationV15 } from './migrations';
 import { translate } from '../i18n';
 
 const DATABASE_NAME = 'nexusplayer.db';
@@ -136,7 +137,9 @@ async function migrate(database: SQLite.SQLiteDatabase) {
   if (currentVersion < 10) {
     await database.withTransactionAsync(async () => {
       await database.execAsync(migrationV10);
-      await backfillPresentationNames(database);
+      // Existing display names remain usable. Rewriting a large provider catalog
+      // row by row here can block startup for minutes; regular source syncs refresh
+      // presentation metadata without making the migration path user-visible.
       await database.execAsync('PRAGMA user_version = 10');
     });
   }
@@ -144,9 +147,32 @@ async function migrate(database: SQLite.SQLiteDatabase) {
   if (currentVersion < 11) {
     await database.withTransactionAsync(async () => {
       await database.execAsync(migrationV11);
-      await backfillPresentationNames(database);
-      await backfillMediaPresentationNames(database);
       await database.execAsync('PRAGMA user_version = 11');
+    });
+  }
+
+  if (currentVersion < 12) {
+    await database.withTransactionAsync(async () => {
+      await database.execAsync(migrationV12);
+      await database.execAsync('PRAGMA user_version = 12');
+    });
+  }
+  if (currentVersion < 13) {
+    await database.withTransactionAsync(async () => {
+      await database.execAsync(migrationV13);
+      await database.execAsync('PRAGMA user_version = 13');
+    });
+  }
+  if (currentVersion < 14) {
+    await database.withTransactionAsync(async () => {
+      await database.execAsync(migrationV14);
+      await database.execAsync('PRAGMA user_version = 14');
+    });
+  }
+  if (currentVersion < 15) {
+    await database.withTransactionAsync(async () => {
+      await database.execAsync(migrationV15);
+      await database.execAsync('PRAGMA user_version = 15');
     });
   }
 }
@@ -158,7 +184,10 @@ export async function getDatabase() {
         // journal_mode cannot be changed while a migration transaction is active.
         await database.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
         await migrate(database);
-        return database;
+        // A process can be killed during a refresh. At database open there are
+        // no running imports yet; release abandoned locks without deleting data.
+        await database.runAsync("UPDATE playlists SET sync_status = 'idle' WHERE sync_status = 'syncing'");
+        return coordinateDatabaseWrites(database);
       })
       .catch((error: unknown) => {
         databasePromise = null;

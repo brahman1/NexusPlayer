@@ -5,6 +5,7 @@ export function createId(prefix: string) {
 }
 
 export function stableId(prefix: string, value: string) {
+  'worklet';
   let hash = 2166136261;
 
   for (let index = 0; index < value.length; index += 1) {
@@ -13,4 +14,13 @@ export function stableId(prefix: string, value: string) {
   }
 
   return `${prefix}_${(hash >>> 0).toString(36)}`;
+}
+
+/** New Xtream sources use lossless, source-scoped identities. Keep legacy IDs
+ * unchanged so refreshing an installed source preserves favorites and progress. */
+export function xtreamId(prefix: string, value: string) {
+  if (value.startsWith('playlist2_') || (prefix === 'episode' && value.startsWith('series_v2_playlist2_'))) {
+    return `${prefix}_v2_${value}`;
+  }
+  return stableId(prefix, value);
 }
