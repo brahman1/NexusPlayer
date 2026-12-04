@@ -15,6 +15,7 @@ import { parseContentSearchIntent } from '../services/contentTaxonomy';
 import { perfMark } from '../services/perfMarkers';
 import { NORMALIZE_PAYLOAD_FIELDS } from '../aggregation/normalize';
 import { getAppLanguage } from '../i18n';
+import { buildProgrammeIndex, buildSearchIndex, refreshSearchTerms, searchIndexReady, termRanges } from './searchIndex';
 
 type DB = Awaited<ReturnType<typeof getDatabase>>;
 type Row = { id: string; playlist_id: string; name: string; kind: RawContent['legacyKind']; category: string; source_kind: string;
@@ -25,12 +26,15 @@ export type AggregationMetrics = { processed: number; unchanged: number; created
   externalRequests: number; elapsedMs: number; stages: Record<string, number>; complete: boolean };
 const emptyMetrics = (): AggregationMetrics => ({ processed: 0, unchanged: 0, created: 0, merged: 0, proposed: 0, unresolved: 0, externalRequests: 0, elapsedMs: 0, stages: {}, complete: false });
 let pending: Promise<AggregationMetrics> | null = null;
+let indexing: Promise<void> | null = null;
 let lastMetrics = emptyMetrics();
 let lastRevision = '';
 let lastProgressAt=0;
 // Rows per transaction: fixed per-batch costs (worker hop, lookups, yield) dominate on devices.
 const AGGREGATION_BATCH = 512;
 const pause = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+/** Search checks visibility on this many first candidates (title order) before checking them all. */
+const SEARCH_PREFILTER = 400;
 const tmdbGenreIds:Record<number,string>={28:'action',12:'adventure',16:'animation',35:'comedy',80:'crime',99:'documentary',18:'drama',10751:'family',14:'fantasy',36:'history',27:'horror',10402:'music',9648:'thriller',10749:'romance',878:'scifi',53:'thriller',10752:'war',10759:'action',10762:'kids',10765:'scifi',10768:'war'};
 async function assignVerifiedGenres(db:DB,id:string,genres:unknown){
   if(Array.isArray(genres))for(const genre of genres)if(genre&&typeof genre==='object'&&'id'in genre){const category=tmdbGenreIds[Number(genre.id)];if(category)await db.runAsync("INSERT OR IGNORE INTO canonical_assignments VALUES(?,?,'tmdb',100)",id,category);}
@@ -201,6 +205,8 @@ class AggregationBatch {
   private sources: Bind[][] = [];
   private assignments = new Map<string, AssignmentOp[]>();
   private nextRid = 2 ** 52;
+  /** Identities whose title or sources changed in this batch: their search words are rewritten. */
+  readonly searchIds = new Set<string>();
   // One timestamp per batch transaction: per-row dates cost more than they tell on TV devices.
   private readonly now = new Date().toISOString();
   constructor(private readonly db: DB, private readonly stages: Record<string, number> = {}) {}
@@ -261,6 +267,7 @@ class AggregationBatch {
     return pool.sort((a, b) => a.rid - b.rid).slice(0, 8);
   }
   async canonical(id: string, value: NormalizedContent, parent: string | null, verified: ReadonlySet<string>) {
+    this.searchIds.add(id);
     const before = await this.row(id);
     if (before && verified.has(id)) keepVerifiedFields(value, before.metadata_json);
     const now = this.now, json = JSON.stringify(value), pending = this.canonicals.get(id);
@@ -281,6 +288,8 @@ class AggregationBatch {
   identify(id: string) { this.identified.add(id); }
   async source(values: Bind[], previousCanonical: string | null) {
     const [id, playlist] = values as [string, string], canonical = values[7] as string;
+    this.searchIds.add(canonical);
+    if (previousCanonical) this.searchIds.add(previousCanonical);
     if (previousCanonical && previousCanonical !== canonical && this.assignments.get(previousCanonical)?.some(op => op.type === 'sources')) await this.flush();
     this.sources.push([...values, 1]);
     this.dirtySources.set(id, { canonical_id: canonical, playlist_id: playlist });
@@ -389,7 +398,9 @@ export class AggregationRepository {
     const db = await getDatabase();
     const clauses = ['c.kind=?', catalogParental.allowed() ? '1=1' : 'c.adult=0', `${filter.hidden?'':'NOT '}EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)`];
     const params: (string | number)[] = [kind];
-    if (filter.query?.trim()) {
+    if (filter.query?.trim() && await searchIndexReady(db)) {
+      for (const range of termRanges(filter.query, 12)) { clauses.push(`c.id IN(SELECT canonical_id FROM search_terms WHERE ${range.sql})`); params.push(...range.params); }
+    } else if (filter.query?.trim()) {
       const term = filter.query.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
       for (const token of term.split(/\s+/).slice(0, 12)) {
         clauses.push(`(c.search_key LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM aggregation_sources alias WHERE alias.canonical_id=c.id AND json_extract(alias.raw_json,'$.name') LIKE ? ESCAPE '\\'))`);
@@ -462,6 +473,7 @@ export class AggregationRepository {
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           const startedAt = Date.now(), metrics = await this.rebuild();
+          void this.indexSearch();
           if (metrics.processed) perfMark('aggregation', startedAt, { processed: metrics.processed, unchanged: metrics.unchanged, proposed: metrics.proposed, ...metrics.stages });
           return metrics;
         }
@@ -474,6 +486,19 @@ export class AggregationRepository {
       throw error;
     }).finally(() => { pending = null; });
     return pending;
+  }
+  /** Word index of a catalog aggregated before it existed, built once in the background. */
+  private indexSearch() {
+    indexing ??= (async () => {
+      const db = await getDatabase(), writer = batchWriter(db);
+      const startedAt = Date.now();
+      try {
+        const identities = await buildSearchIndex(db, task => writer.transaction(task), pause);
+        const titles = await buildProgrammeIndex(db, task => writer.transaction(task));
+        if (identities || titles) perfMark('searchIndex', startedAt, { identities, titles });
+      } finally { await writer.close(); }
+    })().catch(() => undefined).finally(() => { indexing = null; });
+    return indexing;
   }
   private async rebuild() {
     const db = await getDatabase(), writer = batchWriter(db);
@@ -703,6 +728,9 @@ export class AggregationRepository {
           metrics.processed++;
         }
         await batch.flush();
+        const termsAt = Date.now();
+        await refreshSearchTerms(tx, batch.searchIds);
+        metrics.stages.searchTerms = (metrics.stages.searchTerms ?? 0) + Date.now() - termsAt;
         const closeAt = Date.now();
         const restored = await tx.runAsync(`UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId));
         await tx.runAsync('UPDATE aggregation_bulk SET active=0 WHERE id=1');
@@ -863,25 +891,45 @@ export class AggregationRepository {
     const db = await getDatabase();
     const clauses: string[] = [], params: string[] = [];
     const intent=parseContentSearchIntent(query);
-    const terms = intent.text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().split(/\s+/).filter(Boolean).slice(0, 10);
-    if (!terms.length&&!intent.theme&&!intent.topic&&!intent.language&&!intent.country&&!intent.quality) return [];
+    // Word index when built (typed words start words of the title or of a source name), else a scan.
+    const ranges = await searchIndexReady(db) ? termRanges(intent.text) : null;
+    const terms = ranges ? [] : intent.text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().split(/\s+/).filter(Boolean).slice(0, 10);
+    if (!ranges?.length&&!terms.length&&!intent.theme&&!intent.topic&&!intent.language&&!intent.country&&!intent.quality) return [];
     for (const term of terms) {
       clauses.push(`(c.search_key LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM aggregation_sources original WHERE original.canonical_id=c.id AND json_extract(original.raw_json,'$.name') LIKE ? ESCAPE '\\'))`);
       const binding = `%${term.replace(/[\\%_]/g,'\\$&')}%`; params.push(binding, binding);
     }
     const genre=aggregationRules.categories.some(c=>c.id===intent.topic)?intent.topic:intent.theme;
-    if(genre){clauses.push('EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id=?)');params.push(genre);}
+    // Candidate identities read from indexes: the typed words (with each identity's title key), else
+    // the genre asked for. With words, the genre is checked per identity.
+    const sets=ranges?.length?ranges.map(range=>({sql:`SELECT canonical_id,search_key FROM search_terms WHERE ${range.sql}`,params:range.params}))
+      :genre?[{sql:'SELECT canonical_id,NULL FROM canonical_assignments WHERE category_id=?',params:[genre]}]:[];
+    if(ranges?.length&&genre){clauses.push('EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id=?)');params.push(genre);}
     const sourceClauses=['f.canonical_id=c.id','f.available=1'];
     for(const field of ['country','language','quality'] as const)if(intent[field]){sourceClauses.push(`json_extract(f.normalized_json,'$.${field}')=?`);params.push(intent[field]!);}
     if(sourceClauses.length>2)clauses.push(`EXISTS(SELECT 1 FROM aggregation_sources f WHERE ${sourceClauses.join(' AND ')})`);
-    return db.getAllAsync<{ id: string; kind: 'channel' | 'movie' | 'series' | 'episode'; title: string; subtitle: string | null }>(`WITH available AS (
-      SELECT *,ROW_NUMBER() OVER(PARTITION BY canonical_id ORDER BY priority DESC,id) AS n FROM aggregation_sources WHERE available=1
-    ) SELECT s.legacy_id AS id,CASE WHEN c.kind IN('live','unresolved') THEN 'channel' ELSE c.kind END AS kind,
-      c.title AS title,CASE WHEN c.kind='episode' AND c.season_number>=0 AND c.episode_number>0 THEN 'S'||c.season_number||' E'||c.episode_number ELSE NULL END AS subtitle
-      FROM canonical_contents c JOIN available s ON s.canonical_id=c.id AND s.n=1
-      WHERE ${catalogParental.allowed() ? '1=1' : 'c.adult=0 AND NOT EXISTS(SELECT 1 FROM canonical_contents parent WHERE parent.id=c.parent_id AND parent.adult=1)'}
-      AND NOT EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)
-      AND (${clauses.join(' AND ')}) ORDER BY c.search_key,c.id LIMIT 80`, ...params);
+    const run=(top:number|null)=>{
+      // Short words (`ph`) match tens of thousands of identities: the visibility checks then run on
+      // the first `top` of them in title order only, instead of on every one before sorting.
+      const head=sets.length?`WITH m(id,key) AS (${sets.map(set=>set.sql).join(' INTERSECT ')})${top?`,
+        top(id) AS (SELECT id FROM m ORDER BY key,id LIMIT ${top})`:''} `:'';
+      const from=!head?'canonical_contents c':`${top?'top':'m'} CROSS JOIN canonical_contents c ON c.id=${top?'top':'m'}.id`;
+      // Then the preferred available source of the 80 kept: the one the former per-identity ranking picked.
+      return db.getAllAsync<{ id: string; kind: 'channel' | 'movie' | 'series' | 'episode'; title: string; subtitle: string | null }>(`${head}SELECT s.legacy_id AS id,CASE WHEN c.kind IN('live','unresolved') THEN 'channel' ELSE c.kind END AS kind,
+        c.title AS title,CASE WHEN c.kind='episode' AND c.season_number>=0 AND c.episode_number>0 THEN 'S'||c.season_number||' E'||c.episode_number ELSE NULL END AS subtitle
+        FROM (SELECT c.id,c.kind,c.title,c.search_key,c.season_number,c.episode_number FROM ${from}
+        WHERE ${catalogParental.allowed() ? '1=1' : 'c.adult=0 AND NOT EXISTS(SELECT 1 FROM canonical_contents parent WHERE parent.id=c.parent_id AND parent.adult=1)'}
+        AND NOT EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)
+        AND EXISTS(SELECT 1 FROM aggregation_sources a WHERE a.canonical_id=c.id AND a.available=1)
+        AND (${clauses.length ? clauses.join(' AND ') : '1=1'}) ORDER BY c.search_key,c.id LIMIT 80) c
+        CROSS JOIN aggregation_sources s ON s.id=(SELECT pick.id FROM aggregation_sources pick WHERE pick.canonical_id=c.id AND pick.available=1 ORDER BY pick.priority DESC,pick.id LIMIT 1)
+        ORDER BY c.search_key,c.id`, ...sets.flatMap(set => set.params), ...params);
+    };
+    // Language, country or quality checks reject most candidates: check them all at once.
+    if(!ranges?.length||sourceClauses.length>2)return run(null);
+    // Exact: when fewer than 80 of the first identities pass the checks, every candidate is checked.
+    const first=await run(SEARCH_PREFILTER);
+    return first.length>=80?first:run(null);
   }
   async prioritize(sourceId: string) {
     const db = await getDatabase();
@@ -922,6 +970,7 @@ export class AggregationRepository {
       await db.runAsync('UPDATE canonical_contents SET parent_id=? WHERE parent_id=?', into, from);
       await db.runAsync('UPDATE canonical_aliases SET canonical_id=? WHERE canonical_id=?',into,from);
       await db.runAsync(`INSERT INTO canonical_aliases(old_id,canonical_id) VALUES(?,?) ON CONFLICT(old_id) DO UPDATE SET canonical_id=excluded.canonical_id`, from, into);
+      await refreshSearchTerms(db, [from, into]);
     };
     if(db.withExclusiveTransactionAsync)await db.withExclusiveTransactionAsync(tx=>merge(tx as DB));
     else await db.withTransactionAsync(()=>merge(db));
@@ -954,6 +1003,7 @@ export class AggregationRepository {
       enrichment: { value: metadata, origin: 'tmdb', confidence: 100, verified: true } } };
     await db.runAsync(`UPDATE canonical_contents SET title=?,search_key=?,release_year=?,metadata_json=?,status='verified',adult=? WHERE id=?`, title,
       title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), year, JSON.stringify(enriched), adult ? 1 : 0, id);
+    await refreshSearchTerms(db, [id]);
     await db.runAsync(`INSERT INTO canonical_external_ids(namespace,external_id,kind,canonical_id,verified) VALUES('tmdb',?,?,?,1) ON CONFLICT(namespace,external_id,kind,canonical_id) DO UPDATE SET verified=1`, outcome.externalId, kind, id);
     if(!personal.genres)await assignVerifiedGenres(db,id,metadata.genres);
     const artwork = (path: unknown, size: string) => typeof path === 'string' && /^\/[\w-]+\.(jpg|png|webp)$/.test(path) ? `https://image.tmdb.org/t/p/${size}${path}` : null;
@@ -1039,8 +1089,10 @@ export class AggregationRepository {
           await db.runAsync(`INSERT OR IGNORE INTO canonical_user_state(canonical_id,is_favorite,position,duration,progress_updated_at) SELECT ?,is_favorite,position,duration,progress_updated_at FROM canonical_user_state WHERE canonical_id=?`,childId,episode.canonical_id);
           await db.runAsync(`INSERT OR IGNORE INTO canonical_assignments SELECT ?,category_id,origin,confidence FROM canonical_assignments WHERE canonical_id=?`,childId,episode.canonical_id);
           await db.runAsync('UPDATE aggregation_sources SET canonical_id=?,decision_json=? WHERE id=?',childId,JSON.stringify({level:'HIGH',score:100,apply:true,reasons:['user-separated-series-source']}),episode.id);
+          await refreshSearchTerms(db,[childId,episode.canonical_id]);
         }
       }
+      await refreshSearchTerms(db,[id,row.canonical_id]);
     };
     if(db.withExclusiveTransactionAsync)await db.withExclusiveTransactionAsync(tx=>split(tx as DB));
     else await db.withTransactionAsync(()=>split(db));

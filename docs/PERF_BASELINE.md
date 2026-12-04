@@ -195,3 +195,42 @@ baisse. Le Live (44 167 chaînes) s'indexe en 31 s pendant l'import des films.
 | Live navigable (émulateur) | > 338 s | 22,9 s | < 15 s |
 | Catalogue importé (émulateur) | > 338 s | 114,9 s | < 60 s |
 | Indexation terminée (émulateur) | non mesuré | 220 s | à fixer |
+
+## J2 — recherche par index de mots (4 décembre 2026)
+
+- `search_terms(term, search_key, canonical_id)` (V21, puis V23) : chaque mot du titre d'une fiche et
+  des noms de ses sources, sans accents ni casse, avec la clé de tri du titre. Un mot saisi trouve
+  les mots qu'il commence (une seule lettre : le mot entier).
+- Les 400 premières correspondances par ordre de titre sont lues dans l'index seul. Les contrôles de
+  visibilité (parental, masquage, source disponible) ne portent que sur elles. Si moins de 80
+  passent, toutes les correspondances sont contrôlées, donc le résultat reste exact.
+- `search_documents` garde les mots actuels de chaque fiche. À chaque lot d'agrégation, seuls les mots
+  qui changent sont écrits. Un catalogue existant est indexé une fois en arrière-plan ; la recherche
+  reprend l'ancien parcours d'ici là.
+- `epg_title_terms` (V22) : mots des titres du guide, écrits à chaque import du guide.
+- Pas de module FTS5 : les mêmes tables fonctionnent avec `node:sqlite` (outils, banc) et pourront
+  servir aux versions TV web.
+
+Catalogue réel (125 140 fiches, 206 k sources), PC :
+
+| Requête | Avant | Après |
+|---|---:|---:|
+| Recherche universelle « tf1 » (à froid) | 13,9 s | 8 ms |
+| Titres (avatar, breaking, game of thrones…) | 1,6–1,9 s | 3–17 ms |
+| « the » (mot très courant) | 1,7 s | 9 ms |
+| « football arabe 4k » (intention seule) | 1,4 s | 147 ms |
+| Recherche dans Films (`catalogPage`) | 0,85–0,97 s | 6–44 ms |
+
+Émulateur (catalogue synthétique, 237 677 fiches) : « tf1 » 4 ms, « phoenix » 7 ms, « angel » 8 ms,
+« ph » 563 ms (3,2 s sans la clé de tri), « sport » 437 ms. Index construit en arrière-plan en 166 s
+après la mise à jour.
+
+- Index : 842 k mots ; construction complète 56 s sur PC.
+- Agrégation du banc (scale 0.25) : environ +1 s sur 5,6 s pour écrire les mots.
+- Différence voulue : une sous-chaîne au milieu d'un mot ne correspond plus (« avatar » ne
+  trouve plus « Dashavatar »). Sans index construit, les résultats restent identiques à avant.
+- Reste lent : intention avec langue, pays ou qualité (« football arabe » : 17 s sur émulateur).
+  Le filtre lit le JSON de chaque source candidate ; il faut un index couvrant sur la langue et des
+  colonnes pays/qualité.
+- Une frappe lente déclenche une recherche par lettre : les recherches périmées passent avant la
+  dernière sur la connexion unique.

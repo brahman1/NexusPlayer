@@ -4,6 +4,7 @@ import type { Channel, Movie, Series } from '../types/domain';
 import { channelDisplayName, inferChannelMetadata, localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
 import { categorySearchTerms, parseContentSearchIntent, type ContentThemeId } from '../services/contentTaxonomy';
 import { aggregationRepository,legacyCatalogVisibility } from './AggregationRepository';
+import { searchProgrammes } from './searchIndex';
 
 type ChannelRow = { id: string; playlist_id: string; category_id: string | null; name: string; display_name: string; stream_url: string; tvg_id: string | null; tvg_name: string | null; logo_url: string | null; language: string | null; country: string | null; is_favorite: number; last_watched_at: string | null };
 type MovieRow = { id: string; playlist_id: string; category_id: string | null; name: string; display_name: string; stream_url: string; poster_url: string | null; plot: string | null; release_year: number | null; genre: string | null; rating: number | null; backdrop_url: string | null; added_at: string | null; is_favorite: number };
@@ -94,8 +95,7 @@ export class DiscoveryRepository {
   async search(query: string): Promise<SearchResult[]> {
     if (await aggregationRepository.ready()) {
       const db = await getDatabase();
-      const escaped = query.trim().replace(/[\\%_]/g, '\\$&');
-      const [contents, programmes] = await Promise.all([aggregationRepository.search(query), escaped ? db.getAllAsync<{ id: string; title: string; subtitle: string }>(`SELECT id,title,channel_tvg_id AS subtitle FROM epg_programmes WHERE title LIKE ? ESCAPE '\\' ORDER BY starts_at LIMIT 20`, `%${escaped}%`) : Promise.resolve([])]);
+      const [contents, programmes] = await Promise.all([aggregationRepository.search(query), searchProgrammes(db, query)]);
       return [...contents,...programmes.map(p => ({...p,kind:'programme' as const}))];
     }
     const intent = parseContentSearchIntent(query);
@@ -126,7 +126,7 @@ export class DiscoveryRepository {
     const db = await getDatabase();
     const [channels, programmes, movies, series] = await Promise.all([
       db.getAllAsync<{ id: string; title: string }>(`SELECT ch.id, ch.name AS title FROM channels ch WHERE ${channelWhere.sql} ORDER BY ch.sort_name COLLATE NOCASE LIMIT 20`, ...channelWhere.params),
-      escaped ? db.getAllAsync<{ id: string; title: string; subtitle: string }>(`SELECT id, title, channel_tvg_id AS subtitle FROM epg_programmes WHERE title LIKE ? ESCAPE '\\' ORDER BY starts_at LIMIT 20`, `%${escaped}%`) : Promise.resolve([]),
+      escaped ? searchProgrammes(db, intent.text) : Promise.resolve([]),
       db.getAllAsync<{ id: string; title: string; subtitle: string | null }>(`SELECT m.id, COALESCE(NULLIF(m.display_name, ''), m.name) AS title, m.plot AS subtitle FROM movies m WHERE ${movieWhere.sql} ORDER BY m.sort_name COLLATE NOCASE LIMIT 20`, ...movieWhere.params),
       db.getAllAsync<{ id: string; title: string; subtitle: string | null }>(`SELECT s.id, COALESCE(NULLIF(s.display_name, ''), s.name) AS title, s.plot AS subtitle FROM series s WHERE ${seriesWhere.sql} ORDER BY s.sort_name COLLATE NOCASE LIMIT 20`, ...seriesWhere.params),
     ]);

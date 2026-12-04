@@ -1,5 +1,6 @@
 import { getDatabase } from '../storage/database';
 import { DEMO_MEDIA } from './demoContent';
+import { indexProgrammeTitles } from '../repositories/searchIndex';
 
 export { DEMO_MEDIA } from './demoContent';
 
@@ -87,6 +88,7 @@ export async function installDemoCatalog() {
       'demo-epg-big-buck-bunny', DEMO_PLAYLIST_ID, 'Big Buck Bunny · Open movie demo',
       'Openly licensed demonstration content for player review.', programmeStart, programmeEnd,
     );
+    await indexProgrammeTitles(database, ['Big Buck Bunny · Open movie demo']);
   });
 
   return { installed: true, channels: 1, movies: DEMO_MEDIA.movies.length, series: 1 };

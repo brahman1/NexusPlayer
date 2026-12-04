@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 20;
+export const DATABASE_VERSION = 23;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -425,4 +425,32 @@ export const migrationV20 = `
   CREATE INDEX IF NOT EXISTS channels_favorite ON channels(is_favorite) WHERE is_favorite = 1;
   CREATE INDEX IF NOT EXISTS canonical_kind_recent ON canonical_contents(kind, adult, release_year DESC, updated_at DESC, search_key, id);
   CREATE INDEX IF NOT EXISTS canonical_kind_adult ON canonical_contents(kind, adult, search_key, id);
+`;
+
+// V21: word index of the aggregated catalog (search reads words instead of every source's JSON).
+// A catalog that already exists is indexed in the background; searches use the former scan until then.
+export const migrationV21 = `
+  CREATE TABLE IF NOT EXISTS search_terms (term TEXT NOT NULL, canonical_id TEXT NOT NULL, PRIMARY KEY(term, canonical_id)) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS search_terms_canonical ON search_terms(canonical_id);
+  CREATE TABLE IF NOT EXISTS search_index_state (id INTEGER PRIMARY KEY CHECK(id=1), ready INTEGER NOT NULL DEFAULT 0, cursor TEXT NOT NULL DEFAULT '');
+  INSERT OR IGNORE INTO search_index_state(id, ready) SELECT 1, NOT EXISTS(SELECT 1 FROM canonical_contents);
+`;
+
+// V22: words of guide programme titles (programme search read every programme title before).
+export const migrationV22 = `
+  CREATE TABLE IF NOT EXISTS epg_title_terms (term TEXT NOT NULL, title TEXT NOT NULL, PRIMARY KEY(term, title)) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS epg_programmes_title ON epg_programmes(title, starts_at);
+  ALTER TABLE search_index_state ADD COLUMN programmes_ready INTEGER NOT NULL DEFAULT 0;
+  UPDATE search_index_state SET programmes_ready = NOT EXISTS(SELECT 1 FROM epg_programmes);
+`;
+
+// V23: each word carries its identity's title key, so the first matches in title order are read
+// from the word index alone (short words match tens of thousands of identities). The current words
+// of each identity are kept in one row (diffs without a second index). Words are rebuilt in the
+// background; searches use the former scan until then.
+export const migrationV23 = `
+  DROP TABLE IF EXISTS search_terms;
+  CREATE TABLE search_terms (term TEXT NOT NULL, search_key TEXT NOT NULL, canonical_id TEXT NOT NULL, PRIMARY KEY(term, search_key, canonical_id)) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS search_documents (canonical_id TEXT PRIMARY KEY, search_key TEXT NOT NULL, terms TEXT NOT NULL) WITHOUT ROWID;
+  UPDATE search_index_state SET ready = NOT EXISTS(SELECT 1 FROM canonical_contents), cursor = '';
 `;

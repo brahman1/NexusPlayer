@@ -4,6 +4,7 @@ import { stableId } from '../utils/ids';
 import type { HttpValidators } from '../services/httpValidators';
 import type { ParsedXmltvProgramme } from '../services/xmltvParser';
 import { channelDisplayName } from '../services/channelPresentation';
+import { indexProgrammeTitles, pruneProgrammeTitles } from './searchIndex';
 
 type EpgRow = { id: string; playlist_id: string; channel_tvg_id: string; title: string; description: string | null; starts_at: string; ends_at: string };
 export type GuideProgramme = EpgProgramme & { channelId: string; channelName: string; logoUrl: string | null };
@@ -20,10 +21,14 @@ export async function replaceEpg(playlistId: string, endpoint: string, programme
     const statement = await database.prepareAsync('INSERT INTO epg_programmes (id, playlist_id, channel_tvg_id, title, description, starts_at, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
     try {
       await database.runAsync('DELETE FROM epg_programmes WHERE playlist_id = ?', playlistId);
+      const titles = new Set<string>();
       for (const programme of programmes) {
         if (programme.endsAt < cutoff || programme.startsAt > ceiling) continue;
         await statement.executeAsync(stableId('epg', `${playlistId}:${programme.channelTvgId}:${programme.startsAt}`), playlistId, programme.channelTvgId, programme.title, programme.description, programme.startsAt, programme.endsAt);
+        titles.add(programme.title);
       }
+      await indexProgrammeTitles(database, titles);
+      await pruneProgrammeTitles(database);
       await database.runAsync(`INSERT INTO epg_sources (playlist_id, endpoint, http_etag, http_last_modified, last_synced_at, expires_at, last_error)
         VALUES (?, ?, ?, ?, ?, ?, NULL) ON CONFLICT(playlist_id) DO UPDATE SET endpoint=excluded.endpoint, http_etag=excluded.http_etag,
         http_last_modified=excluded.http_last_modified, last_synced_at=excluded.last_synced_at, expires_at=excluded.expires_at, last_error=NULL`,

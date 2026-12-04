@@ -1,0 +1,80 @@
+import { indexProgrammeTitles, indexTerms, pruneProgrammeTitles, refreshSearchTerms, searchProgrammes, searchWords, termRanges } from '../repositories/searchIndex';
+import { migrationV21, migrationV22, migrationV23 } from '../storage/migrations';
+
+type Sqlite = { exec(sql: string): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): unknown } };
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: new (path: string) => Sqlite };
+
+function database() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE canonical_contents(id TEXT PRIMARY KEY, title TEXT NOT NULL, search_key TEXT NOT NULL);
+    CREATE TABLE aggregation_sources(id TEXT PRIMARY KEY, canonical_id TEXT NOT NULL, raw_json TEXT NOT NULL);
+    CREATE TABLE epg_programmes(id TEXT PRIMARY KEY, title TEXT NOT NULL, channel_tvg_id TEXT NOT NULL, starts_at TEXT NOT NULL);`);
+  db.exec(migrationV21);
+  db.exec(migrationV22);
+  db.exec(migrationV23);
+  const store = {
+    getAllAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).all(...params),
+    getFirstAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).get(...params) ?? null,
+    runAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).run(...params),
+  };
+  return { db, store: store as unknown as Parameters<typeof refreshSearchTerms>[0] };
+}
+const words = (db: Sqlite, id: string) => (db.prepare('SELECT term FROM search_terms WHERE canonical_id=? ORDER BY term').all(id) as { term: string }[]).map(row => row.term);
+const matching = (db: Sqlite, query: string) => {
+  const ranges = termRanges(query);
+  return (db.prepare(ranges.map(range => `SELECT canonical_id FROM search_terms WHERE ${range.sql}`).join(' INTERSECT ') + ' ORDER BY 1')
+    .all(...ranges.flatMap(range => range.params)) as { canonical_id: string }[]).map(row => row.canonical_id);
+};
+
+describe('catalog word index', () => {
+  it('folds accents, case and Arabic hamza forms, splitting on punctuation', () => {
+    expect(searchWords('FR| Élite: Saison 2 — VOSTFR')).toEqual(['fr', 'elite', 'saison', '2', 'vostfr']);
+    expect(searchWords('Spider-Man')).toEqual(['spider', 'man']);
+    expect(searchWords('أحمد')).toEqual(searchWords('احمد'));
+    expect(indexTerms(['Le Parrain', 'FR - Le Parrain (1972)', null])).toEqual(['le', 'parrain', 'fr', '1972']);
+  });
+
+  it('matches typed words as word starts, one letter as a whole word', () => {
+    expect(termRanges('casa pap')).toEqual([
+      { sql: 'term>=? AND term<?', params: ['casa', 'casb'] },
+      { sql: 'term>=? AND term<?', params: ['pap', 'paq'] },
+    ]);
+    expect(termRanges('a')).toEqual([{ sql: 'term=?', params: ['a'] }]);
+    expect(termRanges('  -- ')).toEqual([]);
+  });
+
+  it('finds identities by their title or any source name and follows source moves', async () => {
+    const { db, store } = database();
+    db.exec(`INSERT INTO canonical_contents VALUES('c1','La Casa de Papel','la casa de papel'),('c2','Money Heist Documentary','money heist documentary');
+      INSERT INTO aggregation_sources VALUES('s1','c1','{"name":"ES| La Casa de Papel"}'),('s2','c1','{"name":"EN - Money Heist"}'),('s3','c2','{"name":"Money Heist: The Phenomenon"}');`);
+    await refreshSearchTerms(store, ['c1', 'c2']);
+    expect(matching(db, 'casa papel')).toEqual(['c1']);
+    expect(matching(db, 'money hei')).toEqual(['c1', 'c2']);
+    expect(matching(db, 'phenom')).toEqual(['c2']);
+
+    // The English copy leaves c1: only its words change; a vanished identity loses all of them.
+    db.exec(`UPDATE aggregation_sources SET canonical_id='c2' WHERE id='s2'; DELETE FROM canonical_contents WHERE id='c1';`);
+    await refreshSearchTerms(store, ['c1', 'c2']);
+    expect(words(db, 'c1')).toEqual([]);
+    expect(matching(db, 'money heist')).toEqual(['c2']);
+    expect(words(db, 'c2')).toEqual(['documentary', 'en', 'heist', 'money', 'phenomenon', 'the']);
+
+    // A renamed identity moves in title order: every word follows its new title key.
+    db.exec(`UPDATE canonical_contents SET title='Heist Story', search_key='heist story' WHERE id='c2';`);
+    await refreshSearchTerms(store, ['c2']);
+    expect(db.prepare("SELECT DISTINCT search_key FROM search_terms WHERE canonical_id='c2'").all()).toEqual([{ search_key: 'heist story' }]);
+    expect(words(db, 'c2')).toEqual(['en', 'heist', 'money', 'phenomenon', 'story', 'the']);
+  });
+
+  it('finds guide programmes by title words and forgets titles no longer broadcast', async () => {
+    const { db, store } = database();
+    db.exec(`INSERT INTO epg_programmes VALUES('p1','Le Journal de 20h','tf1','2026-12-04T20:00'),('p2','Journal télévisé','fr2','2026-12-04T19:00'),('p3','Météo','tf1','2026-12-04T20:40');`);
+    await indexProgrammeTitles(store, ['Le Journal de 20h', 'Journal télévisé', 'Météo']);
+    expect((await searchProgrammes(store, 'journ')).map(row => row.id)).toEqual(['p2', 'p1']);
+    expect((await searchProgrammes(store, 'meteo')).map(row => row.subtitle)).toEqual(['tf1']);
+    db.exec("DELETE FROM epg_programmes WHERE id='p3'");
+    await pruneProgrammeTitles(store);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM epg_title_terms WHERE title='Météo'").get()).toEqual({ n: 0 });
+  });
+});
