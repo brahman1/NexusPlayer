@@ -3,9 +3,9 @@ import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   Modal,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -151,14 +151,13 @@ export function LibraryScreen() {
         {loading ? <ActivityIndicator color={colors.accentStrong} size="large" /> : playlists.length === 0 ? (
           <EmptyState icon="server-outline" title={tx('Aucune source importée', 'No source imported')} detail={tx('Ajoutez un lien M3U, un fichier local ou un abonnement Xtream pour commencer.', 'Add an M3U link, local file or Xtream subscription to get started.')} action={<PrimaryButton label={tx('Ajouter une source', 'Add a source')} onPress={() => router.push('/add-playlist')} />} />
         ) : (
-          <FlatList
-            contentContainerStyle={styles.list}
-            data={playlists}
-            keyExtractor={(item) => item.id}
-            renderItem={({ item, index }) => {
+          // Not a FlatList: on TV, react-native-tvos wraps vertical lists in an unstyled focus guide sized to
+          // its content, so the list overflows the screen and never scrolls (last source out of reach).
+          <ScrollView contentContainerStyle={styles.list} style={styles.listView}>
+            {playlists.map((item, index) => {
               const busy = busyId === item.id;
               return (
-                <View style={styles.playlistGroup}>
+                <View key={item.id} style={styles.playlistGroup}>
                   <FocusableCard
                     autoFocus={index === 0}
                     disabled={busy}
@@ -175,8 +174,8 @@ export function LibraryScreen() {
                   <View style={styles.actions}><ActionButton disabled={busy} label={busy ? tx('Traitement…', 'Processing…') : tx('Gérer', 'Manage')} onPress={() => setManaging(item)} /></View>
                 </View>
               );
-            }}
-          />
+            })}
+          </ScrollView>
         )}
       </View>
 
@@ -226,6 +225,7 @@ const styles = StyleSheet.create({
   subtitle: { color: colors.textMuted, fontSize: 16, marginTop: spacing.xs },
   notice: { color: colors.success, fontSize: 15, marginTop: spacing.md },
   list: { gap: spacing.lg, paddingVertical: spacing.xl },
+  listView: { flex: 1 },
   playlistGroup: { gap: spacing.sm },
   playlistCard: { minHeight: 130 },
   playlistName: { color: colors.text, fontSize: 22, fontWeight: '800' },
