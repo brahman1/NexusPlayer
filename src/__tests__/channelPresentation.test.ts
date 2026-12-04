@@ -4,6 +4,9 @@ describe('présentation des chaînes et catégories', () => {
   it('retire les préfixes techniques des chaînes sans modifier le nom utile', () => {
     expect(channelDisplayName('🇫🇷 [FR] | VIP : CANAL+   SPORT UHD')).toBe('Canal+ Sport');
     expect(channelDisplayName('FHD | France 2')).toBe('France 2');
+    // The brand stays when only a number would be left.
+    expect(channelDisplayName('BE: BE 1 4K ◉')).toBe('BE 1');
+    expect(channelDisplayName('US: 90210 4K')).toBe('90210');
   });
 
   it('rend les catégories fournisseur plus lisibles', () => {

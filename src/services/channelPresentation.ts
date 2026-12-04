@@ -183,8 +183,11 @@ export function channelDisplayName(raw: string) {
   const words = value.split(' ');
   const decoration = (word: string) => /^(?:4K|8K|UHD|FHD|FULLHD|HD|SD|2160P|1080P|720P|480P|H26[45]|HEVC|AVC|VIP|IPTV|BACKUP|BACK-UP|MULTI|RAW|25FPS|30FPS|50FPS|60FPS|FR|FRA|FRENCH|EN|ENG|ENGLISH|AR|ARA|ARABIC|ARABE|DE|GER|ES|ESP|IT|TR|DZ|ALG|UK|US|USA|BE|CH|MA|TN|VOSTFR|VF)$/i.test(word)
     || Boolean(COUNTRY_NAMES[word.toUpperCase()]);
-  while (words.length > 1 && decoration(words[0]!)) words.shift();
+  let brand: string | undefined;
+  while (words.length > 1 && decoration(words[0]!)) brand = words.shift();
   while (words.length > 1 && decoration(words.at(-1)!)) words.pop();
+  // `BE: BE 1 4K`: a number alone is no name, the word before it was the brand.
+  if (brand && words.every((word) => /^[\d+]+$/.test(word))) words.unshift(brand);
   value = words.join(' ').replace(/^[\s\-–—/»+]+|[\s\-–—/«]+$/g, '').replace(/\s*\+\s*/g, '+').replace(/\+(?=\p{L})/gu, '+ ').trim();
   value = titleCaseIfShouting(value)
     .replace(/\bbe\s*in\s*sports?\s*/gi, 'beIN Sports ')
