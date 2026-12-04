@@ -1,8 +1,9 @@
 import * as SQLite from 'expo-sqlite';
-import { coordinateDatabaseWrites, enqueueDatabaseWrite } from './databaseWrites';
+import { coordinateDatabaseWrites, enqueueDatabaseWrite, WRITE_CONNECTION_PRAGMAS } from './databaseWrites';
 
 import { categoryDisplayName, categorySortKey, channelDisplayName, episodeDisplayName, inferChannelMetadata, mediaDisplayName, naturalSortKey, type CategoryKind } from '../services/channelPresentation';
-import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV4, migrationV5, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11, migrationV12, migrationV13, migrationV14, migrationV15, migrationV16, migrationV17, migrationV18, migrationV19, migrationV20, migrationV21, migrationV22, migrationV23, migrationV24, migrationV25 } from './migrations';
+import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV4, migrationV5, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11, migrationV12, migrationV13, migrationV14, migrationV15, migrationV16, migrationV17, migrationV18, migrationV19, migrationV20, migrationV21, migrationV22, migrationV23, migrationV24, migrationV25, migrationV26 } from './migrations';
+import { purgeOrphanRows } from './orphanRows';
 import { translate } from '../i18n';
 
 const DATABASE_NAME = 'nexusplayer.db';
@@ -235,6 +236,13 @@ async function migrate(database: SQLite.SQLiteDatabase) {
       await database.execAsync('PRAGMA user_version = 25');
     });
   }
+  if (currentVersion < 26) {
+    await database.withTransactionAsync(async () => {
+      await database.execAsync(migrationV26);
+      await purgeOrphanRows(database);
+      await database.execAsync('PRAGMA user_version = 26');
+    });
+  }
 }
 
 export async function getDatabase() {
@@ -244,12 +252,13 @@ export async function getDatabase() {
         // journal_mode cannot be changed while a migration transaction is active.
         // WAL + synchronous=NORMAL stays crash-safe (only the last commits can be lost on power cut)
         // and avoids an fsync per transaction during large catalog imports.
-        await database.execAsync('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000; PRAGMA foreign_keys = ON;');
+        await database.execAsync(`PRAGMA journal_mode = WAL; ${WRITE_CONNECTION_PRAGMAS}`);
         await migrate(database);
         // A process can be killed during a refresh. At database open there are
         // no running imports yet; release abandoned locks without deleting data.
         await database.runAsync("UPDATE playlists SET sync_status = 'idle' WHERE sync_status = 'syncing'");
-        return coordinateDatabaseWrites(database);
+        // Exclusive transactions get their own connection, with the same settings as this one.
+        return coordinateDatabaseWrites(database, () => SQLite.openDatabaseAsync(DATABASE_NAME, { useNewConnection: true }));
       })
       .catch((error: unknown) => {
         databasePromise = null;
@@ -261,16 +270,15 @@ export async function getDatabase() {
 }
 
 /**
- * Dedicated connection for a long batch job (catalog aggregation). expo-sqlite opens a new
- * connection for every exclusive transaction: cold page cache, schema parsed again and default
- * PRAGMAs (an fsync per commit). One connection per job keeps the main connection's settings
- * (`foreign_keys` stays at its default, as with those per-transaction connections) and each
+ * Dedicated connection for a long batch job (catalog aggregation). Exclusive transactions open a new
+ * connection each: cold page cache, schema parsed again and default PRAGMAs (an fsync per commit).
+ * One connection per job keeps the main connection's settings, foreign keys included, and each
  * transaction still goes through the application's single writer queue.
  */
 export async function openBatchWriter() {
   await getDatabase();
   const connection = await SQLite.openDatabaseAsync(DATABASE_NAME, { useNewConnection: true });
-  await connection.execAsync('PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000;');
+  await connection.execAsync(WRITE_CONNECTION_PRAGMAS);
   return {
     transaction: (task: (database: SQLite.SQLiteDatabase) => Promise<void>) => enqueueDatabaseWrite(() => connection.withTransactionAsync(() => task(connection))),
     close: () => connection.closeAsync(),

@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 25;
+export const DATABASE_VERSION = 26;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -465,4 +465,17 @@ export const migrationV24 = `
 // reads its first matches in title order: catalogs indexed before are indexed again.
 export const migrationV25 = `
   UPDATE search_index_state SET ready = NOT EXISTS(SELECT 1 FROM canonical_contents), cursor = '';
+`;
+
+// V26: exclusive transactions ran on connections without foreign keys, so deleting a source left its
+// channels, titles and catalog sources behind (shown in Films and Series). The orphan rows are removed
+// in code (\`purgeOrphanRows\`) after this statement; derived snapshots counted them.
+// Deleting a channel looked up its catalog sources without an index (a full scan per channel: a large
+// source took minutes to delete once cascades ran). A channel's catalog sources share its playlist.
+export const migrationV26 = `
+  DROP TRIGGER IF EXISTS aggregation_channel_delete;
+  CREATE TRIGGER aggregation_channel_delete BEFORE DELETE ON channels BEGIN
+    UPDATE aggregation_sources SET available=0 WHERE playlist_id=OLD.playlist_id AND origin_kind='channel' AND origin_id=OLD.id;
+  END;
+  DELETE FROM catalog_snapshots;
 `;

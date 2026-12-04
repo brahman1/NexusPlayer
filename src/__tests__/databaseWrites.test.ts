@@ -1,4 +1,4 @@
-import { coordinateDatabaseWrites } from '../storage/databaseWrites';
+import { coordinateDatabaseWrites, WRITE_CONNECTION_PRAGMAS } from '../storage/databaseWrites';
 
 it('queues UI writes behind a transaction while allowing reads and transaction-local writes',async()=>{
   const events:string[]=[];
@@ -29,4 +29,18 @@ it('shares the queue across connections and continues after a rejected writer',a
   const first=a.runAsync('bad');const second=b.runAsync('good');
   await expect(first).rejects.toThrow('rollback');await expect(second).resolves.toBe(1);
   expect(events).toEqual(['failed','next']);
+});
+
+it('runs exclusive transactions on their own connection with foreign keys on, and closes it even after a failure',async()=>{
+  const events:string[]=[];
+  const open=jest.fn(async()=>({
+    execAsync:async(sql:string)=>{events.push(sql);},
+    withTransactionAsync:async(task:()=>Promise<void>)=>{events.push('BEGIN');try{await task();events.push('COMMIT');}catch(error){events.push('ROLLBACK');throw error;}},
+    closeAsync:async()=>{events.push('close');},
+  }));
+  const db=coordinateDatabaseWrites({} as never,open as never);
+  await db.withExclusiveTransactionAsync(async()=>{events.push('task');});
+  await expect(db.withExclusiveTransactionAsync(async()=>{throw Error('failed');})).rejects.toThrow('failed');
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(events).toEqual([WRITE_CONNECTION_PRAGMAS,'BEGIN','task','COMMIT','close',WRITE_CONNECTION_PRAGMAS,'BEGIN','ROLLBACK','close']);
 });

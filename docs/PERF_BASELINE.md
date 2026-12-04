@@ -297,3 +297,28 @@ Reste :
   triviale sur émulateur) : les nouvelles chaînes n'apparaissent qu'en fin d'import (≈78 s après
   « Live prêt » pour une source de 4,4 k chaînes, 13 k films et 2,8 k séries).
 - Premier import, sans catalogue en mémoire : 67 s à froid pour 62 k chaînes sur émulateur.
+
+## Suppression d'une source (4 décembre 2026)
+
+Les transactions exclusives d'expo-sqlite ouvraient une connexion sans clés étrangères : supprimer
+une source ne supprimait ni ses chaînes, ni ses titres, ni ses sources de catalogue (Films et Séries
+les comptaient encore). Chaque connexion d'écriture a maintenant les PRAGMA de la connexion
+principale, clés étrangères comprises. La migration V26 termine les suppressions passées.
+
+| Mesure (source de 44 k chaînes, 131 k films, 28 k séries) | Avant | Après |
+|---|---:|---:|
+| Suppression, PC (base de 1 Go) | instantanée, restes conservés | 10 s |
+| Suppression, émulateur | instantanée, restes conservés | 151 s |
+| Purge V26, PC (une source orpheline) | — | 14 s (37 s table par table) |
+| Premier démarrage après mise à jour, émulateur (restes de 7 sources) | — | 237 s, une fois |
+| Import, PC, clés étrangères actives / inactives | 8,2–8,8 s | 8,6–9,4 s (bruit) |
+
+- Le déclencheur `aggregation_channel_delete` parcourait toute la table `aggregation_sources` pour
+  chaque chaîne supprimée (44 k × 203 k lignes) : il passe par l'index `(playlist_id, origin_kind,
+  origin_id)`.
+- Cache de 2 Mo sur la connexion de suppression : 10 s au lieu de 5 s avec 64 Mo, 16 Mo retenus.
+- Import sur émulateur juste après la purge (base non vidée) : Live prêt 35 s, catalogue 197 s
+  (référence données vidées : 22,9 s et 115 s) ; non comparé à données vidées.
+
+Reste : la suppression bloque la file d'écriture (favoris, reprise) pendant toute sa durée ;
+la faire par lots en arrière-plan, la source masquée immédiatement.
