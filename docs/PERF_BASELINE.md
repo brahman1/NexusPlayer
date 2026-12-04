@@ -249,6 +249,21 @@ après la mise à jour.
   sait pas interrompre une requête lancée). Émulateur, « sport france 4k » tapé à 0,3 s par touche :
   10 recherches sur 15 sautées. La grille Films/Séries ne garde plus les résultats d'une saisie
   précédente quand une page était en cours de lecture.
-- Reste lent sur émulateur : intention par thème sans mot de titre (« spor » 3,7 s, « sport
-  france » 8,2 s) : le genre se lit encore dans `canonical_assignments`, sans ordre de titre. Une
-  recherche déjà lancée retarde la dernière d'autant.
+- Thèmes (V25) : chaque fiche porte aussi ses catégories (`~category:sports`, +155 k mots sur le
+  catalogue réel). Le genre demandé se lit dans l'index par ordre de titre, avec le même préfiltre de
+  400 ; le contrôle exact du genre reste fait sur les candidates. Les écritures de catégories hors
+  agrégation (genre fournisseur à l'ouverture d'un film, genres TMDB, fusion, séparation) rafraîchissent
+  les mots de la fiche.
+
+| Requête | Avant V25 | Après |
+|---|---:|---:|
+| « sport », « football », « action », « kids » (PC, catalogue réel) | 22–88 ms | 5–9 ms |
+| « thriller francais », « news usa » (PC) | 148–169 ms | 26–28 ms |
+| « spor » (émulateur) | 3,7 s | 21 ms (833 ms à froid) |
+| « sport france » (émulateur) | 8,2 s | ≈1,3 s |
+| « sport france 4k » tapé à 0,3 s par touche, affichage après la dernière touche (émulateur) | 7,7 s | 0,8 s |
+
+  Résultats identiques à avant V25 sur 26 requêtes (catalogue réel). Index incrémental identique à
+  l'index complet (banc 0.25). Réindexation après la mise à jour : 116 s sur émulateur.
+- Reste le plus lent : thème + pays sans mot de titre (« sport france » ≈1,3 s sur émulateur),
+  intersection de deux grands ensembles de mots.

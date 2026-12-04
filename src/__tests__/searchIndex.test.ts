@@ -9,6 +9,7 @@ function database() {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE canonical_contents(id TEXT PRIMARY KEY, title TEXT NOT NULL, search_key TEXT NOT NULL);
     CREATE TABLE aggregation_sources(id TEXT PRIMARY KEY, canonical_id TEXT NOT NULL, raw_json TEXT NOT NULL, normalized_json TEXT);
+    CREATE TABLE canonical_assignments(canonical_id TEXT NOT NULL, category_id TEXT NOT NULL, origin TEXT NOT NULL, confidence INTEGER NOT NULL);
     CREATE TABLE epg_programmes(id TEXT PRIMARY KEY, title TEXT NOT NULL, channel_tvg_id TEXT NOT NULL, starts_at TEXT NOT NULL);`);
   db.exec(migrationV21);
   db.exec(migrationV22);
@@ -67,14 +68,15 @@ describe('catalog word index', () => {
     expect(words(db, 'c2')).toEqual(['en', 'heist', 'money', 'phenomenon', 'story', 'the']);
   });
 
-  it('stores the language, country and quality of every source as words typing cannot produce', async () => {
+  it('stores categories and the language, country and quality of every source as words typing cannot produce', async () => {
     const { db, store } = database();
     db.exec(`INSERT INTO canonical_contents VALUES('c1','beIN Sports 1','bein sports 1'),('c2','Canal+ Sport','canal sport');
       INSERT INTO aggregation_sources VALUES('s1','c1','{"name":"AR| beIN Sports 1 4K"}','{"language":"ar","country":"QA","quality":"4K"}'),
-        ('s2','c1','{"name":"FR| beIN Sports 1"}','{"language":"fr","quality":"FHD"}'),('s3','c2','{"name":"Canal+ Sport"}','{}');`);
+        ('s2','c1','{"name":"FR| beIN Sports 1"}','{"language":"fr","quality":"FHD"}'),('s3','c2','{"name":"Canal+ Sport"}','{}');
+      INSERT INTO canonical_assignments VALUES('c1','sports','rules',80),('c1','sports','provider',90),('c1','platform:bein','rules',80);`);
     await refreshSearchTerms(store, ['c1', 'c2']);
     expect(facetTerm('quality', 'Full HD')).toBe('~quality:full_hd');
-    expect(words(db, 'c1').filter(term => term.startsWith('~'))).toEqual(['~country:qa', '~language:ar', '~language:fr', '~quality:4k', '~quality:fhd']);
+    expect(words(db, 'c1').filter(term => term.startsWith('~'))).toEqual(['~category:platform:bein', '~category:sports', '~country:qa', '~language:ar', '~language:fr', '~quality:4k', '~quality:fhd']);
     expect(words(db, 'c2').filter(term => term.startsWith('~'))).toEqual([]);
     // A typed word never reaches them.
     expect(matching(db, 'language')).toEqual([]);
@@ -82,7 +84,7 @@ describe('catalog word index', () => {
     // The Arabic copy leaves: its values go with it.
     db.exec("UPDATE aggregation_sources SET canonical_id='c2' WHERE id='s1'");
     await refreshSearchTerms(store, ['c1', 'c2']);
-    expect(words(db, 'c1').filter(term => term.startsWith('~'))).toEqual(['~language:fr', '~quality:fhd']);
+    expect(words(db, 'c1').filter(term => term.startsWith('~'))).toEqual(['~category:platform:bein', '~category:sports', '~language:fr', '~quality:fhd']);
     expect(words(db, 'c2').filter(term => term.startsWith('~'))).toEqual(['~country:qa', '~language:ar', '~quality:4k']);
   });
 

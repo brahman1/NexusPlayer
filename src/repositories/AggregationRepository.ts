@@ -875,6 +875,7 @@ export class AggregationRepository {
     if (!source || (source.personal && (JSON.parse(source.personal) as UserOverride).genres)) return;
     await runValues(db, 'INSERT OR IGNORE INTO canonical_assignments(canonical_id,category_id,origin,confidence) VALUES', ids.map(id => [source.canonical_id, id, 'provider', 90]));
     await db.runAsync("DELETE FROM canonical_assignments WHERE canonical_id=? AND category_id='other'", source.canonical_id);
+    await refreshSearchTerms(db, [source.canonical_id]);
   }
   async presentation(kind: string, legacyId: string) {
     const db = await getDatabase();
@@ -903,10 +904,11 @@ export class AggregationRepository {
       const binding = `%${term.replace(/[\\%_]/g,'\\$&')}%`; params.push(binding, binding);
     }
     const genre=aggregationRules.categories.some(c=>c.id===intent.topic)?intent.topic:intent.theme;
-    // Candidate identities read from indexes: the typed words and the language, country or quality
-    // asked for (identities with any source carrying it), each with the identity's title key; else
-    // the genre asked for. With words, the genre is checked per identity.
-    const words=[...ranges??[],...indexed?SEARCH_FACETS.filter(field=>intent[field]).map(field=>({sql:'term=?',params:[facetTerm(field,intent[field]!)]})):[]];
+    // Candidate identities read from the word index: the typed words, the language, country or quality
+    // asked for (identities with any source carrying it) and the genre, each with the identity's title
+    // key. Before the index is built: the genre's assignments. The genre is then checked per identity.
+    const facets=indexed?[...SEARCH_FACETS.filter(field=>intent[field]).map(field=>facetTerm(field,intent[field]!)),...genre?[facetTerm('category',genre)]:[]]:[];
+    const words=[...ranges??[],...facets.map(term=>({sql:'term=?',params:[term]}))];
     const sets=words.length?words.map(range=>({sql:`SELECT canonical_id,search_key FROM search_terms WHERE ${range.sql}`,params:range.params}))
       :genre?[{sql:'SELECT canonical_id,NULL FROM canonical_assignments WHERE category_id=?',params:[genre]}]:[];
     if(words.length&&genre){clauses.push('EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id=?)');params.push(genre);}
@@ -1008,9 +1010,9 @@ export class AggregationRepository {
       enrichment: { value: metadata, origin: 'tmdb', confidence: 100, verified: true } } };
     await db.runAsync(`UPDATE canonical_contents SET title=?,search_key=?,release_year=?,metadata_json=?,status='verified',adult=? WHERE id=?`, title,
       title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), year, JSON.stringify(enriched), adult ? 1 : 0, id);
-    await refreshSearchTerms(db, [id]);
     await db.runAsync(`INSERT INTO canonical_external_ids(namespace,external_id,kind,canonical_id,verified) VALUES('tmdb',?,?,?,1) ON CONFLICT(namespace,external_id,kind,canonical_id) DO UPDATE SET verified=1`, outcome.externalId, kind, id);
     if(!personal.genres)await assignVerifiedGenres(db,id,metadata.genres);
+    await refreshSearchTerms(db, [id]);
     const artwork = (path: unknown, size: string) => typeof path === 'string' && /^\/[\w-]+\.(jpg|png|webp)$/.test(path) ? `https://image.tmdb.org/t/p/${size}${path}` : null;
     const table = kind === 'movie' ? 'movies' : 'series';
     await db.runAsync(`UPDATE ${table} SET poster_url=COALESCE(?,poster_url),backdrop_url=COALESCE(?,backdrop_url),plot=COALESCE(?,plot),rating=COALESCE(?,rating) WHERE id IN(SELECT legacy_id FROM aggregation_sources WHERE canonical_id=? AND legacy_kind=?)`,

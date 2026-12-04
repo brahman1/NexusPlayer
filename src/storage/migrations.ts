@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 24;
+export const DATABASE_VERSION = 25;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -458,5 +458,11 @@ export const migrationV23 = `
 // V24: identities also carry the language, country and quality of their sources as index words, so
 // `football arabe` reads candidates from the index: catalogs indexed before are indexed again.
 export const migrationV24 = `
+  UPDATE search_index_state SET ready = NOT EXISTS(SELECT 1 FROM canonical_contents), cursor = '';
+`;
+
+// V25: identities also carry their categories as index words (`~category:sports`), so a theme search
+// reads its first matches in title order: catalogs indexed before are indexed again.
+export const migrationV25 = `
   UPDATE search_index_state SET ready = NOT EXISTS(SELECT 1 FROM canonical_contents), cursor = '';
 `;

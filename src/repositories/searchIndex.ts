@@ -54,27 +54,31 @@ const words = (terms: string) => terms ? terms.split(' ') : [];
 /** Source properties a search can ask for (`football arabe 4K`): stored as index words typing cannot produce. */
 export type SearchFacet = 'language' | 'country' | 'quality';
 export const SEARCH_FACETS: readonly SearchFacet[] = ['language', 'country', 'quality'];
-export function facetTerm(facet: SearchFacet, value: string) {
+/** Index word of a source property, or of a category the identity is assigned to (`sports`). */
+export function facetTerm(facet: SearchFacet | 'category', value: string) {
   return `~${facet}:${value.toLowerCase().replace(/\s+/g, '_')}`;
 }
+const jsonArray = (json: string | null): unknown[] => {
+  try { const parsed: unknown = JSON.parse(json ?? '[]'); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+};
 /**
- * Words of an identity from its title and its sources' `[name, language, country, quality]`: title and
- * name words, then every language, country and quality any source carries (a superset of exact matches).
+ * Words of an identity from its title, its sources' `[name, language, country, quality]` and its
+ * categories: title and name words, then every language, country and quality any source carries (a
+ * superset of exact matches), then its categories.
  */
-function identityTerms(title: string, json: string | null) {
-  let parsed: unknown = [];
-  try { parsed = JSON.parse(json ?? '[]'); } catch { /* no source words */ }
-  const sources = Array.isArray(parsed) ? parsed.filter((values): values is unknown[] => Array.isArray(values)) : [];
+function identityTerms(title: string, json: string | null, categories: string | null) {
+  const sources = jsonArray(json).filter((values): values is unknown[] => Array.isArray(values));
   const names = sources.map(values => values[0]).filter(name => name != null).map(String).join(' ');
   const facets = new Set<string>();
   for (const values of sources) {
     SEARCH_FACETS.forEach((facet, at) => { const value = values[at + 1]; if (typeof value === 'string' && value) facets.add(facetTerm(facet, value)); });
   }
+  for (const category of jsonArray(categories)) if (typeof category === 'string' && category) facets.add(facetTerm('category', category));
   return [...indexTerms([title, names]), ...facets];
 }
 
 /**
- * Brings the words of these identities in line with their current title and sources. Each
+ * Brings the words of these identities in line with their current title, sources and categories. Each
  * word carries the identity's title key, so matches can be put in title order from the index alone.
  * `search_documents` keeps each identity's current words: only rows that changed are written, and a
  * reindex that keeps names and titles unchanged writes nothing.
@@ -83,15 +87,16 @@ export async function refreshSearchTerms(db: DB, ids: Iterable<string>) {
   const all = [...new Set(ids)];
   for (let i = 0; i < all.length; i += CHUNK) {
     const chunk = all.slice(i, i + CHUNK), marks = chunk.map(() => '?').join(',');
-    const rows = await db.getAllAsync<{ id: string; title: string; search_key: string; sources: string | null }>(`SELECT c.id,c.title,c.search_key,
+    const rows = await db.getAllAsync<{ id: string; title: string; search_key: string; sources: string | null; categories: string | null }>(`SELECT c.id,c.title,c.search_key,
       (SELECT json_group_array(json_array(json_extract(s.raw_json,'$.name'),json_extract(s.normalized_json,'$.language'),
-        json_extract(s.normalized_json,'$.country'),json_extract(s.normalized_json,'$.quality'))) FROM aggregation_sources s WHERE s.canonical_id=c.id) AS sources
+        json_extract(s.normalized_json,'$.country'),json_extract(s.normalized_json,'$.quality'))) FROM aggregation_sources s WHERE s.canonical_id=c.id) AS sources,
+      (SELECT json_group_array(DISTINCT a.category_id) FROM canonical_assignments a WHERE a.canonical_id=c.id) AS categories
       FROM canonical_contents c WHERE c.id IN(${marks})`, ...chunk);
     const stored = new Map((await db.getAllAsync<{ canonical_id: string; search_key: string; terms: string }>(`SELECT canonical_id,search_key,terms FROM search_documents WHERE canonical_id IN(${marks})`, ...chunk))
       .map(row => [row.canonical_id, row]));
     const removed: [string, string, string][] = [], added: [string, string, string][] = [], documents: [string, string, string][] = [], gone: string[] = [];
     for (const row of rows) {
-      const before = stored.get(row.id), terms = identityTerms(row.title, row.sources);
+      const before = stored.get(row.id), terms = identityTerms(row.title, row.sources, row.categories);
       stored.delete(row.id);
       const joined = terms.join(' ');
       if (before?.search_key === row.search_key && before.terms === joined) continue;
