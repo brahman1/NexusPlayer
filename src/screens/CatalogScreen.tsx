@@ -12,6 +12,7 @@ import { useI18n } from '../i18n';
 import { preferences } from '../storage/preferences';
 import { CatalogTools } from '../components/CatalogTools';
 import { HeroCarousel, PlatformTile, type HeroSlide } from '../components/Showcase';
+import { latestOnly } from '../utils/latestOnly';
 
 const repository = new CatalogRepository();
 const progressRepository = new WatchProgressRepository();
@@ -39,25 +40,34 @@ function CatalogGrid({ kind, filter, columns, width }: { kind: CatalogKind; filt
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  // One read at a time, newest first: a page read typing has made stale never starts.
+  const read = useMemo(() => latestOnly((next: CatalogFilter, offset: number) => repository.page(kind, next, offset, PAGE_SIZE)), [kind]);
+  // Each filter is a generation: results of an older one are dropped, and a next page is only read
+  // once the first page of the current one is shown.
+  const generation = useRef(0);
+  const shown = useRef(-1);
   const busy = useRef(false);
-  const active = useRef(true);
   const fetchPage = useCallback(async (offset: number) => {
-    if (busy.current) return;
+    const current = generation.current;
+    if (offset && (busy.current || shown.current !== current)) return;
     busy.current = true;
     setLoading(true);
     setError(false);
     try {
-      const page = await repository.page(kind, filter, offset, PAGE_SIZE);
-      if (!active.current) return;
-      setItems((current) => offset ? [...current, ...page.items] : page.items);
+      const page = await read(filter, offset);
+      if (!page || current !== generation.current) return;
+      shown.current = current;
+      setItems((items) => offset ? [...items, ...page.items] : page.items);
       setTotal(page.total);
-    } catch { if (active.current) setError(true); }
-    finally { busy.current = false; if (active.current) setLoading(false); }
-  }, [filter, kind]);
+    } catch { if (current === generation.current) setError(true); }
+    finally { if (current === generation.current) { busy.current = false; setLoading(false); } }
+  }, [filter, read]);
   useEffect(() => {
-    active.current = true;
+    // A new filter retires the reads of the former one (their results arrive and are dropped).
+    generation.current++;
+    busy.current = false;
     const timer = setTimeout(() => { void fetchPage(0); }, filter.query ? 220 : 0);
-    return () => { active.current = false; clearTimeout(timer); };
+    return () => clearTimeout(timer);
   }, [fetchPage, filter.query]);
   return <FlatList key={columns} data={items} numColumns={columns} keyExtractor={(item) => item.id} renderItem={({ item }) => <Poster item={item} kind={kind} width={width} />} columnWrapperStyle={styles.horizontal} contentContainerStyle={styles.grid} initialNumToRender={12} maxToRenderPerBatch={8} windowSize={5}
     ListHeaderComponent={<Text style={styles.muted}>{tx(`${total} titres · ${items.length} affichés`, `${total} titles · ${items.length} shown`)}</Text>}

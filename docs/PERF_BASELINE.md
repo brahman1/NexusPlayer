@@ -244,5 +244,11 @@ après la mise à jour.
   Résultats identiques à avant V24 sur ces 16 requêtes. Émulateur : réindexation après la mise à jour
   en 118 s ; « football arabe » (17 s avant) s'affiche aussi vite qu'une recherche de titre de même
   longueur (≈3,3 s mesurées de la saisie adb à l'écran, dont la saisie lettre par lettre et le relevé).
-- Une frappe lente déclenche une recherche par lettre : les recherches périmées passent avant la
-  dernière sur la connexion unique.
+- File des recherches : une recherche à la fois par écran (`src/utils/latestOnly.ts`), et seule la
+  dernière saisie attend ; les recherches rendues périmées par la frappe ne partent plus (SQLite ne
+  sait pas interrompre une requête lancée). Émulateur, « sport france 4k » tapé à 0,3 s par touche :
+  10 recherches sur 15 sautées. La grille Films/Séries ne garde plus les résultats d'une saisie
+  précédente quand une page était en cours de lecture.
+- Reste lent sur émulateur : intention par thème sans mot de titre (« spor » 3,7 s, « sport
+  france » 8,2 s) : le genre se lit encore dans `canonical_assignments`, sans ordre de titre. Une
+  recherche déjà lancée retarde la dernière d'autant.

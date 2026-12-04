@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Platform, SectionList, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { FocusableCard } from '../components/FocusableCard';
 import { EmptyState, LoadingSkeleton, PageHeader } from '../components/NexusUI';
@@ -8,6 +8,7 @@ import { DiscoveryRepository, type SearchResult } from '../repositories/Discover
 import { colors, radii, spacing } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
+import { latestOnly } from '../utils/latestOnly';
 
 const repository = new DiscoveryRepository();
 export function SearchScreen() {
@@ -20,17 +21,19 @@ export function SearchScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [revision,setRevision]=useState(0);
+  // One search at a time: words typed during a search replace each other, only the last one runs.
+  const search = useMemo(() => latestOnly((text: string) => repository.search(text)), []);
   useEffect(()=>subscribeCatalogInvalidation(()=>setRevision(v=>v+1)),[]);
   useEffect(() => {
     if (query.trim().length < 2) return;
     let active = true;
     const timer = setTimeout(() => {
       setLoading(true); setError(false);
-      void repository.search(query.trim()).then((items) => { if (active) setResults(items); })
+      void search(query.trim()).then((items) => { if (active && items) setResults(items); })
         .catch(() => { if (active) setError(true); }).finally(() => { if (active) setLoading(false); });
     }, 220);
     return () => { active = false; clearTimeout(timer); };
-  }, [query,revision]);
+  }, [query,revision,search]);
   const changeQuery = (value: string) => { setQuery(value); if (value.trim().length < 2) { setResults([]); setLoading(false); } };
   const openResult = (item: SearchResult) => {
     if (item.kind === 'programme') router.push('/(tabs)/guide');
