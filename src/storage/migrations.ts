@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 27;
+export const DATABASE_VERSION = 28;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -485,4 +485,9 @@ export const migrationV26 = `
 export const migrationV27 = `
   CREATE TABLE IF NOT EXISTS pending_cleanups (task TEXT PRIMARY KEY);
   INSERT OR IGNORE INTO pending_cleanups(task) VALUES ('orphan-identities');
+`;
+
+// Each guide refresh marks the programmes it wrote, then deletes the ones it no longer lists.
+export const migrationV28 = `
+  ALTER TABLE epg_programmes ADD COLUMN sync_stamp INTEGER;
 `;

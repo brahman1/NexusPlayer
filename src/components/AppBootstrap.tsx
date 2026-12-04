@@ -12,6 +12,7 @@ import { aggregationRepository } from '../repositories/AggregationRepository';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { catalogParental } from '../storage/catalogParental';
 import { finishSourceRemovals } from '../repositories/sourceRemoval';
+import { syncXtreamGuides } from '../services/xtreamGuide';
 
 type BootstrapStatus = 'loading' | 'ready' | 'error';
 
@@ -42,6 +43,8 @@ export function AppBootstrap({ children }: PropsWithChildren) {
     if (status !== 'ready') return;
     // A source removal interrupted by the app closing continues in the background.
     void finishSourceRemovals().catch(() => undefined);
+    // Xtream guides older than six hours (or never downloaded) are read again.
+    void syncXtreamGuides().catch(() => undefined);
     // Preserve identities/state before an automatic refresh can remove old source rows.
     void aggregationRepository.ensure().then(() => runAutomaticSourceSync()).catch(() => undefined);
     const unsubscribe = subscribeCatalogInvalidation(() => { void aggregationRepository.ensure().catch(() => undefined); });

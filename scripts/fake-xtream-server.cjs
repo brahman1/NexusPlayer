@@ -15,9 +15,37 @@ const bodies = {
   get_series_categories: data.seriesCategories, get_series: data.series,
 };
 const cache = new Map(Object.entries(bodies).map(([action, body]) => [action, Buffer.from(JSON.stringify(body))]));
+// A guide like a provider's: every channel id of the catalog, from yesterday to six days ahead, written
+// as it is sent (a real one weighs hundreds of megabytes).
+const guideIds = [...new Set(data.liveStreams.map((item) => item.epg_channel_id).filter(Boolean))];
+const xmltvTime = (time) => new Date(time).toISOString().replace(/[-:T]/g, '').slice(0, 14) + ' +0000';
+const escapeXml = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+async function sendGuide(response) {
+  response.writeHead(200, { 'content-type': 'application/xml; charset=utf-8' });
+  const write = (text) => (response.write(text) ? Promise.resolve() : new Promise((resolve) => response.once('drain', resolve)));
+  await write('<?xml version="1.0" encoding="UTF-8"?>\n<tv generator-info-name="fake-xtream">\n');
+  for (const id of guideIds) await write(`<channel id="${escapeXml(id)}"><display-name>${escapeXml(id)}</display-name></channel>\n`);
+  const day = 24 * 60 * 60 * 1000;
+  const first = Math.floor(Date.now() / day) * day - day;
+  for (let index = 0; index < guideIds.length; index++) {
+    const id = escapeXml(guideIds[index]);
+    let parts = [];
+    for (let start = first, slot = 0; start < first + 7 * day; slot++) {
+      const length = [30, 45, 60, 90, 120][(index + slot) % 5] * 60 * 1000;
+      parts.push(`<programme start="${xmltvTime(start)}" stop="${xmltvTime(start + length)}" channel="${id}"><title lang="fr">Programme ${slot % 97} de ${id}</title><desc lang="fr">Résumé du programme ${slot} : une description de taille habituelle pour un guide de fournisseur, avec quelques détails.</desc><category lang="fr">Divertissement</category></programme>\n`);
+      start += length;
+    }
+    await write(parts.join(''));
+  }
+  response.end('</tv>\n');
+}
 http.createServer((request, response) => {
   const url = new URL(request.url, 'http://local');
   const send = (status, body) => { response.writeHead(status, { 'content-type': 'application/json', 'content-length': body.length }); response.end(body); };
+  if (url.pathname === '/xmltv.php' && url.searchParams.get('username') === 'bench' && url.searchParams.get('password') === 'bench-local') {
+    console.log(`${new Date().toISOString()} xmltv`);
+    return void sendGuide(response);
+  }
   if (url.pathname !== '/player_api.php') return send(404, Buffer.from('{}'));
   if (url.searchParams.get('username') !== 'bench' || url.searchParams.get('password') !== 'bench-local') return send(200, Buffer.from('{"user_info":{"auth":0}}'));
   const action = url.searchParams.get('action');

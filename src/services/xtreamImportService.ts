@@ -11,6 +11,7 @@ import { episodeDisplayName, naturalSortKey } from './channelPresentation';
 import { translate } from '../i18n';
 import { invalidateCatalogData } from './catalogInvalidation';
 import { perfMark } from './perfMarkers';
+import { syncXtreamGuides } from './xtreamGuide';
 import { aggregationRepository, retainProviderPayload } from '../repositories/AggregationRepository';
 
 type XtreamAccess = { endpoint: string; credentials: XtreamCredentials };
@@ -88,6 +89,8 @@ export async function importXtream(name: string, serverUrl: string, credentials:
   await finishXtreamStagedImport(playlistId, null);
   perfMark('catalog-ready', startedAt, { series: counts.series });
   invalidateCatalogData();
+  // The guide comes last: one more download, after the catalog the user is waiting for.
+  void syncXtreamGuides().catch(() => undefined);
   report('done', playlistId);
   return { playlistId, ...counts };
 }
