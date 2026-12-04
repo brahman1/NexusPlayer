@@ -25,7 +25,7 @@ export function LiveStationCard({ station, width, onPress }: { station: LiveStat
   const { language, tx } = useI18n();
   const languages = [...new Set(station.variants.map((v) => v.language).filter((v): v is string => Boolean(v)))];
   const qualities = [...new Set(station.variants.map((v) => v.quality).filter(Boolean))];
-  return <FocusableCard accessibilityLabel={`${station.name}, ${station.variants.length} ${tx('versions', 'versions')}`} accessibilityRole="button" onPress={onPress} style={[styles.card, { width }]}>
+  return <FocusableCard focusKey={`station:${station.id}`} accessibilityLabel={`${station.name}, ${station.variants.length} ${tx('versions', 'versions')}`} accessibilityRole="button" onPress={onPress} style={[styles.card, { width }]}>
     <View style={styles.cardTop}><Text style={styles.live}>{tx('● DIRECT', '● LIVE')}</Text>{station.isFavorite && <Ionicons name="heart" color={colors.accent} size={17} />}</View>
     <LiveLogo name={station.name} uri={station.logoUrl} />
     <Text numberOfLines={2} style={styles.cardTitle}>{localizePresentationName(station.name, language)}</Text>

@@ -14,8 +14,9 @@ it.each(['fr', 'en'] as const)('exposes exactly five stable mobile destinations 
   initializeAppLanguage(language); mockScreens.length = 0;
   const screen = await render(<TabLayout />);
   const visible = mockScreens.filter((item) => item.options.href !== null);
-  expect(visible.map((item) => item.name)).toEqual(['index', 'live', 'explore', 'my-list', 'search']);
-  expect(visible.find((item) => item.name === 'explore')?.options.title).toBe(language === 'fr' ? 'Explorer' : 'Explore');
+  expect(visible.map((item) => item.name)).toEqual(['index', 'live', 'explore', 'my-list', 'more']);
+  expect(visible.find((item) => item.name === 'explore')?.options.title).toBe(language === 'fr' ? 'Films & Séries' : 'Movies & Series');
+  expect(mockScreens.find((item) => item.name === 'search')?.options.href).toBeNull();
   expect(mockScreens.find((item) => item.name === 'movies')).toBeDefined();
   await screen.unmount(); initializeAppLanguage('fr');
 });

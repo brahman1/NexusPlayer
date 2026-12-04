@@ -173,6 +173,7 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
         <FilterChip active={!showGrid} label={tx('Regarder', 'Watch')} onPress={() => { setBrowse(false); setFilters({}); setQuery(''); }} />
         <FilterChip active={showGrid} label={tx('Explorer', 'Explore')} onPress={() => openCollection({})} />
         <FilterChip active={Boolean(filters.favorites)} label={tx('Favoris', 'Favorites')} onPress={() => openCollection({ favorites: true })} />
+        <FilterChip active={false} label={tx('Guide TV', 'TV guide')} onPress={() => router.navigate('/(tabs)/guide')} />
       </ScrollView>
       {connection.offline && <Text accessibilityRole="alert" style={styles.subtitle}>{tx('Hors ligne · catalogue enregistré disponible. La lecture nécessite une connexion.', 'Offline · saved catalog available. Playback requires a connection.')}</Text>}
       {error && <View accessibilityRole="alert" style={styles.errorRow}><Text style={styles.error}>{tx('Actualisation impossible. Le dernier catalogue reste disponible.', 'Unable to refresh. Your last catalog remains available.')}</Text><ActionButton variant="secondary" label={tx('Réessayer', 'Retry')} onPress={() => setGeneration((value) => value + 1)} /></View>}

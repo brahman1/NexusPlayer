@@ -5,6 +5,7 @@ import { Text } from '../components/NexusText';
 import { ChannelTile, MediaPoster } from '../components/MediaCards';
 import { ActionButton, ContentRail, EmptyState, LoadingSkeleton, PageHeader, Panel } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
+import { SearchShortcut } from '../components/SearchShortcut';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
 import { ContinueWatchingItem, WatchProgressRepository } from '../repositories/WatchProgressRepository';
@@ -129,7 +130,7 @@ export function HomeScreen() {
     primary: { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => play(heroChannel) } });
   const heroSlides = slides.slice(0, 6);
   return <Screen navigation><ScrollView contentContainerStyle={[styles.container, compact && styles.containerCompact]}>
-    {!loading && playlists.length > 0 ? <View style={styles.topBar}><Text accessibilityRole="header" style={styles.greeting}>{localGreeting(language)}</Text><ActionButton icon="person-circle-outline" label={tx('Mon espace', 'My space')} onPress={() => router.push('/(tabs)/more')} variant="secondary" /></View> : <PageHeader eyebrow="NEXUSPLAYER" title={localGreeting(language)} subtitle={tx('Vos programmes. Vos langues. Votre moment.', 'Your shows. Your languages. Your moment.')} action={<ActionButton icon="person-circle-outline" label={tx('Mon espace', 'My space')} onPress={() => router.push('/(tabs)/more')} variant="secondary" />} />}
+    {!loading && playlists.length > 0 ? <View style={styles.topBar}><Text accessibilityRole="header" style={styles.greeting}>{localGreeting(language)}</Text><SearchShortcut /></View> : <PageHeader eyebrow="NEXUSPLAYER" title={localGreeting(language)} subtitle={tx('Vos programmes. Vos langues. Votre moment.', 'Your shows. Your languages. Your moment.')} action={<SearchShortcut />} />}
     {error && <Text accessibilityRole="alert" style={styles.heroDescription}>{tx('Actualisation impossible. Vos données locales restent conservées.', 'Unable to refresh. Your local data is preserved.')}</Text>}
     {loading ? <LoadingSkeleton rows={5} /> : playlists.length === 0 ? <EmptyState icon="add-circle-outline" title={tx('Ajoutez votre première source', 'Add your first source')} detail={tx('Importez une playlist M3U ou connectez un abonnement Xtream Codes que vous êtes autorisé à utiliser.', 'Import an M3U playlist or connect an Xtream Codes subscription you are authorized to use.')} action={<ActionButton autoFocus icon="add" label={tx('Ajouter une source', 'Add a source')} onPress={() => router.push('/add-playlist')} />} /> : <>
       <HeroCarousel autoFocus slides={heroSlides} />

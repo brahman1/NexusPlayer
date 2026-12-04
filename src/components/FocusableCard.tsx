@@ -11,6 +11,7 @@ import {
 import Animated, { Easing, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import { focusMemory, useCurrentScreen } from '../navigation/focusMemory';
 import { colors, motion, radii, spacing } from '../theme/tokens';
 
 type FocusableCardProps = PropsWithChildren<
@@ -19,6 +20,10 @@ type FocusableCardProps = PropsWithChildren<
     style?: StyleProp<ViewStyle>;
     /** Replaces the focused surface, for cards that keep their own colour (amber buttons). */
     focusedStyle?: StyleProp<ViewStyle>;
+    /** Remembered as this screen's focus when the user leaves it, and focused again on return. */
+    focusKey?: string;
+    /** No growing on focus, for items packed against an edge (the rail). */
+    still?: boolean;
   }
 >;
 
@@ -30,8 +35,33 @@ const easing = Easing.bezier(...motion.easing);
  * with reduced motion it does not grow, the outline stays. The border is always drawn, transparent at
  * rest, so focusing never moves the content.
  */
-export function FocusableCard({
+export function FocusableCard({ focusKey, ...props }: FocusableCardProps) {
+  return focusKey ? <RememberedCard focusKey={focusKey} {...props} /> : <Card {...props} />;
+}
+
+// Only remembered cards follow the current path: the others do not re-render at each navigation.
+function RememberedCard({ focusKey, onFocus, ...props }: FocusableCardProps & { focusKey: string }) {
+  const pathname = useCurrentScreen();
+  // The screen this card belongs to: the path when it appeared.
+  const [screen] = useState(pathname);
+  const [restore, setRestore] = useState(() => focusMemory.recall(pathname) === focusKey);
+  // Back on this screen: the card it had in focus asks for the focus again.
+  const [seen, setSeen] = useState(pathname);
+  if (seen !== pathname) {
+    setSeen(pathname);
+    if (pathname === screen && focusMemory.recall(screen) === focusKey) setRestore(true);
+  }
+  return <Card {...props} preferred={restore} onFocus={(event) => {
+    focusMemory.remember(screen, focusKey);
+    setRestore(false);
+    onFocus?.(event);
+  }} />;
+}
+
+function Card({
   autoFocus = false,
+  preferred = false,
+  still = false,
   children,
   focusedStyle,
   onBlur,
@@ -40,18 +70,18 @@ export function FocusableCard({
   onPressOut,
   style,
   ...props
-}: FocusableCardProps) {
+}: Omit<FocusableCardProps, 'focusKey'> & { preferred?: boolean }) {
   const [focused, setFocused] = useState(false);
   const [pressed, setPressed] = useState(false);
   const reduced = useReducedMotion();
   const grow = useAnimatedStyle(() => ({
-    transform: [{ scale: reduced ? 1 : withTiming(focused ? motion.focusScale : 1, { duration: motion.focus, easing }) }],
-  }), [focused, reduced]);
+    transform: [{ scale: reduced || still ? 1 : withTiming(focused ? motion.focusScale : 1, { duration: motion.focus, easing }) }],
+  }), [focused, reduced, still]);
 
   return (
     <AnimatedPressable
       {...props}
-      hasTVPreferredFocus={Platform.isTV && autoFocus}
+      hasTVPreferredFocus={Platform.isTV && (autoFocus || preferred)}
       onBlur={(event) => {
         setFocused(false);
         onBlur?.(event);

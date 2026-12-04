@@ -1,21 +1,22 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
-import { Platform, useWindowDimensions } from 'react-native';
+import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { fontFor } from '../../components/NexusText';
+import { useRailLayout } from '../../hooks/useRailLayout';
 import { colors } from '../../theme/tokens';
 import { useI18n } from '../../i18n';
 
 const icons = {
   index: 'home-outline',
-  live: 'radio-outline',
+  live: 'tv-outline',
   movies: 'film-outline',
   series: 'albums-outline',
-  more: 'grid-outline',
-  explore: 'compass-outline',
+  more: 'person-circle-outline',
+  explore: 'film-outline',
   search: 'search-outline',
-  'my-list': 'heart-outline',
+  'my-list': 'bookmark-outline',
   library: 'library-outline',
   settings: 'settings-outline',
   'content-preferences': 'options-outline',
@@ -26,17 +27,19 @@ export default function TabLayout() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const compactLabels = width < 430;
+  // TVs and landscape tablets navigate with the side rail.
+  const rail = useRailLayout();
   return (
     <Tabs
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.textMuted,
-        tabBarStyle: Platform.isTV
+        tabBarStyle: rail
           ? { display: 'none' }
           : {
-              backgroundColor: colors.surface,
-              borderTopColor: colors.accentDeep,
+              backgroundColor: colors.background,
+              borderTopColor: colors.surfaceRaised,
               height: 58 + insets.bottom,
               paddingBottom: Math.max(insets.bottom, 6),
               paddingTop: 6,
@@ -55,12 +58,13 @@ export default function TabLayout() {
     >
       <Tabs.Screen name="index" options={{ title: tx('Accueil', 'Home') }} />
       <Tabs.Screen name="live" options={{ title: tx('Direct', 'Live') }} />
-      <Tabs.Screen name="explore" options={{ title: tx('Explorer', 'Explore') }} />
-      <Tabs.Screen name="my-list" options={{ title: tx('Favoris', 'Favorites') }} />
-      <Tabs.Screen name="search" options={{ title: tx('Recherche', 'Search') }} />
+      <Tabs.Screen name="explore" options={{ title: tx('Films & Séries', 'Movies & Series') }} />
+      <Tabs.Screen name="my-list" options={{ title: tx('Ma liste', 'My list') }} />
+      <Tabs.Screen name="more" options={{ title: tx('Profil', 'Profile') }} />
+      {/* Search sits at the top of each screen. */}
+      <Tabs.Screen name="search" options={{ href: null }} />
       <Tabs.Screen name="movies" options={{ href: null }} />
       <Tabs.Screen name="series" options={{ href: null }} />
-      <Tabs.Screen name="more" options={{ href: null }} />
       <Tabs.Screen name="settings" options={{ href: null }} />
       <Tabs.Screen name="content-preferences" options={{ href: null }} />
       <Tabs.Screen name="guide" options={{ href: null }} />

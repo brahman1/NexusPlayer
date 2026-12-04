@@ -75,11 +75,11 @@ export function HeroCarousel({ slides, autoFocus = false }: { slides: HeroSlide[
 }
 
 /** Landscape card (16:9) for titles in progress, with the part already watched. */
-export function WideCard({ title, subtitle, imageUrl, badge, progress, onPress }: { title: string; subtitle?: string | null; imageUrl: string | null; badge?: string | null; progress?: number; onPress: () => void }) {
+export function WideCard({ title, subtitle, imageUrl, badge, progress, onPress, focusKey }: { title: string; subtitle?: string | null; imageUrl: string | null; badge?: string | null; progress?: number; onPress: () => void; focusKey?: string }) {
   const { width } = useWindowDimensions();
   const [failed, setFailed] = useState(false);
   const cardWidth = Platform.isTV ? 360 : width < 420 ? 260 : 300;
-  return <FocusableCard accessibilityLabel={[title, subtitle, badge].filter(Boolean).join(', ')} onPress={onPress} style={[styles.wide, { width: cardWidth }]}>
+  return <FocusableCard accessibilityLabel={[title, subtitle, badge].filter(Boolean).join(', ')} focusKey={focusKey ?? `wide:${title}:${subtitle ?? ''}`} onPress={onPress} style={[styles.wide, { width: cardWidth }]}>
     <View style={styles.wideArt}>
       {imageUrl && !failed ? <Image accessible={false} onError={() => setFailed(true)} contentFit="cover" source={{ uri: imageUrl }} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, styles.wideFallback]}><Ionicons color={colors.textMuted} name="film-outline" size={36} /></View>}
       <LinearGradient colors={['rgba(11,13,18,0)', 'rgba(11,13,18,0.92)']} locations={[0.4, 1]} pointerEvents="none" style={StyleSheet.absoluteFill} />

@@ -1,10 +1,12 @@
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, Stack, ThemeProvider, usePathname } from 'expo-router';
+import { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppBootstrap } from '../components/AppBootstrap';
 import { fontFor } from '../components/NexusText';
+import { setCurrentScreen } from '../navigation/focusMemory';
 import { colors } from '../theme/tokens';
 import { useI18n } from '../i18n';
 export { RouteError as ErrorBoundary } from '../components/RouteError';
@@ -24,6 +26,8 @@ const navigationTheme = {
 
 export default function RootLayout() {
   const { tx } = useI18n();
+  const pathname = usePathname();
+  useEffect(() => setCurrentScreen(pathname), [pathname]);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>

@@ -1,7 +1,8 @@
 import type { PropsWithChildren } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, TVFocusGuideView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useRailLayout } from '../hooks/useRailLayout';
 import { colors } from '../theme/tokens';
 import { NexusSidebar } from './NexusNavigation';
 
@@ -9,11 +10,13 @@ type ScreenProps = PropsWithChildren<{ fullscreen?: boolean; navigation?: boolea
 
 // A plain graphite background: artwork and the amber accent carry the colour, not the screen.
 export function NexusScreen({ children, fullscreen = false, navigation = false }: ScreenProps) {
+  const rail = useRailLayout();
   return (
     <SafeAreaView edges={fullscreen ? [] : ['top', 'left', 'right']} style={[styles.safeArea, fullscreen && styles.fullscreen]}>
-      <View style={styles.row}>
+      <View style={[styles.column, rail && styles.row]}>
         {navigation && <NexusSidebar />}
-        <View style={styles.content}>{children}</View>
+        {/* Coming back from the rail lands on what had the focus here, not on the nearest card. */}
+        <TVFocusGuideView autoFocus={rail} style={styles.content}>{children}</TVFocusGuideView>
       </View>
     </SafeAreaView>
   );
@@ -31,5 +34,6 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  row: { flex: 1, flexDirection: Platform.isTV ? 'row' : 'column' },
+  column: { flex: 1 },
+  row: { flexDirection: 'row' },
 });
