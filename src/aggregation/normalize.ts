@@ -127,7 +127,8 @@ export function normalizeBatch(records: RawContent[], config: AggregationConfig)
     }
     // A year is removed only from a VOD release suffix with delimiters or a technical tail.
     const ym = title.match(/(?:\s|[.(\[])((?:18|19|20|21)\d{2})(?:[)\]]|(?=[.\s]*(?:MULTI|VF|VOSTFR|FRENCH|\d{3,4}p|HD|FHD|UHD|4K|HEVC|$)))/i);
-    if (kind !== 'live' && ym && (ym.index ?? 0) > 0) {
+    // A year still to come is part of the title (`Death Race 2050`, `Blade Runner 2049`), not its release.
+    if (kind !== 'live' && ym && (ym.index ?? 0) > 0 && Number(ym[1]) <= config.latestReleaseYear) {
       const hint = Number(ym[1]);
       if (year === null) { year = hint; metadata.year = { value: year, origin: 'name', confidence: 80, verified: false }; }
       if (year === hint) change('release-year', title.slice(0, ym.index) + ' ' + title.slice(ym.index! + ym[0].length));

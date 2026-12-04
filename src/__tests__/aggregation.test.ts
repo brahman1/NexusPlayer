@@ -34,6 +34,10 @@ describe('Hand-labeled synthetic aggregation reference',()=>{
   test('name prefixes become language, platform, quality and labels, not title words',()=>{
     const movie=(name:string,category='')=>processBatch([fixtureRaw({legacyKind:'movie',name,category})],aggregationRules).contents[0]!;
     expect(movie('4K-DE-DV - Example Title (2024)')).toMatchObject({title:'Example Title',year:2024,language:'de',quality:'4k',metadata:{dynamicRange:{value:'dv'}}});
+    // A year still to come is part of the title, so it neither dates the film nor merges it with the first one.
+    expect(movie('NF - Death Race 2050')).toMatchObject({title:'Death Race 2050',year:null});
+    expect(movie('ES - Death Race 2050 (2017)')).toMatchObject({title:'Death Race 2050',year:2017});
+    expect(movie('EN - Juarez 2045')).toMatchObject({title:'Juarez 2045',year:null});
     expect(movie('NF - Example Drama (KR)')).toMatchObject({title:'Example Drama',country:'KR',metadata:{platform:{value:'netflix'}}});
     expect(movie('EN-TOP - 111. Example (1995)')).toMatchObject({title:'Example',language:'en',metadata:{labels:{value:['TOP']}}});
     expect(movie('IN - Example','IN - HINDI')).toMatchObject({title:'Example',country:'IN',language:'hi'});

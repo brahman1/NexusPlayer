@@ -29,6 +29,8 @@ export type CategoryAssignment = { canonicalId: string; categoryId: string; orig
 export type Season = { seriesId: string; number: number | null; episodeIds: string[] };
 export type Episode = { id: string; seriesId: string; season: number | null; number: number | null; endNumber: number | null; sources: ContentSource[] };
 export type AggregationConfig = { version: number; high: number; medium: number;
+  /** Later years in a title belong to it (`Blade Runner 2049`). Set by the app, never read from a clock in the worker. */
+  latestReleaseYear: number;
   suffixes: string[]; languages: Record<string, string>;
   /** Name prefix tags (`EN - `, `4K-DE - `, `FR| `) that give an audio language. */
   prefixLanguages: Record<string, string>;

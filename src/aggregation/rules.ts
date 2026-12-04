@@ -3,7 +3,8 @@ import type { AggregationConfig } from './models';
 // Data rather than hidden UI regexes: extend these versioned rules and their fixtures together.
 export const aggregationRules: AggregationConfig = {
   // v2: name prefixes (language, platform, quality, labels), origin-country suffixes, provider references.
-  version: 3, high: 95, medium: 65,
+  // v4: years still to come stay in the title (`Death Race 2050` is no 2050 release of `Death Race`).
+  version: 4, high: 95, medium: 65, latestReleaseYear: new Date().getFullYear() + 1,
   suffixes: ['HD', 'FHD', 'UHD', '4K', '8K', 'SD', 'HEVC', 'H264', 'H265', 'H.264', 'H.265', '2160p', '1080p', '720p', '480p', 'WEB-DL', 'WEBRIP', 'BLURAY', 'REMUX', 'BACKUP', 'VIP',
     'HDR', 'HDR10', 'DV', 'RAW', '50FPS', '60FPS', '3840P'],
   languages: { VF: 'fr', FRENCH: 'fr', FRANCAIS: 'fr', VOSTFR: 'sub:fr', MULTI: 'multi', ENGLISH: 'en', ENG: 'en', ARABIC: 'ar', ARABE: 'ar', TURKISH: 'tr', SPANISH: 'es', GERMAN: 'de', ITALIAN: 'it' },
