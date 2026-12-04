@@ -320,5 +320,35 @@ principale, clés étrangères comprises. La migration V26 termine les suppressi
 - Import sur émulateur juste après la purge (base non vidée) : Live prêt 35 s, catalogue 197 s
   (référence données vidées : 22,9 s et 115 s) ; non comparé à données vidées.
 
-Reste : la suppression bloque la file d'écriture (favoris, reprise) pendant toute sa durée ;
-la faire par lots en arrière-plan, la source masquée immédiatement.
+### Suppression en arrière-plan
+
+La source disparaît de l'écran Sources et du Live dès la confirmation ; ses lignes sont supprimées
+ensuite par lots, une transaction par lot, sur la connexion d'écriture des longs travaux. Une
+suppression interrompue (app fermée) reprend au démarrage.
+
+| Émulateur, source de 203 k contenus, app au repos | Une transaction | Par lots |
+|---|---:|---:|
+| Source retirée de l'écran Sources | 151 s | immédiat |
+| Transaction de masquage (file d'écriture comprise) | — | 13,8 s → 8,2 s* |
+| Sources du catalogue supprimées (Films et Séries vides) | 151 s | 23 s |
+| Nettoyage complet | 151 s | 96 s (240 transactions) |
+| Écritures (favoris, reprise) bloquées au plus | 151 s | 0,5 s en général, 3,9 s au pire |
+
+\* Le nettoyage des reprises listait les 131 k titres de la source (1,5 s sur PC) : il part
+désormais des reprises existantes. Les 8,2 s restantes sont l'attente derrière l'index de recherche
+encore en construction.
+
+- Ordre : sources du catalogue d'abord (Films et Séries ne les comptent plus, et supprimer un film ne
+  les met plus à jour une à une : 7× plus lent sinon), puis films, épisodes, séries, chaînes.
+- Taille des lots adaptée à l'appareil : chaque transaction vise 250 ms, commit compris, sans l'attente
+  derrière les autres écritures (mesurée avec, elle faisait tomber les lots à 100 lignes pendant un
+  import : des milliers de transactions, plus de 30 min). PC : 15 s au lieu de 8 s en une transaction.
+- Petite source (17 k contenus) : nettoyage complet en 31 s.
+
+Limites constatées :
+- Pendant le nettoyage, les lectures attendent les écritures : Films et Séries peuvent afficher les
+  anciens titres jusqu'à la fin (comme avant, pendant la transaction unique).
+- Les identités du catalogue (`canonical_contents`) d'une source supprimée restent : réimporter le même
+  catalogue propose 161 660 fusions et l'indexation passe de 402 s à 1 376 s sur émulateur.
+- Import sur émulateur, données vidées : catalogue 161 s, indexation 402 s ; les références de 115 s
+  et 220 s datent d'avant l'index de recherche et ne sont pas comparables.

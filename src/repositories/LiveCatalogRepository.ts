@@ -48,7 +48,7 @@ export class LiveCatalogRepository {
     onProgress?.('sources');
     const db = await getDatabase();
     const sources = await db.getAllAsync<SourceRow>(
-      'SELECT id, name, channel_count FROM playlists ORDER BY id',
+      "SELECT id, name, channel_count FROM playlists WHERE sync_status <> 'deleting' ORDER BY id",
     );
     const counter = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_catalog_revision WHERE id = 1');
     const canonicalClock = await db.getFirstAsync<{ value: number }>('SELECT value FROM aggregation_presentation_clock WHERE id=1');
@@ -76,7 +76,7 @@ export class LiveCatalogRepository {
        agg.canonical_id AS canonicalId,cc.kind AS canonicalKind,COALESCE(cc.adult,0) AS adult,
        (SELECT json_extract(value_json,'$.hidden') FROM canonical_overrides WHERE canonical_id=cc.id) AS hidden,
        (SELECT GROUP_CONCAT(category_id) FROM canonical_assignments ca WHERE ca.canonical_id=cc.id) AS canonicalGenres
-       FROM channels ch JOIN playlists p ON p.id = ch.playlist_id
+       FROM channels ch JOIN playlists p ON p.id = ch.playlist_id AND p.sync_status <> 'deleting'
        LEFT JOIN categories c ON c.id = ch.category_id
        LEFT JOIN aggregation_sources agg ON agg.origin_kind='channel' AND agg.origin_id=ch.id AND agg.playlist_id=ch.playlist_id
        LEFT JOIN canonical_contents cc ON cc.id=agg.canonical_id

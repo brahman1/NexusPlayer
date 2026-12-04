@@ -11,6 +11,7 @@ import { PrimaryButton } from './PrimaryButton';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { catalogParental } from '../storage/catalogParental';
+import { finishSourceRemovals } from '../repositories/SQLitePlaylistRepository';
 
 type BootstrapStatus = 'loading' | 'ready' | 'error';
 
@@ -39,6 +40,8 @@ export function AppBootstrap({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (status !== 'ready') return;
+    // A source removal interrupted by the app closing continues in the background.
+    void finishSourceRemovals().catch(() => undefined);
     // Preserve identities/state before an automatic refresh can remove old source rows.
     void aggregationRepository.ensure().then(() => runAutomaticSourceSync()).catch(() => undefined);
     const unsubscribe = subscribeCatalogInvalidation(() => { void aggregationRepository.ensure().catch(() => undefined); });

@@ -1,7 +1,7 @@
 import * as migrations from '../storage/migrations';
 import { coordinateDatabaseWrites } from '../storage/databaseWrites';
 import { purgeOrphanRows } from '../storage/orphanRows';
-import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
+import { finishSourceRemovals, SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
 
 type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): { changes: number | bigint } } };
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -30,7 +30,8 @@ let directory: string;
 let file: string;
 let main: Sqlite;
 let mockDatabase: unknown;
-jest.mock('../storage/database', () => ({ getDatabase: async () => mockDatabase }));
+let mockBatchWriter: () => Promise<unknown>;
+jest.mock('../storage/database', () => ({ getDatabase: async () => mockDatabase, openBatchWriter: () => mockBatchWriter() }));
 
 const count = (sql: string) => Number((main.prepare(`SELECT COUNT(*) AS n FROM ${sql}`).get() as { n: number }).n);
 function seed(db: Sqlite, playlist: string) {
@@ -50,6 +51,12 @@ beforeEach(() => {
   main.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   for (let version = 1; version <= migrations.DATABASE_VERSION; version++) main.exec((migrations as unknown as Record<string, string>)[`migrationV${version}`]!);
   mockDatabase = coordinateDatabaseWrites(connection(main) as never, async () => connection(openWithoutForeignKeys()) as never);
+  // Like the app's batch writer: its own connection, with the main connection's PRAGMAs.
+  mockBatchWriter = async () => {
+    const writer = connection(openWithoutForeignKeys());
+    await writer.execAsync('PRAGMA foreign_keys = ON');
+    return { transaction: (task: (db: unknown) => Promise<void>) => writer.withTransactionAsync(() => task(writer)), close: writer.closeAsync };
+  };
 });
 afterEach(() => { main.close(); rmSync(directory, { recursive: true, force: true }); });
 
@@ -57,13 +64,32 @@ describe('removing a source', () => {
   it('removes its channels, titles and episodes, and keeps the other sources', async () => {
     seed(main, 'gone');
     seed(main, 'kept');
-    await new SQLitePlaylistRepository().remove('gone');
+    // More titles than one batch deletes.
+    const insert = main.prepare("INSERT INTO movies(id, playlist_id, name, stream_url) VALUES (?, 'gone', 'Film', 'http://x')");
+    for (let index = 0; index < 2500; index++) insert.run(`gone:mv${index}`);
+    const progress = main.prepare("INSERT INTO watch_progress(media_id, media_kind, position_seconds, duration_seconds, updated_at) VALUES (?, ?, 60, 600, '2026-12-04')");
+    for (const source of ['gone', 'kept']) { progress.run(`${source}:mv`, 'movie'); progress.run(`${source}:ep`, 'episode'); }
+    const repository = new SQLitePlaylistRepository();
+    await repository.remove('gone');
+    expect(main.prepare('SELECT media_id FROM watch_progress ORDER BY media_id').all().map((row) => (row as { media_id: string }).media_id)).toEqual(['kept:ep', 'kept:mv']);
+    // Hidden at once, its address free for a new source.
+    expect((await repository.list()).map((source) => source.id)).toEqual(['kept']);
+    expect(await repository.findById('gone')).toBeNull();
+    await finishSourceRemovals();
 
+    expect(count("playlists WHERE id = 'gone'")).toBe(0);
     for (const table of ['channels', 'movies', 'series', 'episodes', 'categories']) {
       expect(count(`${table} WHERE id LIKE 'gone:%'`)).toBe(0);
       expect(count(`${table} WHERE id LIKE 'kept:%'`)).toBe(1);
     }
     expect(main.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('finishes a removal interrupted by the app closing', async () => {
+    seed(main, 'gone');
+    main.exec("UPDATE playlists SET sync_status = 'deleting' WHERE id = 'gone'");
+    await finishSourceRemovals();
+    for (const table of ['playlists', 'channels', 'movies', 'series', 'episodes', 'categories']) expect(count(`${table} WHERE id LIKE 'gone%'`)).toBe(0);
   });
 
   it('finds the catalog sources of each deleted channel through an index', () => {

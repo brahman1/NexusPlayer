@@ -846,7 +846,7 @@ export class AggregationRepository {
       db.getAllAsync<{ id: string; name: string; hidden: number; mergedInto: string | null }>(`SELECT id,CASE ? WHEN 'fr' THEN label_fr ELSE label_en END AS name,hidden,merged_into AS mergedInto FROM canonical_categories WHERE axis IN('genre','custom') OR id='other' ORDER BY name`, language),
       db.getAllAsync<{ value: number }>('SELECT DISTINCT release_year AS value FROM canonical_contents WHERE kind=? AND release_year IS NOT NULL ORDER BY value DESC', kind),
       fieldValues('country'), fieldValues('language'), fieldValues('quality'),
-      db.getAllAsync<{ id: string; name: string }>('SELECT id,name FROM playlists ORDER BY name'),
+      db.getAllAsync<{ id: string; name: string }>("SELECT id,name FROM playlists WHERE sync_status <> 'deleting' ORDER BY name"),
       db.getFirstAsync<{ status: string }>('SELECT status FROM aggregation_jobs WHERE id=1'),
     ]);
     return { categories, years, countries, languages, qualities, sources, status: job?.status ?? 'pending' };

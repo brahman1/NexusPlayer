@@ -75,13 +75,18 @@ export function LibraryScreen() {
           style: 'destructive',
           onPress: () => {
             setBusyId(playlist.id);
+            // Gone from the list at once; removing it can wait behind an import's writes.
+            setPlaylists((current) => current.filter((item) => item.id !== playlist.id));
             repository.remove(playlist.id)
               .then(() => playlist.sourceKind === 'xtream' ? removeXtreamCredentials(playlist.id) : undefined)
               .then(() => {
                 setNotice(tx(`« ${playlist.name} » a été supprimée.`, `"${playlist.name}" was deleted.`));
                 return load();
               })
-              .catch((caught) => setError(describeSourceError(caught)))
+              .catch((caught) => {
+                setError(describeSourceError(caught));
+                return load();
+              })
               .finally(() => setBusyId(null));
           },
         },
