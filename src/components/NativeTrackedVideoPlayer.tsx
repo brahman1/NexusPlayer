@@ -1,7 +1,8 @@
 import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './NexusText';
 
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { describePlaybackError } from '../services/playbackError';

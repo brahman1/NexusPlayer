@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './NexusText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { engineOrder, playbackPreferenceKey, type PlaybackEngine } from '../services/playbackStrategy';

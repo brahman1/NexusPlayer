@@ -1,7 +1,8 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Platform, StyleSheet, View } from 'react-native';
+import { Text } from '../components/NexusText';
 import { NativeLiveSurface, VlcLiveSurface } from '../components/LivePlaybackSurface';
 import { LiveWatchLayout } from '../components/LiveWatchLayout';
 import { LiveStationSheet } from '../components/LiveCatalogUI';
@@ -208,7 +209,7 @@ export function PlayerScreen() {
   const playRelated = (station: LiveStation) => void switchTo(bestLiveVariant(station, preferences.getPreferredLanguages(), connection.mode, liveCatalogPreferences.health()).id);
   const playVersion = (variant: LiveVariant) => void switchTo(variant.id);
 
-  if (!channel) return <Screen><Stack.Screen options={{ headerShown: false }} /><View style={styles.loading}>{!error && <ActivityIndicator color={colors.emeraldStrong} size="large" />}<Text style={styles.loadingText}>{error ?? tx('Préparation de votre direct…', 'Preparing your live TV…')}</Text><ActionButton label={tx('Retour au catalogue', 'Back to catalog')} variant="secondary" onPress={goBack} /></View></Screen>;
+  if (!channel) return <Screen><Stack.Screen options={{ headerShown: false }} /><View style={styles.loading}>{!error && <ActivityIndicator color={colors.accent} size="large" />}<Text style={styles.loadingText}>{error ?? tx('Préparation de votre direct…', 'Preparing your live TV…')}</Text><ActionButton label={tx('Retour au catalogue', 'Back to catalog')} variant="secondary" onPress={goBack} /></View></Screen>;
   if(parentalBlocked)return <Screen><Text style={styles.loadingText}>{tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.','Protected content. Unlock parental controls in Settings.')}</Text><ActionButton label={tx('Retour au catalogue','Back to catalog')} onPress={goBack}/></Screen>;
   const surfaceProps = { channel, paused, muted, retryAttempt, onAutomaticRetry: retryAutomatically, onRetry: retryManually, onEngineFailure: handleEngineFailure, onEngineReady: markRecovered, onProblem: setPlaybackProblem, onTracks: setTrackOptions, onViewed };
   return <>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from './NexusText';
 import { useI18n } from '../i18n';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import type { CatalogFilter } from '../repositories/CatalogRepository';

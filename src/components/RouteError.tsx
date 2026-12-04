@@ -1,5 +1,6 @@
 import type { ErrorBoundaryProps } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './NexusText';
 import { useI18n } from '../i18n';
 import { colors, spacing } from '../theme/tokens';
 import { PrimaryButton } from './PrimaryButton';

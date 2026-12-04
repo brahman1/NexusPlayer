@@ -1,6 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useMemo, useState, type PropsWithChildren, type ReactNode } from 'react';
-import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View, type FlatListProps } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TextInput, View, type FlatListProps } from 'react-native';
+import { Image } from 'expo-image';
+import { Text } from './NexusText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
 import { EpgRepository } from '../repositories/EpgRepository';
@@ -15,7 +17,7 @@ import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 export function LiveLogo({ name, uri, compact = false }: { name: string; uri: string | null; compact?: boolean }) {
   const [failedUri, setFailedUri] = useState<string | null>(null);
   return <View accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.logo, compact && { width: 44, height: 44 }]}>{uri && uri !== failedUri
-    ? <Image accessibilityIgnoresInvertColors onError={() => setFailedUri(uri)} resizeMode="contain" source={{ uri }} style={[styles.logoImage, compact && { width: 36, height: 36 }]} />
+    ? <Image accessibilityIgnoresInvertColors onError={() => setFailedUri(uri)} contentFit="contain" source={{ uri }} style={[styles.logoImage, compact && { width: 36, height: 36 }]} />
     : <Text style={[styles.logoText, compact && { fontSize: 14 }]}>{name.slice(0, 3).toUpperCase()}</Text>}</View>;
 }
 
@@ -24,7 +26,7 @@ export function LiveStationCard({ station, width, onPress }: { station: LiveStat
   const languages = [...new Set(station.variants.map((v) => v.language).filter((v): v is string => Boolean(v)))];
   const qualities = [...new Set(station.variants.map((v) => v.quality).filter(Boolean))];
   return <FocusableCard accessibilityLabel={`${station.name}, ${station.variants.length} ${tx('versions', 'versions')}`} accessibilityRole="button" onPress={onPress} style={[styles.card, { width }]}>
-    <View style={styles.cardTop}><Text style={styles.live}>{tx('● DIRECT', '● LIVE')}</Text>{station.isFavorite && <Ionicons name="heart" color={colors.emeraldStrong} size={17} />}</View>
+    <View style={styles.cardTop}><Text style={styles.live}>{tx('● DIRECT', '● LIVE')}</Text>{station.isFavorite && <Ionicons name="heart" color={colors.accent} size={17} />}</View>
     <LiveLogo name={station.name} uri={station.logoUrl} />
     <Text numberOfLines={2} style={styles.cardTitle}>{localizePresentationName(station.name, language)}</Text>
     <Text numberOfLines={1} style={styles.caption}>{station.network ?? contentThemeLabel(station.theme, language)}</Text>
@@ -80,7 +82,7 @@ export function LiveFilterSheet({ facets, filters, initialSection, sourceNames, 
     <TextInput accessibilityLabel={tx('Rechercher dans les filtres', 'Search filters')} autoCorrect={false} placeholder={tx('Rechercher un groupe, un pays…', 'Search for a network, country…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} onChangeText={setQuery} />
     <Text accessibilityLiveRegion="polite" style={styles.caption}>{stations ? tx(`${filterLiveCatalog(stations, draft).length} chaînes pour votre sélection. Les choix s’adaptent aux autres filtres.`, `${filterLiveCatalog(stations, draft).length} channels match your selection. Choices adapt to the other filters.`) : tx('Les filtres se combinent. Les nombres indiquent les chaînes du catalogue, pas le nombre de variantes.', 'Filters combine. Counts show catalog channels, not stream variants.')}</Text>
     </View>} renderItem={({ item }) => <FocusableCard accessibilityRole="radio" accessibilityState={{ checked: (selected ?? '') === item.value }} onPress={() => setDraft((value) => ({ ...value, [FILTER_KEYS[section]]: item.value || undefined }))} style={styles.option}>
-      <Ionicons color={(selected ?? '') === item.value ? colors.emeraldStrong : colors.textMuted} name={(selected ?? '') === item.value ? 'radio-button-on' : 'radio-button-off'} size={22} />
+      <Ionicons color={(selected ?? '') === item.value ? colors.accent : colors.textMuted} name={(selected ?? '') === item.value ? 'radio-button-on' : 'radio-button-off'} size={22} />
       <Text style={styles.optionText}>{item.value ? label(item) : tx('Tout afficher', 'Show all')}</Text>{item.value !== '' && <Text style={styles.caption}>{item.count}</Text>}
     </FocusableCard>} />
     <View style={styles.actions}><ActionButton label={tx('Réinitialiser', 'Reset')} variant="secondary" onPress={() => setDraft({})} /><ActionButton icon="checkmark" label={tx('Afficher les chaînes', 'Show channels')} onPress={() => { onChange(draft); onClose(); }} /></View>
@@ -124,7 +126,7 @@ export function LiveStationSheet({ station, preferredLanguages, onPlay, onFavori
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} style={styles.sectionTabs}><FilterChip active={!selectedLanguage} label={tx('Toutes les langues', 'All languages')} onPress={() => setSelectedLanguage(null)} />{languages.map((value) => <FilterChip key={value} active={selectedLanguage === value} label={localizedLanguageName(value, language)} onPress={() => setSelectedLanguage(value)} />)}</ScrollView>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} style={styles.sectionTabs}><FilterChip active={!selectedQuality} label={tx('Toutes les qualités', 'All qualities')} onPress={() => setSelectedQuality(null)} />{qualities.map((value) => <FilterChip key={value} active={selectedQuality === value} label={value.toUpperCase()} onPress={() => setSelectedQuality(value)} />)}</ScrollView>
     </View>} ListEmptyComponent={<Text style={styles.caption}>{tx('Aucune version pour cette combinaison. Choisissez une autre langue ou qualité.', 'No version matches this combination. Choose another language or quality.')}</Text>} renderItem={({ item, index }) => <FocusableCard accessibilityRole="button" accessibilityLabel={`${tx('Lire', 'Play')} ${station.name}, ${item.language ? localizedLanguageName(item.language, language) : tx('langue non précisée', 'language unspecified')}, ${item.quality?.toUpperCase() ?? tx('qualité non précisée', 'quality unspecified')}, ${item.sourceName}`} onPress={() => onPlay(item)} style={styles.option}>
-      <Ionicons name="play-circle-outline" size={28} color={colors.emeraldStrong} /><View style={styles.stationCopy}><Text style={styles.optionText}>{[item.language ? localizedLanguageName(item.language, language) : tx('Langue non précisée', 'Language unspecified'), item.quality?.toUpperCase()].filter(Boolean).join(' · ')}</Text><Text numberOfLines={2} style={styles.caption}>{item.sourceName} · {tx(`Flux ${index + 1}`, `Stream ${index + 1}`)}</Text></View>{item.id === recommended?.id && <Text style={styles.recommended}>{tx('SUGGÉRÉ', 'SUGGESTED')}</Text>}
+      <Ionicons name="play-circle-outline" size={28} color={colors.accent} /><View style={styles.stationCopy}><Text style={styles.optionText}>{[item.language ? localizedLanguageName(item.language, language) : tx('Langue non précisée', 'Language unspecified'), item.quality?.toUpperCase()].filter(Boolean).join(' · ')}</Text><Text numberOfLines={2} style={styles.caption}>{item.sourceName} · {tx(`Flux ${index + 1}`, `Stream ${index + 1}`)}</Text></View>{item.id === recommended?.id && <Text style={styles.recommended}>{tx('SUGGÉRÉ', 'SUGGESTED')}</Text>}
     </FocusableCard>} />
   </LiveModal>;
 }
@@ -133,7 +135,7 @@ const styles = StyleSheet.create({
   card: { gap: 7, padding: 14, minHeight: 240, overflow: 'hidden' },
   cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 22 },
   cardTitle: { color: colors.text, fontSize: Platform.isTV ? 21 : 17, fontWeight: '900', minHeight: 42 },
-  cardBottom: { gap: 5, marginTop: 'auto' }, live: { color: colors.emeraldStrong, fontWeight: '900', fontSize: 11, letterSpacing: 1 },
+  cardBottom: { gap: 5, marginTop: 'auto' }, live: { color: colors.live, fontWeight: '900', fontSize: 11, letterSpacing: 1 },
   caption: { color: colors.textMuted, fontSize: 13, lineHeight: 19 }, quality: { color: colors.accentStrong, fontSize: 12, fontWeight: '800' },
   versionCount: { color: colors.textMuted, fontSize: 12 },
   logo: { backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', width: 86, height: 60, overflow: 'hidden' },
@@ -151,6 +153,6 @@ const styles = StyleSheet.create({
   optionText: { color: colors.text, fontWeight: '800', fontSize: 16, flexShrink: 1 },
   stationHeading: { flexDirection: 'row', alignItems: 'center', gap: spacing.md }, stationCopy: { flex: 1, minWidth: 0, gap: 4 },
   stationHeader: { gap: 12, marginBottom: 12 },
-  programme: { color: colors.text, fontSize: 16, fontWeight: '700' }, recommended: { color: colors.emeraldStrong, fontSize: 10, fontWeight: '900', flexShrink: 1 },
+  programme: { color: colors.text, fontSize: 16, fontWeight: '700' }, recommended: { color: colors.accent, fontSize: 10, fontWeight: '900', flexShrink: 1 },
   error: { color: colors.danger, fontSize: 14 },
 });

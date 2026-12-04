@@ -17,6 +17,8 @@ const CONTENT_THEMES_KEY = 'content.preferredThemes';
 const RAW_CATEGORIES_KEY = 'content.showRawCategories';
 const CATEGORY_OVERRIDES_KEY = 'content.categoryLabelOverrides';
 
+const reduceMotionListeners = new Set<() => void>();
+
 export type AutoSyncIntervalHours = 0 | 1 | 6 | 12 | 24;
 const AUTO_SYNC_INTERVALS: readonly AutoSyncIntervalHours[] = [0, 1, 6, 12, 24];
 
@@ -65,7 +67,15 @@ export const preferences = {
   getHighContrast: () => getStorage().getBoolean(HIGH_CONTRAST_KEY) ?? false,
   setHighContrast: (enabled: boolean) => getStorage().set(HIGH_CONTRAST_KEY, enabled),
   getReduceMotion: () => getStorage().getBoolean(REDUCE_MOTION_KEY) ?? false,
-  setReduceMotion: (enabled: boolean) => getStorage().set(REDUCE_MOTION_KEY, enabled),
+  setReduceMotion: (enabled: boolean) => {
+    getStorage().set(REDUCE_MOTION_KEY, enabled);
+    for (const listener of reduceMotionListeners) listener();
+  },
+  /** Calls `listener` when the reduce-motion setting changes; returns the unsubscribe. */
+  onReduceMotionChange: (listener: () => void) => {
+    reduceMotionListeners.add(listener);
+    return () => void reduceMotionListeners.delete(listener);
+  },
   getTextScale: () => getStorage().getNumber(TEXT_SCALE_KEY) ?? 1,
   setTextScale: (scale: number) => getStorage().set(TEXT_SCALE_KEY, scale),
   getSubtitleSize: () => getStorage().getNumber(SUBTITLE_SIZE_KEY) ?? 1,

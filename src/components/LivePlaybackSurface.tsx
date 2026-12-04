@@ -2,7 +2,8 @@ import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer, VideoView, type VideoPlayer, type VideoSource, type AudioTrack, type SubtitleTrack } from 'expo-video';
 import { LibVlcPlayerView, type LibVlcPlayerViewRef, type MediaTrack, type Tracks } from 'expo-libvlc-player';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from './NexusText';
 import { usePlaybackActivity } from '../hooks/usePlaybackActivity';
 import { useI18n } from '../i18n';
 import { explainPlaybackError } from '../services/playerDiagnostics';
@@ -48,7 +49,7 @@ function setMuted(player: VideoPlayer, muted: boolean) { player.muted = muted; }
 
 function Loading() {
   const { tx } = useI18n();
-  return <View pointerEvents="none" style={styles.loading}><ActivityIndicator color={colors.emeraldStrong} size="large" /><Text style={styles.loadingText}>{tx('Connexion au direct…', 'Connecting to live TV…')}</Text></View>;
+  return <View pointerEvents="none" style={styles.loading}><ActivityIndicator color={colors.accent} size="large" /><Text style={styles.loadingText}>{tx('Connexion au direct…', 'Connecting to live TV…')}</Text></View>;
 }
 
 function PlaybackProblem({ message, retry, reconnect }: { message: string; retry: () => void; reconnect?: string }) {
@@ -140,6 +141,6 @@ export function VlcLiveSurface({ channel, paused, muted, onEngineFailure, onEngi
 const styles = StyleSheet.create({
   surface: { flex: 1, width: '100%', height: '100%' }, video: { width: '100%', height: '100%' },
   loading: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: 'rgba(0,0,0,0.25)' }, loadingText: { color: colors.text, fontSize: 13, fontWeight: '700' },
-  problem: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 60, backgroundColor: 'rgba(7,10,15,0.92)' }, problemContent: { padding: 18, gap: 10 },
+  problem: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 60, backgroundColor: 'rgba(11,13,18,0.92)' }, problemContent: { padding: 18, gap: 10 },
   problemTitle: { color: colors.text, fontSize: 17, fontWeight: '800' }, problemDetail: { color: colors.textMuted, fontSize: 13, lineHeight: 19 }, reconnect: { color: colors.warning, fontSize: 13 },
 });

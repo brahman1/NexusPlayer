@@ -1,7 +1,9 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Image } from 'expo-image';
+import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
 import { ActionButton, ContentRail, EmptyState, FilterChip, Panel } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
@@ -113,7 +115,7 @@ export function MediaDetailScreen() {
 
   const header=<View style={{gap:spacing.lg}}>
     <View style={styles.actions}><ActionButton variant="secondary" icon="options-outline" label={tx('Sources et classement','Sources and organization')} onPress={()=>setOrganize(true)}/>{identity?.status==='unresolved'&&<Text style={styles.plot}>{tx('Identité non vérifiée · les informations de la source restent accessibles.','Unverified identity · source information remains accessible.')}</Text>}</View>
-    <Panel style={[styles.hero, compact && styles.heroCompact]}>{artwork && <Image accessible={false} resizeMode="cover" source={{ uri: artwork }} style={styles.heroArt} />}<LinearGradient colors={gradients.catalogHero} locations={[0, 0.4, 0.78, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} pointerEvents="none" style={StyleSheet.absoluteFill} /><View style={[styles.heroCopy, compact && styles.heroCopyCompact]}><Text style={styles.eyebrow}>{kind === 'movie' ? tx('FILM', 'MOVIE') : tx('SÉRIE', 'SERIES')}</Text><Text numberOfLines={3} style={[styles.title, compact && styles.titleCompact]}>{item.name}</Text>{metadata.length > 0 && <View style={styles.metadata}>{metadata.map((value) => <Text key={String(value)} numberOfLines={1} style={styles.metaPill}>{value}</Text>)}</View>}<Text numberOfLines={compact ? 4 : 5} style={styles.plot}>{item.plot ?? tx('Aucune description disponible.', 'No description available.')}</Text><View style={[styles.actions, compact && styles.actionsCompact]}><ActionButton autoFocus disabled={kind === 'series' && !targetEpisode} icon="play" label={playLabel} onPress={play} style={compact && styles.actionCompact} /><ActionButton icon={favorite ? 'bookmark' : 'bookmark-outline'} label={favorite ? tx('Retirer de Ma liste', 'Remove from My list') : tx('Ajouter à Ma liste', 'Add to My list')} onPress={() => void setFavorite()} style={compact && styles.actionCompact} /></View></View></Panel>
+    <Panel style={[styles.hero, compact && styles.heroCompact]}>{artwork && <Image accessible={false} contentFit="cover" source={{ uri: artwork }} style={styles.heroArt} />}<LinearGradient colors={gradients.veilLeft} locations={[0, 0.45, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} pointerEvents="none" style={StyleSheet.absoluteFill} /><View style={[styles.heroCopy, compact && styles.heroCopyCompact]}><Text style={styles.eyebrow}>{kind === 'movie' ? tx('FILM', 'MOVIE') : tx('SÉRIE', 'SERIES')}</Text><Text numberOfLines={3} style={[styles.title, compact && styles.titleCompact]}>{item.name}</Text>{metadata.length > 0 && <View style={styles.metadata}>{metadata.map((value) => <Text key={String(value)} numberOfLines={1} style={styles.metaPill}>{value}</Text>)}</View>}<Text numberOfLines={compact ? 4 : 5} style={styles.plot}>{item.plot ?? tx('Aucune description disponible.', 'No description available.')}</Text><View style={[styles.actions, compact && styles.actionsCompact]}><ActionButton autoFocus disabled={kind === 'series' && !targetEpisode} icon="play" label={playLabel} onPress={play} style={compact && styles.actionCompact} /><ActionButton icon={favorite ? 'bookmark' : 'bookmark-outline'} label={favorite ? tx('Retirer de Ma liste', 'Remove from My list') : tx('Ajouter à Ma liste', 'Add to My list')} onPress={() => void setFavorite()} style={compact && styles.actionCompact} /></View></View></Panel>
     {kind==='series'&&episodes.length>0&&<View><Text style={styles.sectionTitle}>{tx('Épisodes','Episodes')}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.seasons}>{seasons.map(season=><FilterChip active={season===selectedSeason} key={season} label={season<0?tx('Saison inconnue','Unknown season'):season===0?tx('Épisodes spéciaux','Specials'):tx(`Saison ${season}`,`Season ${season}`)} onPress={()=>setSelectedSeason(season)}/>)}</ScrollView></View>}
   </View>;
   return <><Stack.Screen options={{title:headerTitle}}/><Screen>
@@ -133,12 +135,12 @@ const styles = StyleSheet.create({
   heroArt: { bottom: 0, height: '100%', left: 0, position: 'absolute', right: 0, top: 0, width: '100%' },
   heroCopy: { gap: spacing.md, justifyContent: 'center', maxWidth: 760, minHeight: Platform.isTV ? 400 : 330, padding: Platform.isTV ? spacing.xxl : spacing.lg, width: '72%' },
   heroCopyCompact: { justifyContent: 'flex-end', minHeight: 380, width: '100%' },
-  eyebrow: { color: colors.emeraldStrong, fontSize: 12, fontWeight: '900', letterSpacing: 2 },
+  eyebrow: { color: colors.accent, fontSize: 12, fontWeight: '900', letterSpacing: 2 },
   title: { color: colors.text, fontSize: Platform.isTV ? 44 : 32, fontWeight: '900', letterSpacing: -1.2 },
   titleCompact: { fontSize: 30, lineHeight: 35 },
   plot: { color: colors.textMuted, fontSize: 15, lineHeight: 22 },
   metadata: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  metaPill: { backgroundColor: 'rgba(7,10,15,0.78)', borderColor: colors.border, borderRadius: radii.pill, borderWidth: 1, color: colors.text, fontSize: 12, fontWeight: '800', maxWidth: 260, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  metaPill: { backgroundColor: 'rgba(11,13,18,0.78)', borderColor: colors.border, borderRadius: radii.pill, borderWidth: 1, color: colors.text, fontSize: 12, fontWeight: '800', maxWidth: 260, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   actionsCompact: { flexDirection: 'column' },
   actionCompact: { justifyContent: 'center', width: '100%' },

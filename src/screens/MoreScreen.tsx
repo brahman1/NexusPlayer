@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { type Href, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
 import { PageHeader } from '../components/NexusUI';
 import { Screen } from '../components/Screen';

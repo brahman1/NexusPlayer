@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../components/NexusText';
 
 import { Screen } from '../components/Screen';
 import { colors, spacing } from '../theme/tokens';

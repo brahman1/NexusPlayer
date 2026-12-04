@@ -1,6 +1,7 @@
 import { type Href, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Text } from '../components/NexusText';
 import { ChannelTile, MediaPoster } from '../components/MediaCards';
 import { ActionButton, ContentRail, EmptyState, LoadingSkeleton, PageHeader, Panel } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
@@ -147,4 +148,4 @@ export function HomeScreen() {
   </ScrollView></Screen>;
 }
 
-const styles = StyleSheet.create({ topBar: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between' }, greeting: { color: colors.text, fontSize: Platform.isTV ? 30 : 24, fontWeight: '900', letterSpacing: -0.6 }, container: { gap: spacing.xl, padding: spacing.xl, paddingBottom: 96 }, containerCompact: { gap: spacing.lg, padding: 20, paddingBottom: 96 }, welcomePanel: { alignItems: 'center', backgroundColor: 'rgba(18,59,50,0.72)', borderColor: colors.emeraldDeep, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, justifyContent: 'space-between' }, welcomeCopy: { flex: 1, minWidth: 220 }, welcomeTitle: { color: colors.text, fontSize: 20, fontWeight: '900' }, heroDescription: { color: colors.textMuted, fontSize: 16, lineHeight: 23, marginBottom: spacing.lg, marginTop: spacing.sm } });
+const styles = StyleSheet.create({ topBar: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between' }, greeting: { color: colors.text, fontSize: Platform.isTV ? 30 : 24, fontWeight: '900', letterSpacing: -0.6 }, container: { gap: spacing.xl, padding: spacing.xl, paddingBottom: 96 }, containerCompact: { gap: spacing.lg, padding: 20, paddingBottom: 96 }, welcomePanel: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.accentDeep, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, justifyContent: 'space-between' }, welcomeCopy: { flex: 1, minWidth: 220 }, welcomeTitle: { color: colors.text, fontSize: 20, fontWeight: '900' }, heroDescription: { color: colors.textMuted, fontSize: 16, lineHeight: 23, marginBottom: spacing.lg, marginTop: spacing.sm } });

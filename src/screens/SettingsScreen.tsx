@@ -1,6 +1,7 @@
 import { type Href, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
 import { PageHeader } from '../components/NexusUI';
 import { Screen } from '../components/Screen';

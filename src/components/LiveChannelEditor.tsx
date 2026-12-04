@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from './NexusText';
 import { useI18n } from '../i18n';
 import { allContentThemes, contentThemeLabel, type ContentThemeId } from '../services/contentTaxonomy';
 import { localizedCountryName, localizedLanguageName } from '../services/channelPresentation';

@@ -1,6 +1,7 @@
 import type { PropsWithChildren } from 'react';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, type NativeEventSubscription, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, type NativeEventSubscription, StyleSheet, View } from 'react-native';
+import { Text } from './NexusText';
 
 import { runAutomaticSourceSync } from '../services/automaticSourceSync';
 import { initializeAppLanguage, useI18n } from '../i18n';

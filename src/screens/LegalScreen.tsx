@@ -1,4 +1,5 @@
-import { Image, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/NexusText';
 import type { PropsWithChildren } from 'react';
 import { useEffect, useState } from 'react';
 import { metadataAttribution } from '../storage/metadataAccess';
@@ -78,5 +79,5 @@ const styles = StyleSheet.create({
   body: { color: colors.textMuted, fontSize: 15, lineHeight: 23 },
   credit: { borderTopColor: colors.border, borderTopWidth: 1, gap: spacing.sm, paddingTop: spacing.md },
   creditTitle: { color: colors.text, fontSize: 18, fontWeight: '800' },
-  license: { color: colors.emeraldStrong, fontSize: 14, fontWeight: '800' },
+  license: { color: colors.accent, fontSize: 14, fontWeight: '800' },
 });

@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Text } from '../components/NexusText';
 import { ActionButton, Panel } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { AdaptiveVideoPlayer } from '../components/AdaptiveVideoPlayer';

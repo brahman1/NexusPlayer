@@ -1,4 +1,5 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from './NexusText';
 import { useI18n } from '../i18n';
 import { colors } from '../theme/tokens';
 import { FilterChip } from './NexusUI';

@@ -1,7 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
-import { Animated, Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Image } from 'expo-image';
+import { Text } from './NexusText';
 
 import { useI18n } from '../i18n';
 import { colors, motion, radii, spacing, typography } from '../theme/tokens';
@@ -47,11 +49,11 @@ export function HeroCarousel({ slides, autoFocus = false }: { slides: HeroSlide[
   const meta = (current.meta ?? []).filter((item): item is string => Boolean(item));
   return <View accessibilityLabel={tx(`À la une, ${index + 1} sur ${count}`, `Featured, ${index + 1} of ${count}`)} style={[styles.hero, compact && styles.heroCompact]}>
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: fade }]}>
-      {current.imageUrl && !broken.has(current.imageUrl) ? <Image accessible={false} onError={() => setBroken((set) => new Set(set).add(current.imageUrl!))} resizeMode="cover" source={{ uri: current.imageUrl }} style={StyleSheet.absoluteFill} /> : <LinearGradient colors={[colors.accentSurface, colors.emeraldSurface]} end={{ x: 1, y: 1 }} start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />}
+      {current.imageUrl && !broken.has(current.imageUrl) ? <Image accessible={false} onError={() => setBroken((set) => new Set(set).add(current.imageUrl!))} contentFit="cover" source={{ uri: current.imageUrl }} style={StyleSheet.absoluteFill} /> : <LinearGradient colors={[colors.accentSurface, colors.accentSurface]} end={{ x: 1, y: 1 }} start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />}
     </Animated.View>
     {/* Text stays readable over any artwork: dark from the left (wide screens) and from the bottom. */}
-    {!compact && <LinearGradient colors={['rgba(7,10,15,0.96)', 'rgba(7,10,15,0.78)', 'rgba(7,10,15,0.18)', 'rgba(7,10,15,0)']} end={{ x: 1, y: 0 }} locations={[0, 0.38, 0.7, 1]} pointerEvents="none" start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />}
-    <LinearGradient colors={['rgba(7,10,15,0)', 'rgba(7,10,15,0.55)', colors.background]} locations={[0.35, 0.7, 1]} pointerEvents="none" style={StyleSheet.absoluteFill} />
+    {!compact && <LinearGradient colors={['rgba(11,13,18,0.96)', 'rgba(11,13,18,0.78)', 'rgba(11,13,18,0.18)', 'rgba(11,13,18,0)']} end={{ x: 1, y: 0 }} locations={[0, 0.38, 0.7, 1]} pointerEvents="none" start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />}
+    <LinearGradient colors={['rgba(11,13,18,0)', 'rgba(11,13,18,0.55)', colors.background]} locations={[0.35, 0.7, 1]} pointerEvents="none" style={StyleSheet.absoluteFill} />
     <Animated.View style={[styles.copy, compact && styles.copyCompact, { opacity: fade }]}>
       <Text style={styles.eyebrow}>{current.eyebrow}</Text>
       <Text numberOfLines={2} style={[styles.title, compact && styles.titleCompact]}>{current.title}</Text>
@@ -79,8 +81,8 @@ export function WideCard({ title, subtitle, imageUrl, badge, progress, onPress }
   const cardWidth = Platform.isTV ? 360 : width < 420 ? 260 : 300;
   return <FocusableCard accessibilityLabel={[title, subtitle, badge].filter(Boolean).join(', ')} onPress={onPress} style={[styles.wide, { width: cardWidth }]}>
     <View style={styles.wideArt}>
-      {imageUrl && !failed ? <Image accessible={false} onError={() => setFailed(true)} resizeMode="cover" source={{ uri: imageUrl }} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, styles.wideFallback]}><Ionicons color={colors.textMuted} name="film-outline" size={36} /></View>}
-      <LinearGradient colors={['rgba(7,10,15,0)', 'rgba(7,10,15,0.92)']} locations={[0.4, 1]} pointerEvents="none" style={StyleSheet.absoluteFill} />
+      {imageUrl && !failed ? <Image accessible={false} onError={() => setFailed(true)} contentFit="cover" source={{ uri: imageUrl }} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, styles.wideFallback]}><Ionicons color={colors.textMuted} name="film-outline" size={36} /></View>}
+      <LinearGradient colors={['rgba(11,13,18,0)', 'rgba(11,13,18,0.92)']} locations={[0.4, 1]} pointerEvents="none" style={StyleSheet.absoluteFill} />
       {!!badge && <Text style={styles.wideBadge}>{badge}</Text>}
       <View style={styles.wideCopy}><Text numberOfLines={1} style={styles.wideTitle}>{title}</Text>{!!subtitle && <Text numberOfLines={1} style={styles.wideSubtitle}>{subtitle}</Text>}</View>
       {progress !== undefined && progress > 0 && <View style={styles.wideTrack}><View style={[styles.progressFill, { width: `${Math.min(100, Math.round(progress * 100))}%` }]} /></View>}
@@ -92,7 +94,7 @@ export function WideCard({ title, subtitle, imageUrl, badge, progress, onPress }
 export function PlatformTile({ name, count, onPress }: { name: string; count: number; onPress: () => void }) {
   const { tx } = useI18n();
   return <FocusableCard accessibilityLabel={tx(`${name}, ${count} titres`, `${name}, ${count} titles`)} accessibilityRole="button" onPress={onPress} style={styles.platform}>
-    <LinearGradient colors={['rgba(108,124,255,0.22)', 'rgba(61,220,151,0.10)']} end={{ x: 1, y: 1 }} pointerEvents="none" start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />
+    <LinearGradient colors={['rgba(255,178,62,0.14)', 'rgba(255,178,62,0)']} end={{ x: 1, y: 1 }} pointerEvents="none" start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />
     <Text numberOfLines={1} style={styles.platformName}>{name}</Text>
     <Text style={styles.platformCount}>{tx(`${count} titres`, `${count} titles`)}</Text>
   </FocusableCard>;
@@ -103,7 +105,7 @@ const styles = StyleSheet.create({
   heroCompact: { minHeight: 520 },
   copy: { gap: spacing.md, maxWidth: 760, padding: Platform.isTV ? spacing.xxl : spacing.xl, width: '62%' },
   copyCompact: { padding: spacing.lg, width: '100%' },
-  eyebrow: { color: colors.emeraldStrong, fontSize: 13, fontWeight: '900', letterSpacing: 2 },
+  eyebrow: { color: colors.accent, fontSize: 13, fontWeight: '900', letterSpacing: 2 },
   title: { color: colors.text, fontSize: textScale.display, fontWeight: '900', letterSpacing: -1.2, lineHeight: textScale.display * 1.1 },
   titleCompact: { fontSize: 30, lineHeight: 35 },
   meta: { color: colors.text, fontSize: textScale.meta + 1, fontWeight: '700', opacity: 0.86 },
@@ -111,7 +113,7 @@ const styles = StyleSheet.create({
   actions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   arrow: { justifyContent: 'center', minWidth: 56, paddingHorizontal: spacing.md },
   progressTrack: { backgroundColor: 'rgba(247,249,252,0.18)', borderRadius: radii.pill, height: 5, maxWidth: 320, overflow: 'hidden' },
-  progressFill: { backgroundColor: colors.emerald, height: '100%' },
+  progressFill: { backgroundColor: colors.accent, height: '100%' },
   pager: { alignItems: 'center', bottom: Platform.isTV ? spacing.xxl : spacing.xl, flexDirection: 'row', gap: spacing.md, position: 'absolute', right: Platform.isTV ? spacing.xxl : spacing.xl },
   pagerCompact: { bottom: undefined, right: spacing.lg, top: spacing.lg },
   dots: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
@@ -120,7 +122,7 @@ const styles = StyleSheet.create({
   wide: { padding: 0 },
   wideArt: { aspectRatio: 16 / 9, borderRadius: radii.md, justifyContent: 'flex-end', overflow: 'hidden', width: '100%' },
   wideFallback: { alignItems: 'center', backgroundColor: colors.surfaceRaised, justifyContent: 'center' },
-  wideBadge: { backgroundColor: colors.emeraldSurface, borderColor: colors.emeraldDeep, borderRadius: radii.pill, borderWidth: 1, color: colors.emeraldStrong, fontSize: 12, fontWeight: '900', left: spacing.sm, overflow: 'hidden', paddingHorizontal: spacing.sm, paddingVertical: 2, position: 'absolute', top: spacing.sm },
+  wideBadge: { backgroundColor: colors.accentSurface, borderColor: colors.accentDeep, borderRadius: radii.pill, borderWidth: 1, color: colors.accent, fontSize: 12, fontWeight: '900', left: spacing.sm, overflow: 'hidden', paddingHorizontal: spacing.sm, paddingVertical: 2, position: 'absolute', top: spacing.sm },
   wideCopy: { gap: 2, padding: spacing.md },
   wideTitle: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '900' },
   wideSubtitle: { color: colors.textMuted, fontSize: textScale.meta },

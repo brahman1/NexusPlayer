@@ -23,7 +23,7 @@ jest.mock('../repositories/AggregationRepository',()=>({aggregationRepository:{c
 jest.mock('../repositories/EpgRepository', () => ({ EpgRepository: jest.fn().mockImplementation(() => ({ nowNext: jest.fn().mockResolvedValue([]) })) }));
 jest.mock('../services/xtreamImportService', () => ({ resolveXtreamChannelCandidates: jest.fn(async (channel) => [channel, { ...channel, streamUrl: 'https://example.test/live.ts' }]) }));
 jest.mock('../services/playbackStrategy', () => ({ engineOrder: () => ['native', 'vlc'], alternateEngine: (engine: string) => engine === 'native' ? 'vlc' : 'native', playbackPreferenceKey: () => 'live' }));
-jest.mock('../storage/preferences', () => ({ preferences: { getPlaybackEngine: () => null, setPlaybackEngine: jest.fn(), setLastPlayingChannel: jest.fn(), getPreferredLanguages: () => ['fr'] } }));
+jest.mock('../storage/preferences', () => ({ preferences: { getPlaybackEngine: () => null, setPlaybackEngine: jest.fn(), setLastPlayingChannel: jest.fn(), getPreferredLanguages: () => ['fr'], getReduceMotion: () => false, onReduceMotionChange: () => () => undefined } }));
 
 const layout = () => jest.mocked(LiveWatchLayout).mock.calls.at(-1)![0];
 const native = () => jest.mocked(NativeLiveSurface).mock.calls.at(-1)![0];

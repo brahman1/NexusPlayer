@@ -4,124 +4,100 @@ Ce document est la source de vérité pour la future interface de NexusPlayer su
 téléphone, tablette, Android TV et Apple TV. Toute implémentation visuelle doit
 rester compatible avec l'architecture fonctionnelle et les règles ci-dessous.
 
-## Direction recommandée : Obsidian
+## Direction retenue : Ambre cinéma (décembre 2026)
 
-Obsidian est la direction principale. Elle doit donner une sensation premium et
-cinématographique sans sacrifier la lisibilité, la vitesse ou le contrôle au D-pad.
-L'interface reste sombre, calme et peu décorative. La couleur sert à exprimer un
-état ou une action, jamais à remplir artificiellement l'écran.
+Ambre cinéma remplace Obsidian. Le direct passe d'abord, le cinéma ensuite :
+l'interface est sombre et calme, les visuels des programmes et des films portent la
+couleur, et un seul accent, l'ambre, signale le focus, la progression et l'action
+principale. Le rouge est réservé à ce qui est en direct. Les jetons sont dans
+`src/theme/tokens.ts` ; le test `visualSystem.test.tsx` vérifie leurs contrastes.
 
-### Palette principale
+### Palette
 
 | Jeton | Valeur | Usage |
 | --- | --- | --- |
-| `background` | `#070A0F` | Fond global et lecteur |
-| `surface` | `#101621` | Navigation, cartes et champs |
-| `surfaceRaised` | `#182131` | Élément surélevé ou focus secondaire |
-| `border` | `#29364A` | Séparateurs et contours inactifs |
-| `text` | `#F7F9FC` | Texte principal |
-| `textMuted` | `#9AA8BA` | Métadonnées et texte secondaire |
-| `primary` | `#6C7CFF` | Action principale et sélection |
-| `primaryStrong` | `#8D99FF` | Survol, progression et accent renforcé |
-| `emerald` | `#3DDC97` | Lumière secondaire, progression et personnalisation |
-| `emeraldDeep` | `#198A68` | Bordures actives et extrémité sombre des dégradés |
-| `success` | `#3DDC97` | Source valide et synchronisation réussie |
-| `warning` | `#FFB454` | Dégradation ou attention |
-| `danger` | `#FF647C` | Erreur et action destructive |
-| `focus` | `#FFFFFF` | Focus TV universel |
+| `background` | `#0B0D12` | Fond graphite, jamais noir pur (le lecteur reste noir) |
+| `surface` | `#151922` | Cartes, champs, navigation |
+| `surfaceRaised` | `#1E2330` | Carte au focus : plus claire, sans ombre |
+| `border` | `#2A3040` | Séparateurs et pistes de progression |
+| `text` | `#EEF0F4` | Texte principal, jamais blanc pur (17:1 sur le fond) |
+| `textMuted` | `#9AA3B5` | Métadonnées (7,7:1 sur le fond) |
+| `accent` | `#FFB23E` | Focus (halo), progression, action principale, sélection |
+| `accentStrong` | `#FFC56B` | Accent renforcé |
+| `accentSurface` | `#3A2A12` | Fond d'un élément sélectionné |
+| `onAccent` | `#0B0D12` | Texte et icônes posés sur l'ambre |
+| `live` | `#FF4D5E` | Uniquement « EN DIRECT » et la ligne « maintenant » du guide |
+| `success` / `warning` / `danger` | `#3DD68C` / `#FFB454` / `#FF647C` | États |
+| `focus` | `#EEF0F4` | Contour de focus universel |
 
-Contrastes cibles : WCAG AA minimum pour tout texte, WCAG AAA pour les petits
-libellés critiques. Le focus blanc ne doit jamais être remplacé uniquement par une
-couleur d'accent.
-
-La signature visuelle Obsidian associe le violet primaire à un halo vert émeraude.
-Le violet indique l'action et la navigation ; l'émeraude indique le contenu vivant,
-la progression, la personnalisation et les états positifs. Les dégradés
-violet–émeraude sont réservés aux actions principales, aux zones hero et aux
-lumières d'arrière-plan. Ils ne doivent jamais réduire le contraste du texte.
-
-### Palettes exploratoires
-
-`Aurora` est une alternative plus chaleureuse et familiale : fond `#071311`,
-surface `#0E1D1B`, surface haute `#162B27`, accent `#35D0BA`, accent chaleureux
-`#FFB86B`, texte `#F3FBF8`, texte secondaire `#9AB7AE`, focus `#E8FFF8`.
-
-`Pulse` est une alternative plus dense, adaptée au Live et au sport : fond
-`#050B12`, surface `#0C1724`, surface haute `#13243A`, accent Live `#00C2FF`,
-accent focus `#B8F23C`, texte `#F4F9FF`, texte secondaire `#91A7BF`.
-
-Ces deux variantes servent à challenger Obsidian. Elles ne doivent pas devenir des
-thèmes supplémentaires avant que le produit principal soit terminé.
+Pas de dégradé décoratif : seulement des voiles (`gradients.veilLeft`,
+`veilBottom`) derrière le texte posé sur un visuel.
 
 ## Principes d'interface
 
-1. Une action principale évidente par écran.
-2. Le contenu apparaît avant les réglages et les informations techniques.
-3. Aucun cul-de-sac : Retour mène toujours à un état prévisible.
-4. Le focus, la sélection et la lecture sont trois états visuellement distincts.
-5. Une erreur explique ce qui s'est passé et propose l'action suivante.
-6. Les transitions ne bloquent jamais le zapping ou la navigation.
-7. L'expérience tactile et l'expérience TV partagent le même vocabulaire visuel,
-   mais pas nécessairement la même disposition.
+1. Le direct en un clic : ce qui passe maintenant est visible dès l'accueil.
+2. Une seule chose mise en avant à la fois ; le héros suit l'élément au focus,
+   sans défilement automatique.
+3. Une action principale évidente par écran.
+4. Aucun cul-de-sac : Retour mène toujours à un état prévisible.
+5. Le focus, la sélection et la lecture sont trois états visuellement distincts.
+6. Rien n'est vide ni lent : squelettes, « Programme non communiqué » plutôt
+   qu'une carte vide, une réponse visible en moins de 100 ms à chaque appui.
+7. Le même système sert la TV, la tablette et le téléphone ; seule la disposition
+   change.
 
 ## Grille et dimensions
 
-- Unité spatiale : 8 px.
-- Espacements autorisés : 4, 8, 16, 24, 32 et 48 px.
-- Marge TV sûre : 64 px sur les quatre côtés.
-- Marge tablette : 24 à 32 px.
-- Marge téléphone : 16 à 24 px.
-- Cible tactile minimale : 48 × 48 dp.
-- Cible D-pad recommandée : 64 × 56 dp au minimum.
-- Rayon principal : 14 px ; petit 8 px ; grand 22 px ; pilule 999 px.
-- Les rails horizontaux montrent toujours une partie de l'élément suivant.
+- TV : grille Google TV de 960 × 540 dp ; marges sûres de 48 dp sur les côtés et
+  27 dp en haut et en bas (`layout.tvSafeArea`, `tvSafeAreaVertical`).
+- Cartes TV : 268 dp (3 par rangée), 196 dp (4) ou 124 dp (5)
+  (`layout.tvCard`). La dernière carte dépasse du bord.
+- Unité 8 ; espacements 4, 8, 16, 24, 32 et 48.
+- Téléphone : marge de 16 dp ; tablette : 24 à 32 dp.
+- Cible tactile minimale : 48 × 48 dp ; cible D-pad : 56 dp de haut au minimum.
+- Rayons : 6, 12 et 20 ; pilule 999.
 
 ## Typographie
 
-Utiliser la police système pour la première version afin d'assurer une excellente
-lisibilité et un démarrage rapide. Inter peut être adoptée ultérieurement si elle
-est embarquée localement et validée sur les appareils TV.
+Inter (licence OFL), graisses 400, 500, 600 et 700, embarquée dans l'app par le
+plugin `expo-font` (`app.json`). Tout `Text` de l'app passe par
+`src/components/NexusText.tsx`, qui applique Inter à la graisse demandée (au-delà
+de 700, Bold). Les noms en arabe utilisent la police arabe du système.
 
-### Échelle TV
+`NexusText` offre six variantes (en dp, TV / téléphone) :
 
-- Affichage/hero : 48 px, graisse 800.
-- Titre de page : 36 px, graisse 800.
-- Titre de section : 24 px, graisse 700.
-- Carte ou chaîne : 18 à 20 px, graisse 700.
-- Corps : 16 px, graisse 400.
-- Métadonnées : 14 px, graisse 500.
+| Variante | TV | Téléphone | Graisse |
+| --- | --- | --- | --- |
+| `display` | 40 | 32 | 700 |
+| `title` | 28 | 24 | 700 |
+| `heading` | 20 | 18 | 600 |
+| `body` | 16 | 16 | 400 |
+| `label` | 14 | 14 | 500 |
+| `caption` | 13 | 12 | 400 |
 
-### Échelle mobile
-
-- Titre principal : 32 px.
-- Titre de section : 22 à 24 px.
-- Carte : 16 à 18 px.
-- Corps : 16 px minimum.
-- Métadonnées : 13 à 14 px.
-
-Limiter une ligne à environ 55–75 caractères. Les titres sont tronqués sur une ou
-deux lignes sans réduire la taille de police.
+Plus petit texte TV : 12 dp (24 px en 1080p). Les tailles écrites en dur dans les
+écrans disparaissent au fil de leur refonte.
 
 ## Focus TV et interaction
 
-- Contour de focus : 3 px blanc, toujours visible.
-- Agrandissement : 1,03 à 1,05 sans modifier la disposition des voisins.
-- Transition : 140 ms, courbe douce.
-- Carte sélectionnée : fond ou accent primaire, sans contour blanc permanent.
-- Élément en lecture : pictogramme Lecture et indicateur d'accent.
-- Le premier focus est déterministe sur chaque écran.
-- Le dernier focus et la dernière position sont restaurés au retour.
+- `FocusableCard` (alias `Focusable`) : au focus, contour clair de 3 px, halo
+  ambre de 16 dp et agrandissement 1,06 ; la bordure existe toujours
+  (transparente au repos), le contenu ne bouge donc pas.
+- Avec « Réduire les animations » (réglage de l'app ou du système), pas
+  d'agrandissement ; le contour reste.
+- Sélectionné : fond `accentSurface` et texte ambre. En lecture : barre ambre.
+- Le premier focus est déterministe sur chaque écran ; le dernier focus est
+  restauré au retour.
 - Le D-pad ne doit jamais envoyer le focus derrière une modale ou hors écran.
 - Retour ferme successivement : panneau, commandes, lecteur, puis écran.
 - Appui long ouvre les actions contextuelles ; il ne remplace jamais l'action OK.
 
 ## Mouvement
 
-- Micro-interaction : 120 à 160 ms.
-- Changement de panneau : 180 à 220 ms.
-- Ouverture d'un écran : 220 à 280 ms maximum.
-- Aucun mouvement décoratif continu.
-- Respect obligatoire de « Réduire les animations ».
+- Focus : 160 ms, courbe `cubic-bezier(0.2, 0, 0, 1)` (`motion`).
+- Changement de panneau : 200 ms ; ouverture d'un écran : 240 ms au plus.
+- Aucun mouvement décoratif continu, aucun défilement automatique.
+- `useReducedMotion()` réunit le réglage de l'app et celui du système.
 - Pendant le zapping, conserver la dernière image ou afficher un fond neutre avec
   un indicateur discret ; éviter un flash noir complet.
 
@@ -231,7 +207,7 @@ contenu très long. Aucun écran n'est considéré terminé si seul l'état nomi
 
 ## Décision enregistrée
 
-Construire d'abord Obsidian. Utiliser Aurora et Pulse comme références de contraste
-pour les écrans Famille et Live, sans fragmenter le produit en plusieurs thèmes.
+Décembre 2026 : la direction Ambre cinéma, validée sur maquette, remplace Obsidian
+et ses variantes Aurora et Pulse. Un seul thème, sans fragmenter le produit.
 Avant de développer un nouvel écran, vérifier ce document, les états nécessaires,
 la navigation D-pad et l'équivalent mobile/tablette.

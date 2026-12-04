@@ -1,6 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { Text } from '../components/NexusText';
 import { MediaPoster } from '../components/MediaCards';
 import { ActionButton, ContentRail, EmptyState, FilterChip, LoadingSkeleton, PageHeader, Panel } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
@@ -163,14 +164,14 @@ const styles = StyleSheet.create({
   sectionHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   groupTitle: { color: colors.text, fontSize: Platform.isTV ? 24 : 19, fontWeight: '800', flex: 1, minWidth: 100 },
   groupHeading: { flex: 1, minWidth: 120 },
-  forYou: { color: colors.emeraldStrong, fontSize: 10, fontWeight: '900', letterSpacing: 1.2, marginTop: spacing.xs },
+  forYou: { color: colors.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1.2, marginTop: spacing.xs },
   horizontal: { gap: spacing.sm },
   grid: { gap: spacing.md, paddingBottom: 112 },
   muted: { color: colors.textMuted, fontSize: 14 },
   error: { color: colors.danger, fontSize: 14 },
   explorer: { gap: spacing.md, overflow: 'hidden' },
   explorerTitle: { color: colors.text, fontSize: Platform.isTV ? 24 : 20, fontWeight: '900' },
-  facetLabel: { color: colors.emeraldStrong, fontSize: 11, fontWeight: '900', letterSpacing: 1.4, marginTop: spacing.sm },
+  facetLabel: { color: colors.accent, fontSize: 11, fontWeight: '900', letterSpacing: 1.4, marginTop: spacing.sm },
   facetRow: { gap: spacing.sm, paddingRight: spacing.lg },
   explorerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
 });

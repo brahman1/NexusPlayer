@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { type Href, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
 import { ActionButton, PageHeader } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
@@ -19,7 +20,7 @@ export function ExploreScreen() {
   ] as const;
   return <Screen navigation><ScrollView contentContainerStyle={styles.container}>
     <PageHeader eyebrow={tx('À VOTRE FAÇON', 'YOUR WAY')} title={tx('Explorer', 'Explore')} subtitle={tx('Une envie, un univers. Retrouvez tout votre catalogue sans filtre imposé.', 'Find your next watch. Your entire catalog, with no imposed filters.')} action={<ActionButton variant="secondary" icon="person-circle-outline" label={tx('Mon espace', 'My space')} onPress={() => router.push('/(tabs)/more')} />} />
-    <View style={styles.grid}>{destinations.map((item) => <FocusableCard key={item.path} accessibilityRole="button" accessibilityLabel={item.title} onPress={() => router.push(item.path as Href)} style={[styles.card, { width: width < 600 ? '100%' : '47%' }]}><Ionicons name={item.icon} size={36} color={colors.emeraldStrong} /><Text style={styles.title}>{item.title}</Text><Text style={styles.detail}>{item.detail}</Text><Ionicons name="arrow-forward" size={24} color={colors.text} /></FocusableCard>)}</View>
+    <View style={styles.grid}>{destinations.map((item) => <FocusableCard key={item.path} accessibilityRole="button" accessibilityLabel={item.title} onPress={() => router.push(item.path as Href)} style={[styles.card, { width: width < 600 ? '100%' : '47%' }]}><Ionicons name={item.icon} size={36} color={colors.accent} /><Text style={styles.title}>{item.title}</Text><Text style={styles.detail}>{item.detail}</Text><Ionicons name="arrow-forward" size={24} color={colors.text} /></FocusableCard>)}</View>
     <ActionButton icon="sparkles-outline" label={tx('Personnaliser mon univers', 'Personalize my world')} onPress={() => router.push('/(tabs)/content-preferences')} />
     <ActionButton icon="library-outline" variant="secondary" label={tx('Gérer mes sources', 'Manage my sources')} onPress={() => router.push('/(tabs)/library')} />
   </ScrollView></Screen>;

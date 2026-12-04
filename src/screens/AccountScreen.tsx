@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/NexusText';
 
 import { ActionButton, LoadingSkeleton, PageHeader, Panel, StatusBanner } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
@@ -106,7 +107,7 @@ export function AccountScreen() {
       {error && <StatusBanner kind="error" title={tx('Synchronisation impossible', 'Unable to sync')} detail={error} />}
       {error && <ActionButton icon="refresh" label={tx('Réessayer', 'Retry')} onPress={() => void load()} />}
       <Panel style={styles.currentPlan}>
-        <View style={styles.planIcon}><Ionicons color={colors.emeraldStrong} name="diamond-outline" size={28} /></View>
+        <View style={styles.planIcon}><Ionicons color={colors.accent} name="diamond-outline" size={28} /></View>
         <View style={styles.planCopy}><Text style={styles.kicker}>{tx('FORFAIT ACTUEL', 'CURRENT PLAN')}</Text><Text style={styles.currentPlanName}>{planName(plan.id)}</Text><Text style={styles.detail}>{tx(`${plan.maxDevices} appareil(s) · ${plan.maxConcurrentStreams} lecture(s) simultanée(s)`, `${plan.maxDevices} device(s) · ${plan.maxConcurrentStreams} concurrent playback session(s)`)}</Text></View>
         <Text style={styles.badge}>{!configured ? tx('MODE LOCAL', 'LOCAL MODE') : plan.ads ? tx('GRATUIT', 'FREE') : tx('SANS PUB', 'AD-FREE')}</Text>
       </Panel>
@@ -123,11 +124,11 @@ export function AccountScreen() {
 
 const styles = StyleSheet.create({
   container: { gap: spacing.xl, padding: spacing.xl, paddingBottom: 112 },
-  currentPlan: { alignItems: 'center', borderColor: colors.emeraldDeep, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-  planIcon: { alignItems: 'center', backgroundColor: colors.emeraldSurface, borderRadius: radii.md, height: 56, justifyContent: 'center', width: 56 },
-  planCopy: { flex: 1, minWidth: 0 }, kicker: { color: colors.emeraldStrong, fontSize: 11, fontWeight: '900', letterSpacing: 1.5 },
+  currentPlan: { alignItems: 'center', borderColor: colors.accentDeep, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  planIcon: { alignItems: 'center', backgroundColor: colors.accentSurface, borderRadius: radii.md, height: 56, justifyContent: 'center', width: 56 },
+  planCopy: { flex: 1, minWidth: 0 }, kicker: { color: colors.accent, fontSize: 11, fontWeight: '900', letterSpacing: 1.5 },
   currentPlanName: { color: colors.text, fontSize: 26, fontWeight: '900', marginTop: spacing.xs }, badge: { color: colors.text, backgroundColor: colors.accentSurface, borderRadius: radii.pill, fontSize: 11, fontWeight: '900', overflow: 'hidden', paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  section: { gap: spacing.md }, sectionHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, sectionTitle: { color: colors.text, fontSize: 22, fontWeight: '900' }, counter: { color: colors.emeraldStrong, fontSize: 16, fontWeight: '900' },
-  offers: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, offer: { flex: 1, minWidth: 220 }, offerSelected: { backgroundColor: colors.emeraldSurface, borderColor: colors.emerald }, offerHeading: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, justifyContent: 'space-between' }, offerTitle: { color: colors.text, fontSize: 19, fontWeight: '900' }, selected: { color: colors.emeraldStrong, fontSize: 10, fontWeight: '900', letterSpacing: 1 }, price: { color: colors.accentStrong, fontSize: 17, fontWeight: '900', marginVertical: spacing.sm },
+  section: { gap: spacing.md }, sectionHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, sectionTitle: { color: colors.text, fontSize: 22, fontWeight: '900' }, counter: { color: colors.accent, fontSize: 16, fontWeight: '900' },
+  offers: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, offer: { flex: 1, minWidth: 220 }, offerSelected: { backgroundColor: colors.accentSurface, borderColor: colors.accent }, offerHeading: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, justifyContent: 'space-between' }, offerTitle: { color: colors.text, fontSize: 19, fontWeight: '900' }, selected: { color: colors.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1 }, price: { color: colors.accentStrong, fontSize: 17, fontWeight: '900', marginVertical: spacing.sm },
   detail: { color: colors.textMuted, fontSize: 14, lineHeight: 20 }, device: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, deviceCopy: { flex: 1, minWidth: 0 }, deviceName: { color: colors.text, fontSize: 17, fontWeight: '800', marginBottom: spacing.xs },
 });

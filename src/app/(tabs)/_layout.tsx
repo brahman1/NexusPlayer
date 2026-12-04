@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import { Platform, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { fontFor } from '../../components/NexusText';
 import { colors } from '../../theme/tokens';
 import { useI18n } from '../../i18n';
 
@@ -29,20 +30,20 @@ export default function TabLayout() {
     <Tabs
       screenOptions={({ route }) => ({
         headerShown: false,
-        tabBarActiveTintColor: colors.emeraldStrong,
+        tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.textMuted,
         tabBarStyle: Platform.isTV
           ? { display: 'none' }
           : {
               backgroundColor: colors.surface,
-              borderTopColor: colors.emeraldDeep,
+              borderTopColor: colors.accentDeep,
               height: 58 + insets.bottom,
               paddingBottom: Math.max(insets.bottom, 6),
               paddingTop: 6,
             },
         tabBarAllowFontScaling: true,
         tabBarHideOnKeyboard: true,
-        tabBarLabelStyle: { fontSize: compactLabels ? 10 : 12, fontWeight: '700' },
+        tabBarLabelStyle: { fontSize: compactLabels ? 10 : 12, ...fontFor('600') },
         tabBarIcon: ({ color, size }) => (
           <Ionicons
             color={color}

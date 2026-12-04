@@ -1,30 +1,35 @@
+// « Ambre cinéma » : a graphite night background, one amber accent, red only for what is live.
+// Pure TypeScript values, shared by every screen size (TV, tablet, phone).
 export const colors = {
-  background: '#070A0F',
-  surface: '#101621',
-  surfaceRaised: '#182131',
-  border: '#29364A',
-  text: '#F7F9FC',
-  textMuted: '#9AA8BA',
-  accent: '#6C7CFF',
-  accentStrong: '#8D99FF',
-  accentSurface: '#242B5A',
-  emerald: '#3DDC97',
-  emeraldStrong: '#63F3B5',
-  emeraldDeep: '#198A68',
-  emeraldSurface: '#123B32',
-  success: '#3DDC97',
+  background: '#0B0D12',
+  surface: '#151922',
+  surfaceRaised: '#1E2330',
+  border: '#2A3040',
+  text: '#EEF0F4',
+  textMuted: '#9AA3B5',
+  // Amber: focus glow, progress, primary actions, selection.
+  accent: '#FFB23E',
+  accentStrong: '#FFC56B',
+  accentDeep: '#8A5E1C',
+  accentSurface: '#3A2A12',
+  // Text and icons drawn on amber.
+  onAccent: '#0B0D12',
+  // Only the EN DIRECT badge and the guide's now line.
+  live: '#FF4D5E',
+  success: '#3DD68C',
   warning: '#FFB454',
   danger: '#FF647C',
-  focus: '#FFFFFF',
+  focus: '#EEF0F4',
+  // Veils over artwork, from opaque to clear.
+  scrim: 'rgba(11,13,18,0.92)',
 } as const;
 
 export const gradients = {
-  screen: ['#070A0F', '#0A1020', '#171137', '#0B211D', '#070A0F'] as const,
-  aurora: ['rgba(61,220,151,0)', 'rgba(61,220,151,0.09)', 'rgba(108,124,255,0.04)', 'rgba(61,220,151,0)'] as const,
-  hero: ['rgba(108,124,255,0.40)', 'rgba(116,95,231,0.28)', 'rgba(61,220,151,0.18)', 'rgba(16,22,33,0.96)'] as const,
-  heroGlow: ['rgba(61,220,151,0)', 'rgba(61,220,151,0.22)', 'rgba(61,220,151,0)'] as const,
-  catalogHero: ['#101621', 'rgba(23,17,55,0.92)', 'rgba(18,59,50,0.58)', 'rgba(16,22,33,0.16)'] as const,
-  accent: ['#8D99FF', '#6C7CFF', '#198A68'] as const,
+  // Behind text on artwork: from the left edge, and from the bottom.
+  veilLeft: ['#0B0D12', 'rgba(11,13,18,0.85)', 'rgba(11,13,18,0)'] as const,
+  veilBottom: ['rgba(11,13,18,0)', '#0B0D12'] as const,
+  // Placeholder when a title has no artwork.
+  artwork: ['#232A38', '#151922'] as const,
 } as const;
 
 export const spacing = {
@@ -37,25 +42,37 @@ export const spacing = {
 } as const;
 
 export const radii = {
-  sm: 8,
-  md: 14,
-  lg: 22,
+  sm: 6,
+  md: 12,
+  lg: 20,
   pill: 999,
 } as const;
 
+// In dp. TV sizes are read at three metres on a 960×540 dp grid: the smallest is 12 dp (24 px in 1080p).
 export const typography = {
-  tv: { display: 48, pageTitle: 36, sectionTitle: 24, cardTitle: 19, body: 16, meta: 14 },
-  mobile: { display: 32, pageTitle: 30, sectionTitle: 23, cardTitle: 17, body: 16, meta: 13 },
+  tv: { display: 40, pageTitle: 28, sectionTitle: 20, cardTitle: 16, body: 16, label: 14, meta: 13 },
+  mobile: { display: 32, pageTitle: 24, sectionTitle: 18, cardTitle: 16, body: 16, label: 14, meta: 12 },
 } as const;
 
 export const layout = {
-  phoneGutter: 20,
+  phoneGutter: 16,
   tabletGutter: 28,
-  tvSafeArea: 64,
-  tvSidebarCollapsed: 88,
-  tvSidebarExpanded: 260,
+  // Google TV overscan-safe margins.
+  tvSafeArea: 48,
+  tvSafeAreaVertical: 27,
+  tvSidebarCollapsed: 72,
+  tvSidebarExpanded: 240,
   touchTarget: 48,
   tvTargetHeight: 56,
+  // Card widths for 3, 4 and 5 cards per TV row.
+  tvCard: { large: 268, medium: 196, small: 124 },
 } as const;
 
-export const motion = { focus: 140, panel: 200, screen: 240 } as const;
+export const motion = {
+  focus: 160,
+  panel: 200,
+  screen: 240,
+  focusScale: 1.06,
+  // cubic-bezier(0.2, 0, 0, 1): quick start, soft landing.
+  easing: [0.2, 0, 0, 1] as const,
+} as const;

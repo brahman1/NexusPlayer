@@ -2,17 +2,8 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as DocumentPicker from 'expo-document-picker';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  useTVEventHandler,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, TextInput, useTVEventHandler, useWindowDimensions, View } from 'react-native';
+import { Text } from '../components/NexusText';
 
 import { FocusableCard } from '../components/FocusableCard';
 import { PrimaryButton } from '../components/PrimaryButton';

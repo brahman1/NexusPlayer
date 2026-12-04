@@ -4,6 +4,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppBootstrap } from '../components/AppBootstrap';
+import { fontFor } from '../components/NexusText';
 import { colors } from '../theme/tokens';
 import { useI18n } from '../i18n';
 export { RouteError as ErrorBoundary } from '../components/RouteError';
@@ -35,7 +36,7 @@ export default function RootLayout() {
                 headerStyle: { backgroundColor: colors.surface },
                 headerTintColor: colors.text,
                 headerBackButtonDisplayMode: 'minimal',
-                headerTitleStyle: { fontSize: 18, fontWeight: '800' },
+                headerTitleStyle: { fontSize: 18, ...fontFor('700') },
               }}
             >
               <Stack.Screen name="index" options={{ headerShown: false }} />

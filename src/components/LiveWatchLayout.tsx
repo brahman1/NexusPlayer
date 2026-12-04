@@ -2,7 +2,8 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Text } from './NexusText';
 import { useI18n } from '../i18n';
 import { livePlayerTitle, liveProgrammeState } from '../services/livePlayerPresentation';
 import { localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
@@ -52,7 +53,7 @@ export function LiveWatchLayout(props: Props) {
       {!fullscreen && <View style={[styles.informationViewport, wide && { width: sideWidth, flexBasis: sideWidth, flexGrow: 0 }]} onLayout={(event) => setInformationHeight(event.nativeEvent.layout.height)}>
         <ScrollView testID="live-watch-information" style={{ height: informationHeight, width: '100%' }} contentContainerStyle={[styles.informationContent, wide && styles.wideInformation]}>
           <View style={styles.identity}><LiveLogo compact name={title} uri={channel.logoUrl} /><View style={styles.identityCopy}><Text style={styles.stationTitle}>{title}</Text>{facts.length > 0 && <Text style={styles.metadata}>{facts.join(' · ')}</Text>}</View>
-            <FocusableCard accessibilityRole="button" accessibilityState={{ selected: channel.isFavorite, disabled: props.favoriteBusy }} accessibilityLabel={channel.isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite')} disabled={props.favoriteBusy} onPress={props.onFavorite} style={styles.icon}><Ionicons name={channel.isFavorite ? 'heart' : 'heart-outline'} color={channel.isFavorite ? colors.emeraldStrong : colors.text} size={22} /></FocusableCard>
+            <FocusableCard accessibilityRole="button" accessibilityState={{ selected: channel.isFavorite, disabled: props.favoriteBusy }} accessibilityLabel={channel.isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite')} disabled={props.favoriteBusy} onPress={props.onFavorite} style={styles.icon}><Ionicons name={channel.isFavorite ? 'heart' : 'heart-outline'} color={channel.isFavorite ? colors.accent : colors.text} size={22} /></FocusableCard>
             <FocusableCard accessibilityRole="button" accessibilityLabel={tx('Langues et qualités', 'Languages and qualities')} onPress={props.onVersions} style={styles.icon}><Ionicons name="options-outline" color={colors.text} size={22} /></FocusableCard>
           </View>
           {props.switching && <Text accessibilityLiveRegion="polite" style={styles.notice}>{tx('Changement de chaîne…', 'Changing channel…')}</Text>}
@@ -66,7 +67,7 @@ export function LiveWatchLayout(props: Props) {
             <View style={styles.zapRow}><ActionButton icon="play-skip-back" disabled={props.switching} label={tx('Précédente', 'Previous')} variant="secondary" onPress={props.onPrevious} /><ActionButton icon="play-skip-forward" disabled={props.switching} label={tx('Suivante', 'Next')} variant="secondary" onPress={props.onNext} /></View>
             <Text style={styles.sectionTitle}>{tx('Chaînes proches', 'Related channels')}</Text>
             {props.related.length === 0 && <Text style={styles.metadata}>{tx('Utilisez le zapping pour parcourir votre source.', 'Use channel switching to browse your source.')}</Text>}
-            {props.related.map((station) => <FocusableCard key={station.id} accessibilityRole="button" accessibilityLabel={`${tx('Regarder', 'Watch')} ${station.name}`} onPress={() => props.onRelated(station)} style={styles.relatedRow}><LiveLogo name={station.name} uri={station.logoUrl} /><View style={styles.identityCopy}><Text numberOfLines={2} style={styles.relatedTitle}>{station.name}</Text><Text style={styles.metadata}>{station.network ?? tx('Votre sélection TV', 'Your TV selection')}</Text></View><Ionicons name="play-circle-outline" size={27} color={colors.emeraldStrong} /></FocusableCard>)}
+            {props.related.map((station) => <FocusableCard key={station.id} accessibilityRole="button" accessibilityLabel={`${tx('Regarder', 'Watch')} ${station.name}`} onPress={() => props.onRelated(station)} style={styles.relatedRow}><LiveLogo name={station.name} uri={station.logoUrl} /><View style={styles.identityCopy}><Text numberOfLines={2} style={styles.relatedTitle}>{station.name}</Text><Text style={styles.metadata}>{station.network ?? tx('Votre sélection TV', 'Your TV selection')}</Text></View><Ionicons name="play-circle-outline" size={27} color={colors.accent} /></FocusableCard>)}
           </View>}
         </ScrollView>
       </View>}
@@ -76,18 +77,18 @@ export function LiveWatchLayout(props: Props) {
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 6 },
   icon: { padding: 8, width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.04)' },
-  eyebrow: { color: colors.emeraldStrong, fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
+  eyebrow: { color: colors.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
   headerTitle: { color: colors.text, fontSize: 16, fontWeight: '700', flex: 1 },
-  livePill: { flexDirection: 'row', gap: 5, alignItems: 'center', backgroundColor: colors.emeraldSurface, borderRadius: 20, paddingVertical: 7, paddingHorizontal: 9 },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.emeraldStrong }, liveText: { color: colors.emeraldStrong, fontSize: 10, fontWeight: '900' },
+  livePill: { flexDirection: 'row', gap: 5, alignItems: 'center', backgroundColor: 'rgba(255,77,94,0.16)', borderRadius: 20, paddingVertical: 7, paddingHorizontal: 9 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.live }, liveText: { color: colors.live, fontSize: 10, fontWeight: '900' },
   body: { flex: 1, minHeight: 0 }, wideBody: { flexDirection: 'row', paddingHorizontal: 24, gap: 24 }, fullBody: { backgroundColor: '#000' },
   watchColumn: { flexShrink: 0 }, wideWatch: { flex: 1, minWidth: 0 }, stage: { width: '100%', backgroundColor: '#000', overflow: 'hidden', position: 'relative' }, fullStage: { flex: 1 },
   informationViewport: { flex: 1, minHeight: 0, minWidth: 0 }, informationContent: { padding: 16, paddingBottom: 48, gap: 16 }, wideInformation: { padding: 0, paddingBottom: 32 },
   identity: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }, identityCopy: { flex: 1, minWidth: 100, gap: 4 }, stationTitle: { color: colors.text, fontSize: 18, fontWeight: '800' }, metadata: { color: colors.textMuted, fontSize: 12, lineHeight: 18 },
   tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  programme: { backgroundColor: 'rgba(16,22,33,0.65)', borderRadius: radii.lg, borderColor: colors.border, borderWidth: 1, padding: 16, gap: 10 }, emptyProgramme: { padding: 10, borderWidth: 0, backgroundColor: 'transparent' },
+  programme: { backgroundColor: 'rgba(21,25,34,0.65)', borderRadius: radii.lg, borderColor: colors.border, borderWidth: 1, padding: 16, gap: 10 }, emptyProgramme: { padding: 10, borderWidth: 0, backgroundColor: 'transparent' },
   programmeTitle: { color: colors.text, fontSize: 22, lineHeight: 29, fontWeight: '800' }, timeRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  progressTrack: { height: 3, backgroundColor: colors.border, borderRadius: 2, overflow: 'hidden' }, progressFill: { height: 3, backgroundColor: colors.emeraldStrong }, description: { color: colors.textMuted, fontSize: 14, lineHeight: 21 },
+  progressTrack: { height: 3, backgroundColor: colors.border, borderRadius: 2, overflow: 'hidden' }, progressFill: { height: 3, backgroundColor: colors.accent }, description: { color: colors.textMuted, fontSize: 14, lineHeight: 21 },
   next: { marginTop: 6, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.border, flexDirection: 'row', gap: 14 }, nextTime: { color: colors.accentStrong, fontSize: 14, fontWeight: '800' }, nextTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  zapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, related: { gap: 12 }, sectionTitle: { color: colors.text, fontSize: 19, fontWeight: '800' }, relatedRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 }, relatedTitle: { color: colors.text, fontSize: 16, fontWeight: '800' }, notice: { color: colors.emeraldStrong, fontSize: 14 }, error: { color: colors.danger, fontSize: 14 },
+  zapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, related: { gap: 12 }, sectionTitle: { color: colors.text, fontSize: 19, fontWeight: '800' }, relatedRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 }, relatedTitle: { color: colors.text, fontSize: 16, fontWeight: '800' }, notice: { color: colors.accent, fontSize: 14 }, error: { color: colors.danger, fontSize: 14 },
 });
