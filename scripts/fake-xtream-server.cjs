@@ -1,10 +1,14 @@
 // Local fake Xtream server for device measurements (Android emulator reaches it at 10.0.2.2).
-// Usage: node scripts/fake-xtream-server.cjs [scale=1] [port=8099]
-// Accepts only the test account bench / bench-local; serves the deterministic synthetic catalog.
+// Usage: node scripts/fake-xtream-server.cjs [scale=1 | catalog.json] [port=8099]
+// Accepts only the test account bench / bench-local; serves the deterministic synthetic catalog, or a
+// real catalog saved earlier (lists keyed liveCategories, liveStreams, vodCategories, ...) to replay it
+// without the provider's account.
 const http = require('node:http');
 const { catalog } = require('./synthetic-xtream-catalog.cjs');
 const [scale = '1', port = '8099'] = process.argv.slice(2);
-const data = catalog(Number(scale));
+// The saver kept each item's original payload beside it: the provider never sends that field.
+const saved = (file) => JSON.parse(require('node:fs').readFileSync(file, 'utf8'), (key, value) => (key === 'rawPayload' ? undefined : value));
+const data = scale.endsWith('.json') ? saved(scale) : catalog(Number(scale));
 const bodies = {
   get_live_categories: data.liveCategories, get_live_streams: data.liveStreams,
   get_vod_categories: data.vodCategories, get_vod_streams: data.vodStreams,
