@@ -27,10 +27,16 @@ import { useViewingConnection } from '../hooks/useViewingConnection';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
+import { LiveChannelPanel, LiveZapBanner } from '../components/LiveZapping';
+import { zapNeighbour, zapScope } from '../services/liveSchedule';
 
 const repository = new SQLiteChannelRepository();
 const epgRepository = new EpgRepository();
 const runtimePlatform = playbackRuntimePlatform();
+/** Zapping waits this long after the last key press before tuning, so the remote can skip channels. */
+export const ZAP_SETTLE_MS = 700;
+/** How long the channel banner stays after a zap. */
+export const ZAP_BANNER_MS = 4_000;
 type AdjacentChannels = { previous: Channel | null; next: Channel | null };
 
 function stationFromChannel(channel: Channel) {
@@ -56,7 +62,15 @@ export function PlayerScreen() {
   const [retryAttempt, setRetryAttempt] = useState(0);
   const [epg, setEpg] = useState<{ id: string; items: EpgProgramme[] }>({ id: '', items: [] });
   const [relatedState, setRelatedState] = useState<{ id: string; items: LiveStation[] }>({ id: '', items: [] });
-  const [fullscreen, setFullscreen] = useState(false);
+  // A TV watches full screen at once; a phone opens the player with its information below.
+  const [fullscreen, setFullscreen] = useState(Platform.isTV);
+  const [behindLive, setBehindLive] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [banner, setBanner] = useState<LiveStation | null>(null);
+  const [bannerFor, setBannerFor] = useState('');
+  const pendingZap = useRef<LiveStation | null>(null);
+  const zapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const zapRequest = useRef(0);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
@@ -96,10 +110,22 @@ export function PlayerScreen() {
     void rotation.current.catch(() => undefined).then(async () => ScreenOrientation.lockAsync(await original)).catch(() => undefined);
   }, []);
   useEffect(() => {
-    if (!fullscreen) return;
+    // On a phone Back leaves full screen first; on a TV the player is full screen and Back leaves it.
+    if (!fullscreen || Platform.isTV) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { setFullscreen(false); return true; });
     return () => subscription.remove();
   }, [fullscreen]);
+  useEffect(() => {
+    if (!panelOpen) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { setPanelOpen(false); return true; });
+    return () => subscription.remove();
+  }, [panelOpen]);
+  useEffect(() => {
+    if (!banner) return;
+    const timer = setTimeout(() => setBanner(null), ZAP_BANNER_MS);
+    return () => clearTimeout(timer);
+  }, [banner]);
+  useEffect(() => () => { if (zapTimer.current) clearTimeout(zapTimer.current); }, []);
 
   const configureVariants = useCallback((variants: Channel[]) => {
     if (!variants.length) throw new Error(translate('Aucun flux disponible.', 'No stream available.'));
@@ -109,7 +135,7 @@ export function PlayerScreen() {
     const ts = engine === 'vlc' ? variants.find((item) => /\.ts(?:[?#]|$)/i.test(item.streamUrl)) : undefined;
     const ordered = ts ? [ts, ...variants.filter((item) => item !== ts)] : variants;
     setChannelVariants(ordered); setVariantIndex(0); setLiveEngine(engine); setEngineFallbackUsed(false);
-    setChannel(ordered[0]!); setPaused(false); setPlaybackProblem(false); setRetryAttempt(0); setRetryGeneration(0);
+    setChannel(ordered[0]!); setPaused(false); setBehindLive(false); setPlaybackProblem(false); setRetryAttempt(0); setRetryGeneration(0);
     setAdjacent({ previous: null, next: null });
   }, []);
   const openChannel = useCallback(async (id: string) => {
@@ -193,6 +219,41 @@ export function PlayerScreen() {
     const name = classificationEvidence(current, 'name').origin === 'personal' ? station.name : livePlayerTitle(channel, language);
     return { ...station, name, variants, isFavorite: variants.some((variant) => variant.isFavorite) };
   }, [channel, favoriteOverrides, language]);
+  // Show the banner each time the channel changes (and when the player opens).
+  if (currentStation && currentStation.id !== bannerFor) { setBannerFor(currentStation.id); setBanner(currentStation); }
+  const zapping = useMemo(() => {
+    const stations = staleLiveCatalog()?.stations;
+    return currentStation && stations?.length ? zapScope(stations, currentStation) : null;
+  }, [currentStation]);
+  const zapStations = useMemo(() => zapping?.stations ?? [], [zapping]);
+  const playStation = useCallback((station: LiveStation) => {
+    const id = bestLiveVariant(station, preferences.getPreferredLanguages(), connection.mode, liveCatalogPreferences.health()).id;
+    const request = ++zapRequest.current;
+    switchingRef.current = true; setSwitching(true); setError(null); setShowVersions(false);
+    void openChannel(id)
+      .catch(() => { if (request === zapRequest.current) setError(tx('Changement de chaîne impossible. Votre direct reste ouvert.', 'Unable to change channel. Your current stream remains open.')); })
+      .finally(() => { if (request === zapRequest.current) { switchingRef.current = false; setSwitching(false); } });
+  }, [connection.mode, openChannel, tx]);
+  const zap = useCallback((step: number) => {
+    if (!currentStation) return;
+    if (zapStations.length < 2) { void changeChannel(step > 0 ? 'next' : 'previous'); return; }
+    const target = zapNeighbour(zapStations, pendingZap.current?.id ?? currentStation.id, step);
+    if (!target) return;
+    // The banner names the channel at once; tuning waits until the keys stop.
+    pendingZap.current = target; setBanner(target);
+    if (zapTimer.current) clearTimeout(zapTimer.current);
+    const from = currentStation.id;
+    zapTimer.current = setTimeout(() => {
+      zapTimer.current = null;
+      const station = pendingZap.current; pendingZap.current = null;
+      if (station && station.id !== from) playStation(station);
+    }, ZAP_SETTLE_MS);
+  }, [changeChannel, currentStation, playStation, zapStations]);
+  const pickFromPanel = (station: LiveStation) => { setPanelOpen(false); if (station.id !== currentStation?.id) playStation(station); };
+  const goLive = () => { setBehindLive(false); setPaused(false); setRetryGeneration((value) => value + 1); };
+  const togglePause = () => { if (!paused) setBehindLive(true); setPaused(!paused); };
+  const panelTitle = zapping?.kind === 'favorites' ? tx('Mes favoris', 'My favorites') : zapping?.kind === 'folder' ? zapping.folder! : tx('Toutes les chaînes', 'All channels');
+  const bannerPosition = banner ? zapStations.findIndex((station) => station.id === banner.id) + 1 : 0;
   const toggleFavorite = useCallback(async () => {
     if (!channel || !currentStation || favoriteLock.current) return;
     favoriteLock.current = true; setFavoriteBusy(true);
@@ -215,7 +276,12 @@ export function PlayerScreen() {
   return <>
     <LiveWatchLayout displayTitle={currentStation?.name} channel={{ ...channel, isFavorite: currentStation?.isFavorite ?? channel.isFavorite }} fullscreen={fullscreen} paused={paused} muted={muted} switching={switching} favoriteBusy={favoriteBusy} error={error} playbackProblem={playbackProblem}
       programmes={epg.id === channel.id ? epg.items : []} related={relatedState.id === channel.id ? relatedState.items : []}
-      onBack={goBack} onFullscreen={() => { setShowVersions(false); setFullscreen((value) => !value); }} onPause={() => setPaused((value) => !value)} onMute={() => setMuted((value) => !value)} onFavorite={() => void toggleFavorite()} onVersions={() => setShowVersions(true)} onRelated={playRelated} onPrevious={() => void changeChannel('previous')} onNext={() => void changeChannel('next')}>
+      onBack={goBack} onFullscreen={() => { setShowVersions(false); setFullscreen((value) => !value); }} onPause={togglePause} onMute={() => setMuted((value) => !value)} onFavorite={() => void toggleFavorite()} onVersions={() => setShowVersions(true)} onRelated={playRelated} onPrevious={() => zap(-1)} onNext={() => zap(1)}
+      behindLive={behindLive} onLive={goLive} onZap={zap} onChannels={zapStations.length > 1 ? () => setPanelOpen(true) : undefined} chromeSuppressed={panelOpen}
+      overlay={fullscreen ? <>
+        {banner && !panelOpen && <LiveZapBanner position={bannerPosition} station={banner} total={zapStations.length} />}
+        {panelOpen && currentStation && <LiveChannelPanel currentId={currentStation.id} onPlay={pickFromPanel} stations={zapStations} title={panelTitle} />}
+      </> : null}>
       {liveEngine === 'native' ? <NativeLiveSurface key={`native:${channel.id}:${retryGeneration}`} {...surfaceProps} /> : <VlcLiveSurface key={`vlc:${channel.id}:${retryGeneration}`} {...surfaceProps} />}
     </LiveWatchLayout>
     {showVersions && currentStation && <LiveStationSheet station={currentStation} preferredLanguages={preferences.getPreferredLanguages()} qualityMode={connection.mode} onClose={() => setShowVersions(false)} onPlay={playVersion} onFavorite={toggleFavorite} trackOptions={<PlaybackTrackPanel options={trackOptions} />} />}

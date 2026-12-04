@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import * as ReactNative from 'react-native';
 import { LiveWatchLayout } from '../components/LiveWatchLayout';
+import { CONTROLS_HIDE_MS } from '../components/LivePlayerChrome';
 import { initializeAppLanguage } from '../i18n';
 import type { Channel } from '../types/domain';
 
@@ -25,7 +26,7 @@ it('places the fullscreen action inside the picture and hides/reveals the chrome
   expect(screen.queryByText('Plein écran')).toBeNull();
   await fireEvent.press(screen.getByLabelText('Plein écran'));
   expect(callbacks.onFullscreen).toHaveBeenCalledTimes(1);
-  await act(async () => { jest.advanceTimersByTime(3_600); });
+  await act(async () => { jest.advanceTimersByTime(CONTROLS_HIDE_MS + 100); });
   expect(screen.queryByTestId('live-video-controls')).toBeNull();
   await fireEvent.press(screen.getByTestId('live-video-touch'));
   expect(screen.getByLabelText('Plein écran')).toBeTruthy();

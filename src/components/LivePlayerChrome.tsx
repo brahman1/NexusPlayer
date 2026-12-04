@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, useTVEventHandler, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, BackHandler, Platform, Pressable, StyleSheet, useTVEventHandler, useWindowDimensions, View } from 'react-native';
 import { Text } from './NexusText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
@@ -11,9 +11,18 @@ type Props = {
   title: string; fullscreen: boolean; paused: boolean; muted: boolean; disabled?: boolean; blocked?: boolean; channelId: string;
   onFullscreen: () => void; onPause: () => void; onMute: () => void; onBack: () => void; onVersions: () => void;
   onPrevious: () => void; onNext: () => void;
+  /** Another layer (the channel list) is open: the controls stay hidden and the remote is left to it. */
+  suppressed?: boolean;
+  /** The picture is behind live (it was paused): the live badge becomes a button back to live. */
+  behindLive?: boolean; onLive?: () => void;
+  /** Remote zapping while the controls are hidden: up and down change channel, left opens the list. */
+  onZap?: (step: number) => void; onChannels?: () => void;
 };
 
-export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, blocked, channelId, onFullscreen, onPause, onMute, onBack, onVersions, onPrevious, onNext }: Props) {
+/** Controls hide after this long without a key press. */
+export const CONTROLS_HIDE_MS = 4_000;
+
+export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, blocked, channelId, onFullscreen, onPause, onMute, onBack, onVersions, onPrevious, onNext, suppressed, behindLive, onLive, onZap, onChannels }: Props) {
   const { tx } = useI18n();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -23,7 +32,7 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
   const clear = useCallback(() => { if (timer.current) clearTimeout(timer.current); }, []);
   const reveal = useCallback(() => {
     clear(); setVisible(true);
-    if (!paused && !screenReader && !blocked) timer.current = setTimeout(() => setVisible(false), 3_500);
+    if (!paused && !screenReader && !blocked) timer.current = setTimeout(() => setVisible(false), CONTROLS_HIDE_MS);
   }, [blocked, clear, paused, screenReader]);
   useEffect(() => {
     // Schedule the initial reveal/reset without setting state during the effect.
@@ -36,10 +45,27 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
     const subscription = AccessibilityInfo.addEventListener('screenReaderChanged', setScreenReader);
     return () => { active = false; subscription.remove(); };
   }, []);
+  // On TV, Back first hides the controls; the next Back leaves the player.
+  const shown = visible && !suppressed;
+  useEffect(() => {
+    if (!Platform.isTV || !shown || blocked) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { clear(); setVisible(false); return true; });
+    return () => subscription.remove();
+  }, [blocked, clear, shown]);
   useTVEventHandler((event) => {
-    if (!Platform.isTV || event.eventKeyAction === 1) return;
-    if (event.eventType === 'playPause') onPause();
-    if (!visible || event.eventType === 'playPause') reveal();
+    // Act once per press, on release: Android TV only reports the release of the arrow and media
+    // keys to JavaScript (eventKeyAction 1); tvOS sends no key action at all.
+    if (!Platform.isTV || event.eventKeyAction === 0 || suppressed) return;
+    const type = event.eventType;
+    if (type === 'focus' || type === 'blur') return;
+    if (type === 'playPause') { onPause(); reveal(); return; }
+    // The remote's channel keys zap at any time, controls shown or not.
+    if (onZap && (type === 'channelUp' || type === 'channelDown')) { onZap(type === 'channelUp' ? 1 : -1); return; }
+    // A channel that fails keeps its controls on screen, but the remote can still zap away from it.
+    if (visible && !blocked) return;
+    if (fullscreen && onZap && (type === 'up' || type === 'down')) { onZap(type === 'up' ? 1 : -1); return; }
+    if (fullscreen && onChannels && type === 'left') { onChannels(); return; }
+    if (!visible) reveal();
   });
   const action = (label: string, icon: keyof typeof Ionicons.glyphMap, onPress: () => void, primary = false) => <Pressable
     accessibilityRole="button" accessibilityLabel={label} disabled={disabled && primary}
@@ -51,14 +77,16 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
   </Pressable>;
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
     <Pressable testID="live-video-touch" pointerEvents={blocked ? 'none' : 'auto'} accessible={!visible} accessibilityRole="button" accessibilityLabel={tx('Afficher les commandes vidéo', 'Show video controls')} onPress={() => { if (visible && !paused && !screenReader) { clear(); setVisible(false); } else reveal(); }} style={StyleSheet.absoluteFill} />
-    {(visible || blocked) && <View pointerEvents="box-none" testID="live-video-controls" style={StyleSheet.absoluteFill}>
+    {(shown || blocked && !suppressed) && <View pointerEvents="box-none" testID="live-video-controls" style={StyleSheet.absoluteFill}>
       <LinearGradient pointerEvents="none" colors={['rgba(0,0,0,0.76)', 'transparent', 'transparent', 'rgba(0,0,0,0.90)']} locations={[0, 0.36, 0.52, 1]} style={StyleSheet.absoluteFill} />
-      {fullscreen && <View pointerEvents="box-none" style={[styles.top, { paddingTop: Math.max(8, insets.top), paddingLeft: Math.max(12, insets.left), paddingRight: Math.max(12, insets.right) }]}>
-        {action(tx('Quitter le plein écran', 'Exit full screen'), 'chevron-back', onBack)}<Text numberOfLines={1} style={styles.title}>{title}</Text>
+      {fullscreen && !blocked && <View pointerEvents="box-none" style={[styles.top, { paddingTop: Math.max(8, insets.top), paddingLeft: Math.max(12, insets.left), paddingRight: Math.max(12, insets.right) }]}>
+        {action(Platform.isTV ? tx('Retour', 'Back') : tx('Quitter le plein écran', 'Exit full screen'), 'chevron-back', onBack)}<Text numberOfLines={1} style={styles.title}>{title}</Text>
       </View>}
       <View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: fullscreen ? Math.max(10, insets.bottom) : 10, paddingLeft: fullscreen ? Math.max(12, insets.left) : 12, paddingRight: fullscreen ? Math.max(12, insets.right) : 12 }]}>
-        <View style={styles.group}>{fullscreen && width >= 440 && action(tx('Chaîne précédente', 'Previous channel'), 'play-skip-back', onPrevious)}{action(paused ? tx('Reprendre la lecture', 'Resume playback') : tx('Mettre en pause', 'Pause playback'), paused ? 'play' : 'pause', onPause, true)}{fullscreen && width >= 440 && action(tx('Chaîne suivante', 'Next channel'), 'play-skip-forward', onNext)}<View style={styles.live}><View style={styles.dot} /><Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text></View></View>
-        <View style={styles.group}>{action(muted ? tx('Activer le son', 'Unmute') : tx('Couper le son', 'Mute'), muted ? 'volume-mute-outline' : 'volume-high-outline', onMute)}{action(tx('Langues et qualités', 'Languages and qualities'), 'options-outline', onVersions)}{action(fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen'), fullscreen ? 'contract-outline' : 'expand-outline', onFullscreen)}</View>
+        <View style={styles.group}>{fullscreen && width >= 440 && action(tx('Chaîne précédente', 'Previous channel'), 'play-skip-back', onPrevious)}{action(paused ? tx('Reprendre la lecture', 'Resume playback') : tx('Mettre en pause', 'Pause playback'), paused ? 'play' : 'pause', onPause, true)}{fullscreen && width >= 440 && action(tx('Chaîne suivante', 'Next channel'), 'play-skip-forward', onNext)}{behindLive && onLive ? <Pressable accessibilityRole="button" accessibilityLabel={tx('Revenir au direct', 'Back to live')} onFocus={reveal} onPress={() => { onLive(); reveal(); }}
+          style={({ focused }) => [styles.live, styles.liveButton, focused && styles.focused]}><View style={[styles.dot, styles.dotBehind]} /><Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text></Pressable>
+          : <View style={styles.live}><View style={styles.dot} /><Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text></View>}</View>
+        <View style={styles.group}>{fullscreen && onChannels && action(tx('Liste des chaînes', 'Channel list'), 'list-outline', onChannels)}{action(muted ? tx('Activer le son', 'Unmute') : tx('Couper le son', 'Mute'), muted ? 'volume-mute-outline' : 'volume-high-outline', onMute)}{action(tx('Langues et qualités', 'Languages and qualities'), 'options-outline', onVersions)}{action(fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen'), fullscreen ? 'contract-outline' : 'expand-outline', onFullscreen)}</View>
       </View>
     </View>}
   </View>;
@@ -70,6 +98,6 @@ const styles = StyleSheet.create({
   group: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   button: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, borderWidth: 2, borderColor: 'transparent' },
   primary: { backgroundColor: 'rgba(255,255,255,0.14)' }, focused: { borderColor: colors.focus, backgroundColor: colors.accentSurface }, pressed: { opacity: 0.7 },
-  live: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4 }, dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.live },
+  live: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4 }, liveButton: { height: 44, paddingHorizontal: 14, borderRadius: 22, borderWidth: 2, borderColor: 'transparent', backgroundColor: 'rgba(255,255,255,0.14)' }, dotBehind: { backgroundColor: colors.textMuted }, dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.live },
   liveText: { color: colors.text, fontSize: 10, fontWeight: '900', letterSpacing: 1 }, title: { flex: 1, color: colors.text, fontSize: 18, fontWeight: '800' },
 });

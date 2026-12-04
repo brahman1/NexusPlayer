@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Text } from './NexusText';
 import { useI18n } from '../i18n';
 import { livePlayerTitle, liveProgrammeState } from '../services/livePlayerPresentation';
@@ -23,6 +23,9 @@ type Props = {
   children: ReactNode; onBack: () => void; onFullscreen: () => void; onPause: () => void; onMute: () => void;
   onFavorite: () => void; onVersions: () => void; onRelated: (station: LiveStation) => void;
   onPrevious: () => void; onNext: () => void;
+  /** Drawn over the picture, above the controls: the zap banner and the channel list. */
+  overlay?: ReactNode; chromeSuppressed?: boolean;
+  behindLive?: boolean; onLive?: () => void; onZap?: (step: number) => void; onChannels?: () => void;
 };
 
 export function LiveWatchLayout(props: Props) {
@@ -47,7 +50,9 @@ export function LiveWatchLayout(props: Props) {
       <View style={[styles.watchColumn, (wide || fullscreen) && styles.wideWatch]}>
         <View testID="live-watch-stage" onLayout={(event) => setStageWidth(event.nativeEvent.layout.width)} style={[styles.stage, !fullscreen && { height: Math.min(stageWidth * 9 / 16, height * (wide ? 0.7 : 0.48)) }, fullscreen && styles.fullStage]}>
           {props.children}
-          <LivePlayerChrome title={title} channelId={channel.id} fullscreen={fullscreen} paused={props.paused} muted={props.muted} blocked={props.playbackProblem} disabled={props.switching} onBack={props.onFullscreen} onFullscreen={props.onFullscreen} onPause={props.onPause} onMute={props.onMute} onVersions={props.onVersions} onPrevious={props.onPrevious} onNext={props.onNext} />
+          <LivePlayerChrome title={title} channelId={channel.id} fullscreen={fullscreen} paused={props.paused} muted={props.muted} blocked={props.playbackProblem} disabled={props.switching} onBack={Platform.isTV ? props.onBack : props.onFullscreen} onFullscreen={props.onFullscreen} onPause={props.onPause} onMute={props.onMute} onVersions={props.onVersions} onPrevious={props.onPrevious} onNext={props.onNext}
+            suppressed={props.chromeSuppressed} behindLive={props.behindLive} onLive={props.onLive} onZap={props.onZap} onChannels={props.onChannels} />
+          {props.overlay}
         </View>
       </View>
       {!fullscreen && <View style={[styles.informationViewport, wide && { width: sideWidth, flexBasis: sideWidth, flexGrow: 0 }]} onLayout={(event) => setInformationHeight(event.nativeEvent.layout.height)}>

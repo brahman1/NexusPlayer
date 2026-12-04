@@ -1,0 +1,89 @@
+import { act, fireEvent, render } from '@testing-library/react-native';
+import { BackHandler, Platform } from 'react-native';
+import { CONTROLS_HIDE_MS, LivePlayerChrome } from '../components/LivePlayerChrome';
+import { initializeAppLanguage } from '../i18n';
+
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }) }));
+
+type TVEvent = { eventType: string; eventKeyAction?: number };
+let mockRemote: ((event: TVEvent) => void) | null = null;
+jest.mock('react-native/Libraries/Components/TV/useTVEventHandler', () => ({ __esModule: true, default: (handler: (event: TVEvent) => void) => { mockRemote = handler; } }));
+
+beforeAll(() => { initializeAppLanguage('fr'); });
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.spyOn(Platform, 'isTV', 'get').mockReturnValue(true);
+});
+afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); mockRemote = null; });
+
+async function setup(extra: Partial<Parameters<typeof LivePlayerChrome>[0]> = {}) {
+  const callbacks = { onFullscreen: jest.fn(), onPause: jest.fn(), onMute: jest.fn(), onBack: jest.fn(), onVersions: jest.fn(), onPrevious: jest.fn(), onNext: jest.fn(), onZap: jest.fn(), onChannels: jest.fn() };
+  const screen = await render(<LivePlayerChrome channelId="c1" fullscreen muted={false} paused={false} title="TF1" {...callbacks} {...extra} />);
+  return { callbacks, screen };
+}
+const press = async (eventType: string) => { await act(async () => { mockRemote?.({ eventType, eventKeyAction: 0 }); mockRemote?.({ eventType, eventKeyAction: 1 }); }); };
+
+it('zaps with up and down and opens the list with left once the controls are hidden', async () => {
+  const { callbacks, screen } = await setup();
+  await act(async () => { jest.advanceTimersByTime(CONTROLS_HIDE_MS + 100); });
+  expect(screen.queryByTestId('live-video-controls')).toBeNull();
+  await press('up'); await press('down'); await press('left');
+  expect(callbacks.onZap.mock.calls).toEqual([[1], [-1]]);
+  expect(callbacks.onChannels).toHaveBeenCalledTimes(1);
+  expect(screen.queryByTestId('live-video-controls')).toBeNull();
+  await press('select');
+  expect(screen.getByTestId('live-video-controls')).toBeTruthy();
+});
+
+it('leaves arrows to the buttons while the controls are shown', async () => {
+  const { callbacks } = await setup();
+  await act(async () => { jest.advanceTimersByTime(10); });
+  await press('up');
+  expect(callbacks.onZap).not.toHaveBeenCalled();
+});
+
+it('hides the controls on Back before leaving the player', async () => {
+  const added = jest.spyOn(BackHandler, 'addEventListener');
+  const { screen } = await setup();
+  await act(async () => { jest.advanceTimersByTime(10); });
+  const listener = added.mock.calls.at(-1)?.[1] as (() => boolean | null | undefined) | undefined;
+  expect(listener).toBeDefined();
+  let handled = false;
+  await act(async () => { handled = Boolean(listener?.()); });
+  expect(handled).toBe(true);
+  expect(screen.queryByTestId('live-video-controls')).toBeNull();
+});
+
+it('ignores the remote and stays hidden while the channel list is open', async () => {
+  const { callbacks, screen } = await setup({ suppressed: true });
+  await act(async () => { jest.advanceTimersByTime(10); });
+  expect(screen.queryByTestId('live-video-controls')).toBeNull();
+  await press('up'); await press('select');
+  expect(callbacks.onZap).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('live-video-controls')).toBeNull();
+});
+
+it('offers a way back to live after a pause', async () => {
+  const onLive = jest.fn();
+  const { screen } = await setup({ behindLive: true, onLive });
+  await act(async () => { jest.advanceTimersByTime(10); });
+  await fireEvent.press(screen.getByLabelText('Revenir au direct'));
+  expect(onLive).toHaveBeenCalledTimes(1);
+});
+
+it('still zaps away from a channel that failed, whose controls stay on screen', async () => {
+  const { callbacks, screen } = await setup({ blocked: true });
+  await act(async () => { jest.advanceTimersByTime(CONTROLS_HIDE_MS + 100); });
+  expect(screen.getByTestId('live-video-controls')).toBeTruthy();
+  expect(screen.queryByText('TF1')).toBeNull();
+  await press('down'); await press('left');
+  expect(callbacks.onZap).toHaveBeenCalledWith(-1);
+  expect(callbacks.onChannels).toHaveBeenCalledTimes(1);
+});
+
+it('zaps with the channel keys even while the controls are shown', async () => {
+  const { callbacks } = await setup();
+  await act(async () => { jest.advanceTimersByTime(10); });
+  await press('channelUp'); await press('channelDown');
+  expect(callbacks.onZap.mock.calls).toEqual([[1], [-1]]);
+});
