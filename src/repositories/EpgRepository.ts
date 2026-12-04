@@ -40,11 +40,13 @@ export async function replaceEpg(playlistId: string, endpoint: string, programme
 export class EpgRepository {
   async guideRange(windowStart: Date, windowEnd: Date, limit = 4_000): Promise<GuideProgramme[]> {
     const database = await getDatabase();
+    // Channels first, then their programmes through the guide index: the other order compares every
+    // programme with every channel (no index on the computed key), and SQLite without statistics may pick it.
     const rows = await database.getAllAsync<GuideProgramme>(
       `SELECT DISTINCT ep.id, ep.playlist_id AS playlistId, ep.channel_tvg_id AS channelTvgId,
               ep.title, ep.description, ep.starts_at AS startsAt, ep.ends_at AS endsAt,
               ch.id AS channelId, ch.name AS channelName, ch.logo_url AS logoUrl
-       FROM epg_programmes ep JOIN channels ch
+       FROM channels ch CROSS JOIN epg_programmes ep
          ON ch.playlist_id = ep.playlist_id
         AND ep.channel_tvg_id = COALESCE(NULLIF(ch.tvg_id,''),NULLIF(ch.tvg_name,''),ch.name)
        WHERE ep.starts_at < ? AND ep.ends_at > ?

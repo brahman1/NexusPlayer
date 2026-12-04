@@ -373,3 +373,10 @@ genres et leurs mots de recherche. V27 rattrape celles des suppressions passées
 - Suppression complète d'une source de 203 k contenus lancée juste après son indexation, stockage
   plein à 80 % : catalogue vidé en 137 s, lignes en 295 s (une transaction de 6,9 s), identités en
   204 s de plus. Au repos, sur données vidées : 23 s et 96 s.
+
+## Guide TV des sources Xtream (2026-12-04)
+
+Catalogue réel rejoué par `node scripts/fake-xtream-server.cjs .tmp-tests/real-catalog.json 8099` : 3 285 identifiants de guide sur 44 920 chaînes. Le serveur génère un `xmltv.php` de 165 Mo (481 581 programmes, 7 jours).
+
+- Émulateur, pendant la réindexation des règles v4 : guide lu en flux en 504 s, 149 139 programmes gardés (3 h passées, 48 h à venir), 75 transactions, la plus longue 609 ms, pas de plantage mémoire.
+- Écran Guide : la requête `guideRange` passe par les chaînes puis l'index du guide (`CROSS JOIN`). Dans l'autre ordre elle dépasse 2 min sur PC ; dans celui-ci 121 ms sur PC. Sur l'émulateur, programmes affichés 30 s après l'installation, démarrage à froid compris.
