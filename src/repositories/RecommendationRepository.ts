@@ -16,6 +16,7 @@ const isPlatform = (genre: string) => genre.startsWith('platform:');
 const TOPICAL = "SUM(CASE WHEN w.id LIKE 'platform:%' THEN 0 ELSE 1 END)";
 
 let cache: { stamp: string; value: HomeSuggestions } | null = null;
+const SNAPSHOT_KEY = 'suggestions:home';
 
 /**
  * Local suggestions, computed on the device from the catalog categories, favorites and the
@@ -23,22 +24,30 @@ let cache: { stamp: string; value: HomeSuggestions } | null = null;
  */
 export class RecommendationRepository {
   /**
-   * Everything the home screen suggests, from one read of the history. Kept until the catalog,
-   * the history, the favorites or the options change.
+   * Everything the home screen suggests, from one read of the history. Kept (in memory and on
+   * disk) until the catalog, the history, the favorites, the options or the day change.
    */
   async home(options: SuggestionOptions = {}, limit = 18): Promise<HomeSuggestions> {
     if (!await aggregationRepository.ready()) return { movies: [], series: [], because: null };
     const db = await getDatabase();
     const state = await db.getFirstAsync<{ clock: number; watched: string | null; favorites: string }>(`SELECT (SELECT value FROM aggregation_presentation_clock WHERE id=1) AS clock,
       (SELECT MAX(watched_at)||':'||COUNT(*) FROM watch_history) AS watched,(SELECT COUNT(*)||':'||COALESCE(SUM(rowid),0) FROM canonical_user_state WHERE is_favorite=1) AS favorites`);
-    const stamp = JSON.stringify([state, options, limit, catalogParental.allowed(), getAppLanguage()]);
+    // The day is part of the stamp: older viewings weigh less over time, so scores are refreshed daily.
+    const stamp = JSON.stringify([state, options, limit, catalogParental.allowed(), getAppLanguage(), new Date().toISOString().slice(0, 10)]);
     if (cache?.stamp === stamp) return cache.value;
+    // Also kept on disk: a cold start shows the same rows without scoring the catalog again.
+    try {
+      const saved = await db.getFirstAsync<{ payload: string }>('SELECT payload FROM catalog_snapshots WHERE cache_key=? AND revision=?', SNAPSHOT_KEY, stamp);
+      const value = saved ? JSON.parse(saved.payload) as HomeSuggestions : null;
+      if (value && Array.isArray(value.movies) && Array.isArray(value.series)) { cache = { stamp, value }; return value; }
+    } catch { /* Disposable cache only. */ }
     const traces = await this.traces();
     const [movies, series, because] = await Promise.all([
       this.forYou('movie', options, limit, traces), this.forYou('series', options, limit, traces),
       options.learnFromHistory === false ? null : this.becauseYouWatched(limit, traces),
     ]);
     cache = { stamp, value: { movies, series, because } };
+    await db.runAsync('INSERT INTO catalog_snapshots(cache_key,revision,payload) VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET revision=excluded.revision,payload=excluded.payload', SNAPSHOT_KEY, stamp, JSON.stringify(cache.value)).catch(() => undefined);
     return cache.value;
   }
 
