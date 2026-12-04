@@ -229,8 +229,20 @@ après la mise à jour.
 - Agrégation du banc (scale 0.25) : environ +1 s sur 5,6 s pour écrire les mots.
 - Différence voulue : une sous-chaîne au milieu d'un mot ne correspond plus (« avatar » ne
   trouve plus « Dashavatar »). Sans index construit, les résultats restent identiques à avant.
-- Reste lent : intention avec langue, pays ou qualité (« football arabe » : 17 s sur émulateur).
-  Le filtre lit le JSON de chaque source candidate ; il faut un index couvrant sur la langue et des
-  colonnes pays/qualité.
+- Langue, pays et qualité (V24) : chaque fiche porte aussi `~language:ar`, `~country:fr`,
+  `~quality:4k`… pour toutes ses sources (mots qu'une saisie ne peut pas produire). « football
+  arabe » lit ses candidates dans l'index ; le contrôle exact (une source disponible porte toutes les
+  valeurs demandées) ne porte plus que sur elles. +207 k mots ; un index existant est refait en
+  arrière-plan après la mise à jour (seuls ces mots sont écrits).
+
+| Requête (catalogue réel, PC) | Avant V24 | Après |
+|---|---:|---:|
+| « football arabe 4k », « football arabe », « sport france » | 150–183 ms | 7–13 ms |
+| « arabe », « 4k », « turc », « uk », « espagnol » | 2,3–2,6 s | 2–19 ms |
+| « news usa » (genre + pays, peu de fiches des deux) | 23 ms | 152 ms |
+
+  Résultats identiques à avant V24 sur ces 16 requêtes. Émulateur : réindexation après la mise à jour
+  en 118 s ; « football arabe » (17 s avant) s'affiche aussi vite qu'une recherche de titre de même
+  longueur (≈3,3 s mesurées de la saisie adb à l'écran, dont la saisie lettre par lettre et le relevé).
 - Une frappe lente déclenche une recherche par lettre : les recherches périmées passent avant la
   dernière sur la connexion unique.

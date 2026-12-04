@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 23;
+export const DATABASE_VERSION = 24;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -452,5 +452,11 @@ export const migrationV23 = `
   DROP TABLE IF EXISTS search_terms;
   CREATE TABLE search_terms (term TEXT NOT NULL, search_key TEXT NOT NULL, canonical_id TEXT NOT NULL, PRIMARY KEY(term, search_key, canonical_id)) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS search_documents (canonical_id TEXT PRIMARY KEY, search_key TEXT NOT NULL, terms TEXT NOT NULL) WITHOUT ROWID;
+  UPDATE search_index_state SET ready = NOT EXISTS(SELECT 1 FROM canonical_contents), cursor = '';
+`;
+
+// V24: identities also carry the language, country and quality of their sources as index words, so
+// `football arabe` reads candidates from the index: catalogs indexed before are indexed again.
+export const migrationV24 = `
   UPDATE search_index_state SET ready = NOT EXISTS(SELECT 1 FROM canonical_contents), cursor = '';
 `;

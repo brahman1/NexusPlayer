@@ -15,7 +15,7 @@ import { parseContentSearchIntent } from '../services/contentTaxonomy';
 import { perfMark } from '../services/perfMarkers';
 import { NORMALIZE_PAYLOAD_FIELDS } from '../aggregation/normalize';
 import { getAppLanguage } from '../i18n';
-import { buildProgrammeIndex, buildSearchIndex, refreshSearchTerms, searchIndexReady, termRanges } from './searchIndex';
+import { buildProgrammeIndex, buildSearchIndex, facetTerm, refreshSearchTerms, SEARCH_FACETS, searchIndexReady, termRanges } from './searchIndex';
 
 type DB = Awaited<ReturnType<typeof getDatabase>>;
 type Row = { id: string; playlist_id: string; name: string; kind: RawContent['legacyKind']; category: string; source_kind: string;
@@ -706,6 +706,8 @@ export class AggregationRepository {
           // M3U episodes read and write series sources directly: apply pending writes first.
           if (raw.legacyKind === 'channel' && value.kind === 'episode') await batch.flush();
           const legacy = await materializeM3u(tx, raw, value, canonicalId, parent);
+          // Its series source carries the episode's language and quality: the series' index words follow.
+          if (raw.legacyKind === 'channel' && value.kind === 'episode' && parent) batch.searchIds.add(parent);
           await batch.source([raw.sourceId, raw.playlistId, raw.legacyKind, raw.legacyId, legacy.kind, legacy.id, raw.providerId, canonicalId,
             rawJsons[i]!, valueJson, JSON.stringify(decision), fingerprint, value.language], previousCanonical);
           batch.assign(canonicalId, { type: 'delete', keepTmdb: !override?.genres });
@@ -892,7 +894,8 @@ export class AggregationRepository {
     const clauses: string[] = [], params: string[] = [];
     const intent=parseContentSearchIntent(query);
     // Word index when built (typed words start words of the title or of a source name), else a scan.
-    const ranges = await searchIndexReady(db) ? termRanges(intent.text) : null;
+    const indexed = await searchIndexReady(db);
+    const ranges = indexed ? termRanges(intent.text) : null;
     const terms = ranges ? [] : intent.text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().split(/\s+/).filter(Boolean).slice(0, 10);
     if (!ranges?.length&&!terms.length&&!intent.theme&&!intent.topic&&!intent.language&&!intent.country&&!intent.quality) return [];
     for (const term of terms) {
@@ -900,13 +903,16 @@ export class AggregationRepository {
       const binding = `%${term.replace(/[\\%_]/g,'\\$&')}%`; params.push(binding, binding);
     }
     const genre=aggregationRules.categories.some(c=>c.id===intent.topic)?intent.topic:intent.theme;
-    // Candidate identities read from indexes: the typed words (with each identity's title key), else
+    // Candidate identities read from indexes: the typed words and the language, country or quality
+    // asked for (identities with any source carrying it), each with the identity's title key; else
     // the genre asked for. With words, the genre is checked per identity.
-    const sets=ranges?.length?ranges.map(range=>({sql:`SELECT canonical_id,search_key FROM search_terms WHERE ${range.sql}`,params:range.params}))
+    const words=[...ranges??[],...indexed?SEARCH_FACETS.filter(field=>intent[field]).map(field=>({sql:'term=?',params:[facetTerm(field,intent[field]!)]})):[]];
+    const sets=words.length?words.map(range=>({sql:`SELECT canonical_id,search_key FROM search_terms WHERE ${range.sql}`,params:range.params}))
       :genre?[{sql:'SELECT canonical_id,NULL FROM canonical_assignments WHERE category_id=?',params:[genre]}]:[];
-    if(ranges?.length&&genre){clauses.push('EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id=?)');params.push(genre);}
+    if(words.length&&genre){clauses.push('EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id=?)');params.push(genre);}
+    // Exact check: one available source carries all of them.
     const sourceClauses=['f.canonical_id=c.id','f.available=1'];
-    for(const field of ['country','language','quality'] as const)if(intent[field]){sourceClauses.push(`json_extract(f.normalized_json,'$.${field}')=?`);params.push(intent[field]!);}
+    for(const field of SEARCH_FACETS)if(intent[field]){sourceClauses.push(`json_extract(f.normalized_json,'$.${field}')=?`);params.push(intent[field]!);}
     if(sourceClauses.length>2)clauses.push(`EXISTS(SELECT 1 FROM aggregation_sources f WHERE ${sourceClauses.join(' AND ')})`);
     const run=(top:number|null)=>{
       // Short words (`ph`) match tens of thousands of identities: the visibility checks then run on
@@ -925,8 +931,7 @@ export class AggregationRepository {
         CROSS JOIN aggregation_sources s ON s.id=(SELECT pick.id FROM aggregation_sources pick WHERE pick.canonical_id=c.id AND pick.available=1 ORDER BY pick.priority DESC,pick.id LIMIT 1)
         ORDER BY c.search_key,c.id`, ...sets.flatMap(set => set.params), ...params);
     };
-    // Language, country or quality checks reject most candidates: check them all at once.
-    if(!ranges?.length||sourceClauses.length>2)return run(null);
+    if(!words.length)return run(null);
     // Exact: when fewer than 80 of the first identities pass the checks, every candidate is checked.
     const first=await run(SEARCH_PREFILTER);
     return first.length>=80?first:run(null);
