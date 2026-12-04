@@ -57,15 +57,22 @@ export function liveSearchKey(value: string) {
     .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/[^\p{L}\d+]+/gu, ' ').toLowerCase().trim();
 }
 
-export function createLiveCatalogIndex(corrections: ChannelCorrections = {}) {
+/** What a channel row becomes in the catalog, kept with the inputs it was derived from. */
+type DerivedChannel = { inputs: unknown[]; correction: string; variant: LiveVariant; id: string; name: string; network: string | null;
+  theme: ContentThemeId; country: string | null; searchText: string; sortKey: string };
+/**
+ * Channels derived by the previous build, by channel id. Deriving a channel (names, directory, language,
+ * country, quality, network, theme, search keys) is most of a build: a rebuild after an import only
+ * derives the channels whose row or personal correction changed.
+ */
+export type LiveCatalogMemo = Map<string, DerivedChannel>;
+const RECORD_INPUTS = ['playlistId', 'sourceName', 'sourceKind', 'categoryName', 'name', 'tvgId', 'tvgName', 'logoUrl', 'country', 'language', 'isFavorite', 'lastWatchedAt'] as const;
+
+export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, memo?: LiveCatalogMemo) {
   const stations = new Map<string, LiveStation>();
   const seenIds = new Set<string>();
   const categories = new Map<string, { country: string | null; language: string | null; quality: ContentQuality | null; theme: ContentThemeId; network: typeof NETWORKS[number] | undefined; search: string }>();
-  function add(records: LiveRecord[]) {
-   for (const record of records) {
-    if (seenIds.has(record.id)) continue;
-    seenIds.add(record.id);
-    const correction = corrections[correctionKey(record.playlistId, record.id)];
+  function derive(record: LiveRecord, correction: ChannelCorrections[string] | undefined): Omit<DerivedChannel, 'inputs' | 'correction'> {
     // Backup/codec labels are technical variants, while +1, regions and editions survive.
     const cleanName = channelDisplayName(record.name.replace(/\b(?:BACK[ -]?UP|HEVC|H\.?26[45])\b/gi, ' '));
     const reference = lookupChannel(cleanName);
@@ -109,6 +116,21 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}) {
         evidence(detectQuality(record.name) ? 'name' : category.quality ? 'folder' : 'unknown'),
       ].join(''),
       searchText: `${liveSearchKey(`${name} ${record.name} ${record.tvgName ?? ''} ${record.tvgId ?? ''} ${reference?.network ?? network?.[1] ?? ''}`)} ${category.search}` };
+    return { variant, id, name, network: reference?.network ?? network?.[1] ?? null, theme, country,
+      searchText: liveSearchKey(`${name} ${network?.[1] ?? ''}`), sortKey: naturalSortKey(name) };
+  }
+  function add(records: LiveRecord[]) {
+   for (const record of records) {
+    if (seenIds.has(record.id)) continue;
+    seenIds.add(record.id);
+    const correction = corrections[correctionKey(record.playlistId, record.id)];
+    const correctionText = correction ? JSON.stringify(correction) : '';
+    let derived = memo?.get(record.id);
+    if (!derived || derived.correction !== correctionText || RECORD_INPUTS.some((field, at) => derived!.inputs[at] !== (record[field] ?? null))) {
+      derived = { ...derive(record, correction), inputs: RECORD_INPUTS.map((field) => record[field] ?? null), correction: correctionText };
+      memo?.set(record.id, derived);
+    }
+    const { variant, id, theme } = derived;
     const current = stations.get(id);
     if (current) {
       current.variants.push(variant);
@@ -117,13 +139,18 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}) {
       current.logoUrl ||= record.logoUrl;
       if (current.theme === 'other' && theme !== 'other') current.theme = theme;
     } else {
-      stations.set(id, { id, name, network: reference?.network ?? network?.[1] ?? null, theme, country,
+      stations.set(id, { id, name: derived.name, network: derived.network, theme, country: derived.country,
         logoUrl: record.logoUrl, variants: [variant], isFavorite: record.isFavorite,
-        lastWatchedAt: record.lastWatchedAt, searchText: liveSearchKey(`${name} ${network?.[1] ?? ''}`), sortKey: naturalSortKey(name) });
+        lastWatchedAt: record.lastWatchedAt, searchText: derived.searchText, sortKey: derived.sortKey });
     }
    }
   }
-  return { add, finish: () => [...stations.values()].sort((a, b) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.id.localeCompare(b.id)) };
+  function finish() {
+    // Channels gone since the previous build leave the memo.
+    if (memo) for (const id of memo.keys()) if (!seenIds.has(id)) memo.delete(id);
+    return [...stations.values()].sort((a, b) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.id.localeCompare(b.id));
+  }
+  return { add, finish };
 }
 
 export function buildLiveCatalog(records: LiveRecord[], corrections: ChannelCorrections = {}): LiveStation[] {

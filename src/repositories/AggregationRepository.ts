@@ -6,6 +6,7 @@ import { processBatch } from '../aggregation/pipeline';
 import { CHANNEL_DIRECTORY_VERSION, lookupChannel, correctionKey } from '../services/channelDirectory';
 import type { CanonicalContent, MatchDecision, NormalizedContent, RawContent, UserOverride } from '../aggregation/models';
 import { invalidateCatalogData } from '../services/catalogInvalidation';
+import { backgroundTurn } from '../services/foregroundWork';
 import { catalogParental } from '../storage/catalogParental';
 import { enrichMetadata, metadataRequestCount } from '../storage/metadataAccess';
 import type { EnrichmentResult } from '../aggregation/enrichment';
@@ -32,7 +33,8 @@ let lastRevision = '';
 let lastProgressAt=0;
 // Rows per transaction: fixed per-batch costs (worker hop, lookups, yield) dominate on devices.
 const AGGREGATION_BATCH = 512;
-const pause = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+// Between batches: lets callbacks run and waits while a screen builds what it shows (Live catalog).
+const pause = backgroundTurn;
 /** Search checks visibility on this many first candidates (title order) before checking them all. */
 const SEARCH_PREFILTER = 400;
 const tmdbGenreIds:Record<number,string>={28:'action',12:'adventure',16:'animation',35:'comedy',80:'crime',99:'documentary',18:'drama',10751:'family',14:'fantasy',36:'history',27:'horror',10402:'music',9648:'thriller',10749:'romance',878:'scifi',53:'thriller',10752:'war',10759:'action',10762:'kids',10765:'scifi',10768:'war'};

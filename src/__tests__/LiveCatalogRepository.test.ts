@@ -29,6 +29,33 @@ describe('Live catalog data access', () => {
     expect(getAllAsync.mock.calls.filter(([sql]) => sql.includes('FROM channels'))).toHaveLength(2);
   });
 
+  it('stops a rebuild that a newer revision made useless and hands over the newer catalog', async () => {
+    let revision = 1, release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const page = Array.from({ length: 1024 }, (_, at) => ({ id: `c${String(at).padStart(4, '0')}`, playlistId: 'source', sourceName: 'Source', name: `Channel ${at}`, categoryName: '', isFavorite: 0, lastWatchedAt: null, logoUrl: null, tvgId: null, tvgName: null, country: null, language: null }));
+    const pages: number[] = [];
+    const getAllAsync = jest.fn().mockImplementation(async (sql: string, ...params: unknown[]) => {
+      if (sql.includes('FROM playlists')) return [];
+      const first = params.length === 1;
+      pages.push(revision);
+      // The first page read of the first rebuild waits until a newer revision exists.
+      if (first && pages.length === 1) await held;
+      return first ? page : [];
+    });
+    jest.mocked(getDatabase).mockResolvedValue({ getAllAsync, getFirstAsync: jest.fn().mockImplementation((sql: string) => Promise.resolve(sql.includes('catalog_revision') ? { value: revision } : null)), runAsync: jest.fn().mockResolvedValue(undefined) } as never);
+    const repo = new LiveCatalogRepository();
+    const older = repo.load();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    revision = 2;
+    const newer = repo.load();
+    release();
+    const [stale, fresh] = await Promise.all([older, newer]);
+    expect(stale).toBe(fresh);
+    expect(fresh.streamCount).toBe(1024);
+    // The older rebuild stopped after its first page: it never read the second one.
+    expect(pages).toEqual([1, 2, 2]);
+  });
+
   it('retries failed index loads instead of caching the failure', async () => {
     let failed = false;
     const getAllAsync = jest.fn().mockImplementation((sql: string) => {

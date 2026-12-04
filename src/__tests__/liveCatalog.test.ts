@@ -1,4 +1,5 @@
-import { bestLiveVariant, buildLiveCatalog, filterLiveCatalog, liveFacets, type LiveRecord } from '../services/liveCatalog';
+import { bestLiveVariant, buildLiveCatalog, createLiveCatalogIndex, filterLiveCatalog, liveFacets, type LiveCatalogMemo, type LiveRecord } from '../services/liveCatalog';
+import { correctionKey } from '../services/channelDirectory';
 import { channelDisplayName, inferChannelMetadata } from '../services/channelPresentation';
 
 const record = (id: string, name: string, categoryName = 'FR | SPORT', overrides: Partial<LiveRecord> = {}): LiveRecord => ({
@@ -96,5 +97,30 @@ describe('Live channel catalog', () => {
     expect(catalog.reduce((total, station) => total + station.variants.length, 0)).toBe(rows.length);
     expect(filterLiveCatalog(catalog, { query: 'Station 11999' })).toHaveLength(1);
     expect(filterLiveCatalog(catalog, { country: 'DZ' })[0]?.name).toBe('Ennahar TV');
+  });
+  it('derives again only the channels whose row or correction changed since the previous build', () => {
+    const memo: LiveCatalogMemo = new Map();
+    const build = (records: LiveRecord[], corrections = {}) => { const index = createLiveCatalogIndex(corrections, memo); index.add(records); return index.finish(); };
+    const [tf1, m6, cnews] = [record('a', 'TF1 HD', 'FR | GENERAL'), record('b', 'M6 FHD', 'FR | GENERAL'), record('c', 'CNEWS', 'FR | INFO')];
+    const records = [tf1, m6, cnews];
+    const first = build(records);
+    const variant = (stations: ReturnType<typeof build>, id: string) => stations.flatMap((station) => station.variants).find((item) => item.id === id)!;
+
+    const unchanged = build(records.map((item) => ({ ...item })));
+    expect(unchanged).toEqual(first);
+    expect(variant(unchanged, 'a')).toBe(variant(first, 'a'));
+
+    const renamed = build([tf1, { ...m6, name: 'W9 HD' }, cnews]);
+    expect(variant(renamed, 'a')).toBe(variant(first, 'a'));
+    expect(variant(renamed, 'b').displayName).toBe('W9');
+    expect(renamed).toEqual(buildLiveCatalog([tf1, { ...m6, name: 'W9 HD' }, cnews]));
+
+    const corrections = { [correctionKey('source', 'c')]: { name: 'CNews France' } };
+    const corrected = build(records, corrections);
+    expect(variant(corrected, 'c').displayName).toBe('CNews France');
+    expect(corrected).toEqual(buildLiveCatalog(records, corrections));
+
+    build([tf1, m6]);
+    expect([...memo.keys()].sort()).toEqual(['a', 'b']);
   });
 });

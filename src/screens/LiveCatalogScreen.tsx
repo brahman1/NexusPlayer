@@ -35,7 +35,8 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
   const { width: windowWidth } = useWindowDimensions();
   const [width, setWidth] = useState(windowWidth);
   const [catalog, setCatalog] = useState<LiveCatalog | null>(staleLiveCatalog);
-  const [refreshing, setRefreshing] = useState(false);
+  // True until the first load ends: no empty-catalog frame before the focus effect starts loading.
+  const [refreshing, setRefreshing] = useState(true);
   const [generation, setGeneration] = useState(0);
   const [error, setError] = useState(false);
   const [loadingStage, setLoadingStage] = useState('start');
@@ -175,7 +176,8 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
       {connection.offline && <Text accessibilityRole="alert" style={styles.subtitle}>{tx('Hors ligne · catalogue enregistré disponible. La lecture nécessite une connexion.', 'Offline · saved catalog available. Playback requires a connection.')}</Text>}
       {error && <View accessibilityRole="alert" style={styles.errorRow}><Text style={styles.error}>{tx('Actualisation impossible. Le dernier catalogue reste disponible.', 'Unable to refresh. Your last catalog remains available.')}</Text><ActionButton variant="secondary" label={tx('Réessayer', 'Retry')} onPress={() => setGeneration((value) => value + 1)} /></View>}
     </View>
-    {!catalog ? <View style={styles.loading}><ActivityIndicator color={colors.emeraldStrong} /><Text style={styles.subtitle}>{loadingStage === 'sources' ? tx('Lecture de vos sources…', 'Reading your sources…') : loadingStage === 'channels' ? tx('Chargement de vos chaînes…', 'Loading your channels…') : loadingStage === 'activity' ? tx('Préparation de vos favoris…', 'Preparing your favorites…') : tx('Organisation de votre télévision…', 'Organizing your television…')}</Text></View>
+    {/* A catalog without channels kept while it reloads (a source just imported) is not an empty TV. */}
+    {!catalog || (refreshing && stations.length === 0) ? <View style={styles.loading}><ActivityIndicator color={colors.emeraldStrong} /><Text style={styles.subtitle}>{loadingStage === 'sources' ? tx('Lecture de vos sources…', 'Reading your sources…') : loadingStage === 'channels' ? tx('Chargement de vos chaînes…', 'Loading your channels…') : loadingStage === 'activity' ? tx('Préparation de vos favoris…', 'Preparing your favorites…') : tx('Organisation de votre télévision…', 'Organizing your television…')}</Text></View>
       : stations.length === 0 ? <EmptyState title={tx('Votre télévision commence ici', 'Your television starts here')} detail={tx('Ajoutez une source contenant des chaînes ou essayez le mode démonstration.', 'Add a source with channels or try demo mode.')} action={<ActionButton label={tx('Ajouter une source', 'Add a source')} onPress={() => router.push('/add-playlist')} />} />
         : showGrid ? <FlatList ref={listRef} key={`grid:${columns}`} data={results} numColumns={columns} keyExtractor={(item) => item.id}
           keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[styles.grid, { paddingHorizontal: padding }]} columnWrapperStyle={columns > 1 ? styles.gridRow : undefined}

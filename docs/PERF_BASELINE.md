@@ -267,3 +267,33 @@ après la mise à jour.
   l'index complet (banc 0.25). Réindexation après la mise à jour : 116 s sur émulateur.
 - Reste le plus lent : thème + pays sans mot de titre (« sport france » ≈1,3 s sur émulateur),
   intersection de deux grands ensembles de mots.
+
+## Onglet Live pendant un import (4 décembre 2026)
+
+Symptôme : juste après l'ajout d'une source, l'onglet Live affichait « Ajouter une source » ou rien
+pendant 20 à 50 s, puis encore longtemps pendant le reste de l'import.
+
+- Un catalogue gardé pendant son rechargement n'est plus pris pour une TV vide : l'écran garde les
+  chaînes déjà connues, ou affiche le chargement s'il n'en a aucune (`LiveCatalogScreen`).
+- Chaque étape d'import (Live prêt, films prêts, catalogue prêt) invalide le catalogue. Une
+  reconstruction rendue inutile par une révision plus récente s'arrête et rend le catalogue suivant,
+  au lieu de tourner en parallèle jusqu'au bout.
+- La reconstruction passe avant les lots d'agrégation (`src/services/foregroundWork.ts`) : les lots
+  attendent entre deux tours qu'elle soit finie.
+- L'instantané du catalogue est écrit après l'affichage : son écriture attendait ≈7,8 s derrière
+  les écritures d'agrégation.
+- Les chaînes dérivées (nom, annuaire, langue, pays, qualité, réseau, thème, clés de recherche)
+  restent en mémoire d'une reconstruction à l'autre : seules les chaînes nouvelles, modifiées ou
+  corrigées sont recalculées. Résultat identique à une construction complète (catalogue réel).
+
+| Mesure | Avant | Après |
+|---|---:|---:|
+| Index Live, PC, 45 k chaînes dont 10 % nouvelles | 2,9 s | 0,44 s |
+| Index Live, PC, 45 k chaînes inchangées | 2,9 s | 0,14 s |
+| Dernière reconstruction après l'import, émulateur, 66 k chaînes | ≈33 s | 16,8 s |
+
+Reste :
+- Pendant l'import, chaque lecture attend les écritures en cours (≈7 à 12 s pour une lecture
+  triviale sur émulateur) : les nouvelles chaînes n'apparaissent qu'en fin d'import (≈78 s après
+  « Live prêt » pour une source de 4,4 k chaînes, 13 k films et 2,8 k séries).
+- Premier import, sans catalogue en mémoire : 67 s à froid pour 62 k chaînes sur émulateur.

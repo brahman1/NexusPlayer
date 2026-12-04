@@ -1,9 +1,10 @@
 import { getDatabase } from '../storage/database';
-import { createLiveCatalogIndex, type LiveRecord, type LiveStation } from '../services/liveCatalog';
+import { createLiveCatalogIndex, type LiveCatalogMemo, type LiveRecord, type LiveStation } from '../services/liveCatalog';
 import { CHANNEL_DIRECTORY_VERSION, correctionKey } from '../services/channelDirectory';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import { isContentThemeId } from '../services/contentTaxonomy';
 import { catalogParental } from '../storage/catalogParental';
+import { foregroundWork } from '../services/foregroundWork';
 
 type SourceRow = { id: string; name: string; channel_count: number };
 export type LiveSource = { id: string; name: string; expected: number; imported: number };
@@ -13,12 +14,16 @@ type MetadataRow = Omit<LiveRecord, 'isFavorite'> & { isFavorite: number; canoni
 
 let cached: { revision: string; resolved?: LiveCatalog; pending: Promise<LiveCatalog> } | null = null;
 let previous: LiveCatalog | null = null;
+/** Channels derived by the last build: a rebuild after an import derives only new or changed channels. */
+const derived: LiveCatalogMemo = new Map();
 
 export function staleLiveCatalog() { return cached?.resolved ?? previous; }
-export function clearLiveCatalogCache() { cached = null; previous = null; }
+export function clearLiveCatalogCache() { cached = null; previous = null; derived.clear(); }
 const INDEX_VERSION = 6;
 const METADATA_PAGE_SIZE = 1024;
 /** Provider group headers and empty event slots, classified by aggregation, are not channels. */
+/** A rebuild that a newer revision made useless stops and hands over the newer catalog. */
+const SUPERSEDED = new Error('Live catalog superseded');
 const hiddenBySystem = (genres: string | null | undefined) => Boolean(genres && /(?:^|,)(?:separator|placeholder)(?:,|$)/.test(genres));
 
 function validSnapshot(value: unknown): value is LiveCatalog {
@@ -50,12 +55,14 @@ export class LiveCatalogRepository {
     const revision = `${INDEX_VERSION}:${CHANNEL_DIRECTORY_VERSION}:${catalogParental.allowed()}:${liveCatalogPreferences.revision()}:${canonicalClock?.value ?? 0}:${counter?.value ?? 0}:${JSON.stringify(sources.map(({ id, name, channel_count }) => ({ id, name, channel_count })))}`;
     if (cached?.revision === revision) return cached.resolved ?? cached.pending;
     onProgress?.('channels');
+    const entry = { revision } as NonNullable<typeof cached>;
+    const superseded = () => { if (cached !== entry) throw SUPERSEDED; };
     // Read every imported channel, including null/missing provider categories.
     // Only lightweight catalog metadata crosses to JS; playback URLs stay in SQLite.
     const rebuild = async () => {
       const counts = new Map<string, number>();
       const corrections = liveCatalogPreferences.read();
-      const index = createLiveCatalogIndex(corrections);
+      const index = createLiveCatalogIndex(corrections, derived);
       const canonical = new Map<string, { id: string; genres: string[] }>();
       let streamCount = 0;
       let cursor: string | null = null;
@@ -87,12 +94,14 @@ export class LiveCatalogRepository {
           // Limit native-to-JS transfers too: never materialize the entire raw catalog.
           if (Date.now() - sliceStarted >= 12 && offset + 32 < rows.length) {
             await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            superseded();
             sliceStarted = Date.now();
           }
         }
         if (rows.length < METADATA_PAGE_SIZE) break;
         cursor = rows.at(-1)!.id;
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        superseded();
         sliceStarted = Date.now();
       }
       const grouped = new Map<string, LiveStation>();
@@ -112,7 +121,8 @@ export class LiveCatalogRepository {
         sources: sources.map((source) => ({ id: source.id, name: source.name,
           expected: source.channel_count, imported: counts.get(source.id) ?? 0 })) };
     };
-    const pending = (async () => {
+    // The screen waits for it: aggregation batches wait until it is built.
+    const pending = foregroundWork(async () => {
       try {
         const snapshot = await db.getFirstAsync<{ payload: string }>('SELECT payload FROM catalog_snapshots WHERE cache_key = ? AND revision = ?', 'live', revision);
         if (snapshot) {
@@ -122,19 +132,24 @@ export class LiveCatalogRepository {
           }
         }
       } catch { /* A corrupt/evicted derived snapshot must never block the real catalog. */ }
-      const value = await rebuild();
-      // If an import changed metadata while we were yielding, do not publish a
-      // snapshot stamped with the old revision. The next focus will revalidate.
-      const latest = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_catalog_revision WHERE id = 1');
-      if (latest?.value === counter?.value) {
-        try {
-          await db.runAsync('INSERT INTO catalog_snapshots(cache_key, revision, payload) VALUES (?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET revision = excluded.revision, payload = excluded.payload', 'live', revision, JSON.stringify(value));
-        } catch { /* Cache persistence is best effort; source data remains authoritative. */ }
+      let value: LiveCatalog;
+      try { value = await rebuild(); }
+      catch (error) {
+        // Imports invalidate the catalog several times: only the newest rebuild runs to the end.
+        if (error === SUPERSEDED) return this.load(_invalidationGeneration, onProgress);
+        throw error;
       }
+      // Saved after the catalog is shown: the write waits behind catalog writes (aggregation batches).
+      // If an import changed metadata while we were yielding, do not publish a snapshot stamped with
+      // the old revision. The next focus will revalidate.
+      void (async () => {
+        const latest = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_catalog_revision WHERE id = 1');
+        if (latest?.value === counter?.value) await db.runAsync('INSERT INTO catalog_snapshots(cache_key, revision, payload) VALUES (?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET revision = excluded.revision, payload = excluded.payload', 'live', revision, JSON.stringify(value));
+      })().catch(() => { /* Cache persistence is best effort; source data remains authoritative. */ });
       return value;
-    })();
+    });
     previous = cached?.resolved ?? previous;
-    const entry: NonNullable<typeof cached> = { revision, pending };
+    entry.pending = pending;
     cached = entry;
     void pending.then((resolved) => { if (cached === entry) entry.resolved = resolved; },
       () => { if (cached === entry) cached = null; });
