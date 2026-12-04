@@ -1,0 +1,173 @@
+import { getDatabase, openBatchWriter } from '../storage/database';
+import { backgroundTurn } from '../services/foregroundWork';
+import { perfMark } from '../services/perfMarkers';
+
+type Writer = Awaited<ReturnType<typeof openBatchWriter>>;
+type Connection = Parameters<Parameters<Writer['transaction']>[0]>[0];
+type Stats = { rows: number; transactions: number; longestMs: number };
+
+// Each transaction holds every other write (favorites, resume points): keep it short. Larger batches
+// cost far less in total (each one rewrites the same index pages), so the size follows the device.
+const REMOVAL_BUDGET_MS = 250;
+// What a source owns, in the order it disappears. Catalog sources first: Movies and Series stop showing
+// its titles, and deleting a title no longer updates them one by one (7x slower otherwise). Live hides
+// the source at once. Deleting the source itself cascades to anything not listed here.
+const OWNED_ROWS: [table: string, rows: string][] = [
+  ['aggregation_sources', 'SELECT rowid FROM aggregation_sources WHERE playlist_id = ?'],
+  ['aggregation_payloads', 'SELECT rowid FROM aggregation_payloads WHERE playlist_id = ?'],
+  ['movies', 'SELECT rowid FROM movies WHERE playlist_id = ?'],
+  ['episodes', 'SELECT e.rowid FROM episodes e JOIN series s ON s.id = e.series_id WHERE s.playlist_id = ?'],
+  ['series', 'SELECT rowid FROM series WHERE playlist_id = ?'],
+  ['channels', 'SELECT rowid FROM channels WHERE playlist_id = ?'],
+  ['epg_programmes', 'SELECT rowid FROM epg_programmes WHERE playlist_id = ?'],
+  ['epg_sources', 'SELECT rowid FROM epg_sources WHERE playlist_id = ?'],
+  ['categories', 'SELECT rowid FROM categories WHERE playlist_id = ?'],
+];
+
+let removalRequested = false;
+let removalJob: Promise<void> | null = null;
+
+/**
+ * Deletes the rows of every source being removed, including removals interrupted by the app closing,
+ * then the catalog identities nothing points to any more.
+ */
+export function finishSourceRemovals(): Promise<void> {
+  removalRequested = true;
+  removalJob ??= (async () => {
+    try {
+      while (removalRequested) {
+        removalRequested = false;
+        const database = await getDatabase();
+        const sources = await database.getAllAsync<{ id: string }>("SELECT id FROM playlists WHERE sync_status = 'deleting'");
+        const cleanup = await database.getFirstAsync("SELECT 1 FROM pending_cleanups WHERE task = 'orphan-identities'");
+        if (!sources.length && !cleanup) continue;
+        const writer = await openBatchWriter();
+        try {
+          for (const { id } of sources) await deleteSourceRows(writer, id);
+          await deleteOrphanIdentities(writer);
+        } finally {
+          await writer.close();
+        }
+      }
+    } finally {
+      removalJob = null;
+    }
+  })();
+  return removalJob;
+}
+
+async function deleteSourceRows(writer: Writer, id: string) {
+  const startedAt = Date.now();
+  const stats = { rows: 0, transactions: 0, longestMs: 0 };
+  for (const [table, rows] of OWNED_ROWS) {
+    await inBatches(writer, stats, { first: 1000, min: 500, max: 64_000 }, async (database, size) =>
+      (await database.runAsync(`DELETE FROM ${table} WHERE rowid IN (${rows} LIMIT ${size})`, id)).changes);
+    if (table === 'aggregation_sources') perfMark('removal-catalog', startedAt, stats);
+  }
+  await writer.transaction(async (database) => {
+    await database.runAsync("DELETE FROM playlists WHERE id = ? AND sync_status = 'deleting'", id);
+    await database.runAsync('DELETE FROM catalog_snapshots');
+    await database.runAsync("INSERT OR IGNORE INTO pending_cleanups(task) VALUES ('orphan-identities')");
+  });
+  perfMark('removal-done', startedAt, stats);
+}
+
+/**
+ * Runs `step` in transactions of `size` items until a step deletes fewer: each transaction aims at the
+ * budget, commit included, and the size follows the device. Tiny batches cost far more in total.
+ */
+async function inBatches(writer: Writer, stats: Stats, sizes: { first: number; min: number; max: number }, step: (database: Connection, size: number) => Promise<number>) {
+  let size = sizes.first;
+  for (;;) {
+    await backgroundTurn();
+    const batch = size;
+    let deleted = 0;
+    let started = 0;
+    await writer.transaction(async (database) => {
+      started = Date.now();
+      deleted = await step(database, batch);
+    });
+    // From the start of the transaction to its commit: a wait behind an import must not shrink the
+    // next batch, and the commit writes most of the pages.
+    const elapsed = Date.now() - started;
+    if (elapsed < REMOVAL_BUDGET_MS / 2) size = Math.min(batch * 2, sizes.max);
+    else if (elapsed > REMOVAL_BUDGET_MS) size = Math.max(batch >> 1, sizes.min);
+    stats.rows += deleted;
+    stats.transactions++;
+    stats.longestMs = Math.max(stats.longestMs, elapsed);
+    if (deleted < batch) return;
+  }
+}
+
+// An identity nothing points to any more: no catalog source, no child (the series of M3U episodes has
+// none of its own), and nothing the user gave it (favorite, resume point, correction).
+const ORPHAN_IDENTITY = `NOT EXISTS (SELECT 1 FROM aggregation_sources s WHERE s.canonical_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM canonical_contents child WHERE child.parent_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM canonical_overrides o WHERE o.canonical_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM canonical_user_state u WHERE u.canonical_id = c.id AND (u.is_favorite = 1 OR u.position IS NOT NULL))`;
+
+/**
+ * Deletes the catalog identities a removed source leaves behind. They are never shown (no source), but
+ * every new title was compared with them: re-importing a removed catalog made 161k merge proposals and
+ * took its indexing from 402 s to 1376 s on the emulator. Series go once their episodes are gone.
+ */
+async function deleteOrphanIdentities(writer: Writer) {
+  const startedAt = Date.now();
+  const stats: Stats = { rows: 0, transactions: 0, longestMs: 0 };
+  let deleted = 0;
+  for (;;) {
+    const database = await getDatabase();
+    // In key order: each batch then touches neighbouring index pages.
+    const ids = (await database.getAllAsync<{ id: string }>(`SELECT c.id FROM canonical_contents c WHERE ${ORPHAN_IDENTITY} ORDER BY c.id`)).map((row) => row.id);
+    let offset = 0;
+    let deletedThisPass = 0;
+    await inBatches(writer, stats, { first: 500, min: 250, max: 4000 }, async (connection, size) => {
+      const chunk = ids.slice(offset, offset + size);
+      offset += chunk.length;
+      if (!chunk.length) return 0;
+      // Again inside the transaction: the aggregation may have given one a source since the scan.
+      const gone = (await connection.getAllAsync<{ id: string }>(`SELECT c.id FROM canonical_contents c WHERE c.id IN (${chunk.map(() => '?').join(',')}) AND ${ORPHAN_IDENTITY}`, ...chunk)).map((row) => row.id);
+      if (gone.length) {
+        const marks = gone.map(() => '?').join(',');
+        for (const table of ['canonical_assignments', 'canonical_external_ids', 'canonical_aliases', 'canonical_user_state', 'search_documents']) {
+          await connection.runAsync(`DELETE FROM ${table} WHERE canonical_id IN (${marks})`, ...gone);
+        }
+        await connection.runAsync(`DELETE FROM canonical_contents WHERE id IN (${marks})`, ...gone);
+        deletedThisPass += gone.length;
+        deleted += gone.length;
+      }
+      return chunk.length;
+    });
+    if (!deletedThisPass) break;
+  }
+  await deleteOrphanSearchTerms(writer, stats);
+  await writer.transaction(async (database) => {
+    await database.runAsync("DELETE FROM pending_cleanups WHERE task = 'orphan-identities'");
+  });
+  if (deleted) perfMark('removal-identities', startedAt, { deleted, transactions: stats.transactions, longestMs: stats.longestMs });
+}
+
+/**
+ * Words whose identity no longer exists, in index order: the words of one identity are spread over the
+ * whole index, so deleting them identity by identity rewrote most of it at every commit (99 s instead
+ * of 11 s on PC for 203k identities).
+ */
+async function deleteOrphanSearchTerms(writer: Writer, stats: Stats) {
+  let after: [string, string, string] = ['', '', ''];
+  let done = false;
+  await inBatches(writer, stats, { first: 20_000, min: 5000, max: 500_000 }, async (connection, size) => {
+    if (done) return 0;
+    const last = await connection.getFirstAsync<{ term: string; search_key: string; canonical_id: string }>(
+      'SELECT term, search_key, canonical_id FROM search_terms WHERE (term, search_key, canonical_id) > (?, ?, ?) ORDER BY term, search_key, canonical_id LIMIT 1 OFFSET ?', ...after, size - 1);
+    const upper: [string, string, string] | null = last ? [last.term, last.search_key, last.canonical_id] : null;
+    await connection.runAsync(`DELETE FROM search_terms WHERE (term, search_key, canonical_id) > (?, ?, ?)${upper ? ' AND (term, search_key, canonical_id) <= (?, ?, ?)' : ''}
+      AND NOT EXISTS (SELECT 1 FROM canonical_contents c WHERE c.id = search_terms.canonical_id)`, ...after, ...(upper ?? []));
+    if (!upper) {
+      done = true;
+      return 0;
+    }
+    after = upper;
+    // The size of the window read, so the batch size follows the device.
+    return size;
+  });
+}

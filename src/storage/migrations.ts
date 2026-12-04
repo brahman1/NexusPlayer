@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 26;
+export const DATABASE_VERSION = 27;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -478,4 +478,11 @@ export const migrationV26 = `
     UPDATE aggregation_sources SET available=0 WHERE playlist_id=OLD.playlist_id AND origin_kind='channel' AND origin_id=OLD.id;
   END;
   DELETE FROM catalog_snapshots;
+`;
+
+// V27: catalog identities left by removed sources are deleted in the background (\`deleteOrphanIdentities\`):
+// earlier removals left them, and every new title was compared with them.
+export const migrationV27 = `
+  CREATE TABLE IF NOT EXISTS pending_cleanups (task TEXT PRIMARY KEY);
+  INSERT OR IGNORE INTO pending_cleanups(task) VALUES ('orphan-identities');
 `;

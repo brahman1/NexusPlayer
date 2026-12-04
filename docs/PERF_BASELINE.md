@@ -348,7 +348,28 @@ encore en construction.
 Limites constatées :
 - Pendant le nettoyage, les lectures attendent les écritures : Films et Séries peuvent afficher les
   anciens titres jusqu'à la fin (comme avant, pendant la transaction unique).
-- Les identités du catalogue (`canonical_contents`) d'une source supprimée restent : réimporter le même
-  catalogue propose 161 660 fusions et l'indexation passe de 402 s à 1 376 s sur émulateur.
 - Import sur émulateur, données vidées : catalogue 161 s, indexation 402 s ; les références de 115 s
   et 220 s datent d'avant l'index de recherche et ne sont pas comparables.
+
+### Identités du catalogue d'une source supprimée
+
+Une source supprimée laissait ses identités (`canonical_contents`), jamais affichées faute de source,
+mais comparées à chaque nouveau titre. Elles sont maintenant supprimées après la source, en arrière-plan
+(sauf favori, reprise ou correction de l'utilisateur, et séries dont un épisode reste), avec leurs
+genres et leurs mots de recherche. V27 rattrape celles des suppressions passées.
+
+| Émulateur, réimport du même catalogue (203 k contenus) | Avec les restes | Après nettoyage |
+|---|---:|---:|
+| Propositions de fusion | 161 660 | 765 (comme une base vide) |
+| Dédoublonnage | 470 s | 9 s |
+| Mots de recherche | 327 s | 79 s |
+| Indexation totale | 1 376 s | 577 s (402 s sur base vidée) |
+
+- Mots de recherche supprimés dans l'ordre de l'index, par plages, et non identité par identité : les
+  mots d'une identité sont répartis dans tout l'index, et chaque lot en réécrivait la plus grande partie
+  au commit (PC, 203 k identités : 99 s → 11 s, 71 transactions de 0,35 s au plus).
+- Émulateur : 203 k identités en 204 s après la suppression de la source ; rattrapage V27 de 427 k
+  identités en 377 s au démarrage (1 s par transaction au plus).
+- Suppression complète d'une source de 203 k contenus lancée juste après son indexation, stockage
+  plein à 80 % : catalogue vidé en 137 s, lignes en 295 s (une transaction de 6,9 s), identités en
+  204 s de plus. Au repos, sur données vidées : 23 s et 96 s.

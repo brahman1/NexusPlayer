@@ -1,7 +1,8 @@
 import * as migrations from '../storage/migrations';
 import { coordinateDatabaseWrites } from '../storage/databaseWrites';
 import { purgeOrphanRows } from '../storage/orphanRows';
-import { finishSourceRemovals, SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
+import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
+import { finishSourceRemovals } from '../repositories/sourceRemoval';
 
 type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): { changes: number | bigint } } };
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -82,6 +83,38 @@ describe('removing a source', () => {
       expect(count(`${table} WHERE id LIKE 'gone:%'`)).toBe(0);
       expect(count(`${table} WHERE id LIKE 'kept:%'`)).toBe(1);
     }
+    expect(main.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('deletes the catalog identities only the removed source used, and keeps what the user marked', async () => {
+    seed(main, 'gone');
+    seed(main, 'kept');
+    const identity = main.prepare("INSERT INTO canonical_contents(id, kind, title, search_key, parent_id, metadata_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '{}', 'unresolved', '', '')");
+    const source = main.prepare("INSERT INTO aggregation_sources(id, playlist_id, origin_kind, origin_id, legacy_kind, legacy_id, canonical_id, raw_json, normalized_json, decision_json, fingerprint) VALUES (?, ?, 'movie', ?, 'movie', ?, ?, '{}', '{}', '{}', '')");
+    const link = (id: string, playlist: string, canonical: string) => source.run(id, playlist, id, id, canonical);
+    identity.run('only-gone', 'movie', 'Film', 'film', null); link('s1', 'gone', 'only-gone');
+    identity.run('shared', 'movie', 'Film', 'film', null); link('s2', 'gone', 'shared'); link('s3', 'kept', 'shared');
+    identity.run('favorite', 'movie', 'Fav', 'fav', null); link('s4', 'gone', 'favorite');
+    identity.run('corrected', 'movie', 'Fixed', 'fixed', null); link('s5', 'gone', 'corrected');
+    // An M3U series has no source of its own: it stays while one of its episodes does.
+    identity.run('series-kept', 'series', 'Série', 'serie', null); identity.run('episode-kept', 'episode', 'Ep', 'ep', 'series-kept'); link('s6', 'kept', 'episode-kept');
+    identity.run('series-gone', 'series', 'Old', 'old', null); identity.run('episode-gone', 'episode', 'Ep', 'ep', 'series-gone'); link('s7', 'gone', 'episode-gone');
+    main.exec(`INSERT INTO canonical_user_state(canonical_id, is_favorite) VALUES ('favorite', 1), ('only-gone', 0);
+      INSERT INTO canonical_overrides(canonical_id, value_json) VALUES ('corrected', '{"title":"Fixed"}');
+      INSERT INTO canonical_categories(id, label_fr, label_en, axis) VALUES ('other', 'Autres', 'Other', 'genre');
+      INSERT INTO canonical_assignments(canonical_id, category_id, origin, confidence) VALUES ('only-gone', 'other', 'folder', 60), ('shared', 'other', 'folder', 60);
+      INSERT INTO search_documents(canonical_id, search_key, terms) VALUES ('only-gone', 'film', 'film'), ('shared', 'film', 'film');
+      INSERT INTO search_terms(term, search_key, canonical_id) VALUES ('film', 'film', 'only-gone'), ('film', 'film', 'shared');`);
+
+    await new SQLitePlaylistRepository().remove('gone');
+    await finishSourceRemovals();
+
+    const ids = (sql: string) => main.prepare(sql).all().map((row) => Object.values(row as object)[0]);
+    expect(ids('SELECT id FROM canonical_contents ORDER BY id')).toEqual(['corrected', 'episode-kept', 'favorite', 'series-kept', 'shared']);
+    expect(ids('SELECT canonical_id FROM search_terms')).toEqual(['shared']);
+    expect(ids('SELECT canonical_id FROM search_documents')).toEqual(['shared']);
+    expect(ids('SELECT canonical_id FROM canonical_assignments')).toEqual(['shared']);
+    expect(ids('SELECT task FROM pending_cleanups')).toEqual([]);
     expect(main.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 

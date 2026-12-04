@@ -11,7 +11,7 @@ import { PrimaryButton } from './PrimaryButton';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { catalogParental } from '../storage/catalogParental';
-import { finishSourceRemovals } from '../repositories/SQLitePlaylistRepository';
+import { finishSourceRemovals } from '../repositories/sourceRemoval';
 
 type BootstrapStatus = 'loading' | 'ready' | 'error';
 
