@@ -144,7 +144,8 @@ export class LiveCatalogRepository {
   async activity(catalog: LiveCatalog): Promise<LiveCatalog> {
     const db = await getDatabase();
     const rows = await db.getAllAsync<ActivityRow>(
-      'SELECT id, is_favorite, last_watched_at FROM channels WHERE is_favorite = 1 OR last_watched_at IS NOT NULL',
+      // Two indexed reads (partial indexes of V20) instead of an OR that scans every channel.
+      'SELECT id, is_favorite, last_watched_at FROM channels WHERE is_favorite = 1 UNION SELECT id, is_favorite, last_watched_at FROM channels WHERE last_watched_at IS NOT NULL',
     );
     const activity = new Map(rows.map((row) => [row.id, row]));
     let changed = false;

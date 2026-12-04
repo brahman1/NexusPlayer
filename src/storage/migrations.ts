@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 19;
+export const DATABASE_VERSION = 20;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -415,4 +415,14 @@ export const migrationV12 = `
     ON series(added_at DESC, id);
   CREATE INDEX IF NOT EXISTS idx_series_release
     ON series(release_year DESC, id);
+`;
+
+// V20: Home rows (watched and favorite channels) read through small partial indexes instead of
+// the whole channel table; the newest titles of a catalog are read in index order; catalog counts
+// and category totals read (kind, adult) from an index instead of every wide content row.
+export const migrationV20 = `
+  CREATE INDEX IF NOT EXISTS channels_watched ON channels(last_watched_at) WHERE last_watched_at IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS channels_favorite ON channels(is_favorite) WHERE is_favorite = 1;
+  CREATE INDEX IF NOT EXISTS canonical_kind_recent ON canonical_contents(kind, adult, release_year DESC, updated_at DESC, search_key, id);
+  CREATE INDEX IF NOT EXISTS canonical_kind_adult ON canonical_contents(kind, adult, search_key, id);
 `;

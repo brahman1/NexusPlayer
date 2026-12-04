@@ -385,7 +385,7 @@ export class AggregationRepository {
     const job = await db.getFirstAsync<{ status: string; has_index?: number }>('SELECT status,has_index FROM aggregation_jobs WHERE id=1');
     return Boolean(job?.has_index || job?.status === 'ready');
   }
-  async catalogPage(kind: 'movie' | 'series', filter: { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; preferredThemes?:string[]; preferredCountries?:string[]; canonicalIds?: string[]; availability?: 'available' | 'unavailable' | 'all' } = {}, offset = 0, limit = 48) {
+  async catalogPage(kind: 'movie' | 'series', filter: { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; preferredThemes?:string[]; preferredCountries?:string[]; canonicalIds?: string[]; availability?: 'available' | 'unavailable' | 'all' } = {}, offset = 0, limit = 48, withTotal = true) {
     const db = await getDatabase();
     const clauses = ['c.kind=?', catalogParental.allowed() ? '1=1' : 'c.adult=0', `${filter.hidden?'':'NOT '}EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)`];
     const params: (string | number)[] = [kind];
@@ -400,7 +400,8 @@ export class AggregationRepository {
     if (categories.length) {
       clauses.push(`EXISTS(SELECT 1 FROM canonical_assignments a JOIN canonical_categories category ON category.id=a.category_id WHERE a.canonical_id=c.id AND category.hidden=0 AND COALESCE(category.merged_into,category.id) IN (${categories.map(() => '?').join(',')}))`); params.push(...categories);
     }
-    if (filter.favorites) clauses.push('COALESCE(u.is_favorite,0)=1');
+    // Favorites are few: read them first instead of joining every identity to its user state.
+    if (filter.favorites) clauses.push('COALESCE(u.is_favorite,0)=1', 'c.id IN(SELECT canonical_id FROM canonical_user_state WHERE is_favorite=1)');
     // Ranked selections (local suggestions): only these identities, in the given order.
     const ranked = filter.canonicalIds?.slice(0, 200) ?? null;
     if (ranked) { clauses.push(ranked.length ? `c.id IN(${ranked.map(() => '?').join(',')})` : '0'); params.push(...ranked); }
@@ -425,7 +426,8 @@ export class AggregationRepository {
       db.getAllAsync<{ id: string; canonicalId: string; name: string; posterUrl: string | null; backdropUrl: string | null; year: number | null; plot: string | null; genre: string | null; rating: number | null; sourceCount: number; available: number; identificationStatus: string }>(`SELECT s.legacy_id AS id,c.id AS canonicalId,c.title AS name,m.poster_url AS posterUrl,m.backdrop_url AS backdropUrl,c.release_year AS year,m.plot,s.available,
         (SELECT GROUP_CONCAT(DISTINCT a.category_id) FROM canonical_assignments a WHERE a.canonical_id=c.id) AS genre,m.rating,(SELECT COUNT(*) FROM aggregation_sources variants WHERE variants.canonical_id=c.id AND variants.available=1) AS sourceCount,c.status AS identificationStatus ${base}
         ORDER BY ${ranked?.length?'instr(?,char(31)||c.id||char(31)),':''}${order}${filter.recent ? 'c.release_year DESC,c.updated_at DESC,' : ''}c.search_key,c.id LIMIT ? OFFSET ?`, ...bindings,...orderParams, Math.min(200, Math.max(1, limit)), Math.max(0, offset)),
-      db.getFirstAsync<{ total: number }>(`SELECT COUNT(*) AS total FROM canonical_contents c LEFT JOIN canonical_user_state u ON u.canonical_id=c.id ${where} AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND ${sourceConditions.join(' AND ')})`, ...params,...sourceParams),
+      // Counting a whole catalog reads every identity: only pages that show the total pay for it.
+      !withTotal ? null : db.getFirstAsync<{ total: number }>(`SELECT COUNT(*) AS total FROM canonical_contents c LEFT JOIN canonical_user_state u ON u.canonical_id=c.id ${where} AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND ${sourceConditions.join(' AND ')})`, ...params,...sourceParams),
     ]);
     return { items, total: count?.total ?? 0 };
   }
@@ -447,7 +449,7 @@ export class AggregationRepository {
     const categories = all.filter(category => category.axis !== 'platform').slice(0, 32).map(({ axis: _axis, ...category }) => category);
     const platforms = all.filter(category => category.axis === 'platform' && category.count >= 3).slice(0, 12).map(({ axis: _axis, ...category }) => ({ ...category, categoryIds: [category.id], preview: [] }));
     const groups = [];
-    for (const category of categories) groups.push({ ...category, categoryIds: [category.id], preview: (await this.catalogPage(kind, { categoryId: category.id }, 0, 12)).items });
+    for (const category of categories) groups.push({ ...category, categoryIds: [category.id], preview: (await this.catalogPage(kind, { categoryId: category.id }, 0, 12, false)).items });
     const recent = await this.catalogPage(kind, { recent: true }, 0, 18);
     const result={ total: recent.total, groups, collections: groups, platforms, recent: recent.items, themes: categories.map(c => ({ ...c, categoryIds: [c.id] })), countries: [] };
     const after=await db.getFirstAsync<{value:number}>('SELECT value FROM aggregation_presentation_clock WHERE id=1');
@@ -736,27 +738,45 @@ export class AggregationRepository {
       AND s.available=1 ORDER BY s.priority DESC,s.language IS ? DESC,s.id`, kind, legacyId, getAppLanguage());
   }
   async mediaRows<T extends { id: string }>(kind: 'movie' | 'series', filter: Parameters<AggregationRepository['catalogPage']>[1], limit: number): Promise<T[]> {
-    const cards = (await this.catalogPage(kind, filter, 0, limit)).items;
+    const cards = (await this.catalogPage(kind, filter, 0, limit, false)).items;
     if (!cards.length) return [];
     const db = await getDatabase();
+    // CROSS JOIN keeps the listed rows first: without table statistics Android's SQLite may scan every source.
     const rows = await db.getAllAsync<T>(`SELECT m.*,c.title AS display_name,c.release_year,COALESCE(u.is_favorite,0) AS is_favorite FROM ${kind === 'movie' ? 'movies' : 'series'} m
-      JOIN aggregation_sources s ON s.legacy_kind=? AND s.legacy_id=m.id JOIN canonical_contents c ON c.id=s.canonical_id
+      CROSS JOIN aggregation_sources s ON s.legacy_kind=? AND s.legacy_id=m.id CROSS JOIN canonical_contents c ON c.id=s.canonical_id
       LEFT JOIN canonical_user_state u ON u.canonical_id=c.id WHERE m.id IN(${cards.map(() => '?').join(',')})`, kind, ...cards.map(c => c.id));
     const byId = new Map(rows.map(r => [r.id,r]));
     return cards.flatMap(c => byId.has(c.id) ? [byId.get(c.id)!] : []);
   }
   async channelRows<T>(filter:{favorites?:boolean;recent?:boolean;countries?:string[];languages?:string[];themes?:string[]}={},limit=24):Promise<T[]>{
-    const db=await getDatabase();const conditions=["c.kind IN('live','unresolved')",catalogParental.allowed()?'1=1':'c.adult=0',"NOT EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)"];
+    const db=await getDatabase();const conditions=[catalogParental.allowed()?'1=1':'c.adult=0',"NOT EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)"];
+    const personal:string[]=[],params:string[]=[],matching:string[]=[],matchingParams:string[]=[];
+    for(const [field,values] of [['country',filter.countries],['language',filter.languages]] as const)if(values?.length){
+      const list=values.map(()=>'?').join(',');
+      personal.push(`EXISTS(SELECT 1 FROM aggregation_sources f WHERE f.canonical_id=c.id AND json_extract(f.normalized_json,'$.${field}') IN(${list}))`);params.push(...values);
+      matching.push(`SELECT f.canonical_id FROM aggregation_sources f WHERE f.legacy_kind='channel' AND json_extract(f.normalized_json,'$.${field}') IN(${list})`);matchingParams.push(...values);
+    }
+    if(filter.themes?.length){const list=filter.themes.map(()=>'?').join(',');if(matching.length){matching.push(`SELECT a.canonical_id FROM canonical_assignments a WHERE a.category_id IN(${list})`);matchingParams.push(...filter.themes);}personal.push(`EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id IN(${list}))`);params.push(...filter.themes);}
+    if(personal.length)conditions.push(`(${personal.join(' OR ')})`);
+    // The source choice below is costly: it only runs on a few candidates found through indexes.
+    // Rows sort watched first, then by name, so the result is always within the watched channels
+    // plus the first `limit` channels by name (per kind, read in index order and stopped early).
+    // Themes are checked from indexes alone during that scan. Declared countries or languages are read
+    // from each source's JSON: there the first matching channels by name are the candidates, since a
+    // name-ordered scan of the catalog would read all of it when they are rare.
+    const seeds=(column:string)=>`SELECT DISTINCT f.canonical_id FROM channels ch CROSS JOIN aggregation_sources f ON f.legacy_kind='channel' AND f.legacy_id=ch.id WHERE ch.${column}`;
+    const playable="EXISTS(SELECT 1 FROM aggregation_sources pick WHERE pick.canonical_id=c.id AND pick.available=1 AND pick.legacy_kind='channel')";
+    const byName=(kind:string)=>`SELECT id FROM (SELECT c.id FROM canonical_contents c WHERE c.kind='${kind}' AND ${[...conditions,playable].join(' AND ')} ORDER BY c.search_key,c.id LIMIT ?)`;
+    const watched=seeds('last_watched_at IS NOT NULL');
+    const [candidates,candidateParams]:[string,(string|number)[]]=filter.favorites?[seeds('is_favorite=1'),[]]:filter.recent?[watched,[]]
+      :matching.length?[`${watched} UNION SELECT id FROM (SELECT c.id FROM (${matching.join(' UNION ')}) m CROSS JOIN canonical_contents c ON c.id=m.canonical_id WHERE c.kind IN('live','unresolved') AND ${[...conditions,playable].join(' AND ')} ORDER BY c.search_key,c.id LIMIT ?)`,[...matchingParams,...params,limit]]:[`${watched} UNION ${byName('live')} UNION ${byName('unresolved')}`,[...params,limit,...params,limit]];
     if(filter.favorites)conditions.push('EXISTS(SELECT 1 FROM aggregation_sources f JOIN channels ch ON ch.id=f.legacy_id WHERE f.canonical_id=c.id AND ch.is_favorite=1)');
     if(filter.recent)conditions.push('EXISTS(SELECT 1 FROM aggregation_sources f JOIN channels ch ON ch.id=f.legacy_id WHERE f.canonical_id=c.id AND ch.last_watched_at IS NOT NULL)');
-    const personal:string[]=[],params:string[]=[];
-    for(const [field,values] of [['country',filter.countries],['language',filter.languages]] as const)if(values?.length){personal.push(`EXISTS(SELECT 1 FROM aggregation_sources f WHERE f.canonical_id=c.id AND json_extract(f.normalized_json,'$.${field}') IN(${values.map(()=>'?').join(',')}))`);params.push(...values);}
-    if(filter.themes?.length){personal.push(`EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id IN(${filter.themes.map(()=>'?').join(',')}))`);params.push(...filter.themes);}
-    if(personal.length)conditions.push(`(${personal.join(' OR ')})`);
-    return db.getAllAsync<T>(`SELECT ch.*,c.title AS display_name,
+    return db.getAllAsync<T>(`WITH candidates(id) AS (${candidates})
+      SELECT ch.*,c.title AS display_name,
       EXISTS(SELECT 1 FROM aggregation_sources f JOIN channels alt ON alt.id=f.legacy_id WHERE f.canonical_id=c.id AND alt.is_favorite=1) AS is_favorite
-      FROM canonical_contents c JOIN aggregation_sources s ON s.id=(SELECT pick.id FROM aggregation_sources pick JOIN channels playable ON playable.id=pick.legacy_id WHERE pick.canonical_id=c.id AND pick.available=1 AND pick.legacy_kind='channel' ORDER BY pick.priority DESC,playable.is_favorite DESC,COALESCE(playable.last_watched_at,'') DESC,pick.id LIMIT 1)
-      JOIN channels ch ON ch.id=s.legacy_id WHERE ${conditions.join(' AND ')} ORDER BY COALESCE(ch.last_watched_at,'') DESC,c.search_key LIMIT ?`,...params,limit);
+      FROM candidates k CROSS JOIN canonical_contents c ON c.id=k.id JOIN aggregation_sources s ON s.id=(SELECT pick.id FROM aggregation_sources pick JOIN channels playable ON playable.id=pick.legacy_id WHERE pick.canonical_id=c.id AND pick.available=1 AND pick.legacy_kind='channel' ORDER BY pick.priority DESC,playable.is_favorite DESC,COALESCE(playable.last_watched_at,'') DESC,pick.id LIMIT 1)
+      JOIN channels ch ON ch.id=s.legacy_id WHERE c.kind IN('live','unresolved') AND ${conditions.join(' AND ')} ORDER BY COALESCE(ch.last_watched_at,'') DESC,c.search_key,c.id LIMIT ?`,...candidateParams,...params,limit);
   }
   async episodes(seriesId: string) {
     const db = await getDatabase();
@@ -961,15 +981,14 @@ export class AggregationRepository {
   }
   async continuing(limit = 16) {
     const db = await getDatabase();
-    return db.getAllAsync<{ mediaId: string; mediaKind: 'movie' | 'episode'; positionSeconds: number; durationSeconds: number; updatedAt: string; title: string; subtitle: string | null; imageUrl: string | null }>(`WITH available AS(
-      SELECT s.*,ROW_NUMBER() OVER(PARTITION BY canonical_id ORDER BY priority DESC,id) AS source_rank FROM aggregation_sources s WHERE available=1
-    ), progress AS(
+    return db.getAllAsync<{ mediaId: string; mediaKind: 'movie' | 'episode'; positionSeconds: number; durationSeconds: number; updatedAt: string; title: string; subtitle: string | null; imageUrl: string | null }>(`WITH progress AS(
       SELECT s.legacy_id AS mediaId,CASE c.kind WHEN 'episode' THEN 'episode' ELSE 'movie' END AS mediaKind,
         u.position AS positionSeconds,u.duration AS durationSeconds,u.progress_updated_at AS updatedAt,
         COALESCE(parent.title,c.title) AS title,CASE c.kind WHEN 'episode' THEN c.title END AS subtitle,
         COALESCE(m.poster_url,series.poster_url) AS imageUrl,
         ROW_NUMBER() OVER(PARTITION BY COALESCE(c.parent_id,c.id) ORDER BY u.progress_updated_at DESC) AS series_rank
-      FROM canonical_user_state u JOIN canonical_contents c ON c.id=u.canonical_id JOIN available s ON s.canonical_id=c.id AND s.source_rank=1
+      FROM canonical_user_state u CROSS JOIN canonical_contents c ON c.id=u.canonical_id
+      JOIN aggregation_sources s ON s.id=(SELECT pick.id FROM aggregation_sources pick WHERE pick.canonical_id=c.id AND pick.available=1 ORDER BY pick.priority DESC,pick.id LIMIT 1)
       LEFT JOIN canonical_contents parent ON parent.id=c.parent_id LEFT JOIN movies m ON c.kind='movie' AND m.id=s.legacy_id
       LEFT JOIN episodes ep ON c.kind='episode' AND ep.id=s.legacy_id LEFT JOIN series ON series.id=ep.series_id
       WHERE c.kind IN('movie','episode') AND ${catalogParental.allowed()?'1=1':'c.adult=0 AND COALESCE(parent.adult,0)=0'}

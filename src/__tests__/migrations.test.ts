@@ -10,7 +10,7 @@ describe('schéma de données', () => {
   it('indexe les recherches Live et EPG', () => {
     expect(migrationV1).toContain('idx_channels_playlist');
     expect(migrationV1).toContain('idx_epg_now_next');
-    expect(DATABASE_VERSION).toBe(19);
+    expect(DATABASE_VERSION).toBe(20);
   });
 
   it('indexe les catalogues globaux et le tri rapide des chaînes', () => {

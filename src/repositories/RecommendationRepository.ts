@@ -46,14 +46,15 @@ export class RecommendationRepository {
   async traces(limit = 200): Promise<Trace[]> {
     if (!await aggregationRepository.ready()) return [];
     const db = await getDatabase();
+    // History and favorites are small: CROSS JOIN reads them first instead of scanning the catalog to probe them.
     const rows = await db.getAllAsync<{ id: string; kind: Kind; title: string; year: number | null; at: string | null; secs: number | null; done: number | null; plays: number | null; fav: number; languages: string | null }>(`
       WITH viewed AS (
         SELECT COALESCE(c.parent_id,c.id) AS cid,MAX(h.watched_at) AS at,SUM(h.max_position) AS secs,MAX(h.completed) AS done,SUM(h.plays) AS plays,GROUP_CONCAT(DISTINCT s.language) AS languages
-        FROM watch_history h JOIN aggregation_sources s ON s.legacy_kind=h.media_kind AND s.legacy_id=h.media_id JOIN canonical_contents c ON c.id=s.canonical_id
+        FROM watch_history h CROSS JOIN aggregation_sources s ON s.legacy_kind=h.media_kind AND s.legacy_id=h.media_id JOIN canonical_contents c ON c.id=s.canonical_id
         GROUP BY 1 ORDER BY at DESC LIMIT ?
       ), liked AS (SELECT canonical_id AS cid FROM canonical_user_state WHERE is_favorite=1)
       SELECT t.id,t.kind,t.title,t.release_year AS year,v.at,v.secs,v.done,v.plays,v.languages,CASE WHEN l.cid IS NULL THEN 0 ELSE 1 END AS fav
-      FROM (SELECT cid FROM viewed UNION SELECT cid FROM liked) ids JOIN canonical_contents t ON t.id=ids.cid
+      FROM (SELECT cid FROM viewed UNION SELECT cid FROM liked) ids CROSS JOIN canonical_contents t ON t.id=ids.cid
       LEFT JOIN viewed v ON v.cid=t.id LEFT JOIN liked l ON l.cid=t.id
       WHERE t.kind IN('movie','series') AND ${catalogParental.allowed() ? '1=1' : 't.adult=0'}`, limit);
     const genres = await this.genresOf(rows.map(row => row.id));

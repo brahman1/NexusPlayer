@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import { coordinateDatabaseWrites, enqueueDatabaseWrite } from './databaseWrites';
 
 import { categoryDisplayName, categorySortKey, channelDisplayName, episodeDisplayName, inferChannelMetadata, mediaDisplayName, naturalSortKey, type CategoryKind } from '../services/channelPresentation';
-import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV4, migrationV5, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11, migrationV12, migrationV13, migrationV14, migrationV15, migrationV16, migrationV17, migrationV18, migrationV19 } from './migrations';
+import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV4, migrationV5, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11, migrationV12, migrationV13, migrationV14, migrationV15, migrationV16, migrationV17, migrationV18, migrationV19, migrationV20 } from './migrations';
 import { translate } from '../i18n';
 
 const DATABASE_NAME = 'nexusplayer.db';
@@ -197,6 +197,12 @@ async function migrate(database: SQLite.SQLiteDatabase) {
     await database.withTransactionAsync(async () => {
       await database.execAsync(migrationV19);
       await database.execAsync('PRAGMA user_version = 19');
+    });
+  }
+  if (currentVersion < 20) {
+    await database.withTransactionAsync(async () => {
+      await database.execAsync(migrationV20);
+      await database.execAsync('PRAGMA user_version = 20');
     });
   }
 }
