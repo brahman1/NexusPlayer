@@ -1,47 +1,55 @@
 import { type Href, useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Text } from '../components/NexusText';
+
+import { HomeHero, type HomeFeature } from '../components/HomeHero';
+import { LiveNowCard, slotTime } from '../components/LiveNowCard';
 import { ChannelTile, MediaPoster } from '../components/MediaCards';
 import { ActionButton, ContentRail, EmptyState, LoadingSkeleton, PageHeader, Panel } from '../components/NexusUI';
+import { Text } from '../components/NexusText';
 import { Screen } from '../components/Screen';
 import { SearchShortcut } from '../components/SearchShortcut';
-import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
-import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
-import { ContinueWatchingItem, WatchProgressRepository } from '../repositories/WatchProgressRepository';
-import { colors, spacing } from '../theme/tokens';
-import { useI18n } from '../i18n';
-import type { Channel, Movie, Playlist, Series } from '../types/domain';
-import { preferences } from '../storage/preferences';
-import type { ContentThemeId } from '../services/contentTaxonomy';
-import { LiveCatalogRepository, staleLiveCatalog } from '../repositories/LiveCatalogRepository';
-import { bestLiveVariant, type LiveStation } from '../services/liveCatalog';
-import { localGreeting, rankLiveStations } from '../services/personalization';
-import { recommendationRepository } from '../repositories/RecommendationRepository';
-import { HeroCarousel, WideCard, type HeroSlide } from '../components/Showcase';
-import { experience } from '../storage/experience';
-import { LiveStationCard } from '../components/LiveCatalogUI';
-import { LiveProgrammeRail } from '../components/LiveProgrammeRail';
-import { LiveProgrammeRepository, type LiveProgrammeCard } from '../repositories/LiveProgrammeRepository';
+import { WideCard } from '../components/Showcase';
 import { useViewingConnection } from '../hooks/useViewingConnection';
+import { useI18n } from '../i18n';
+import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
+import { LiveCatalogRepository, staleLiveCatalog } from '../repositories/LiveCatalogRepository';
+import { guideNowNext, type StationGuide } from '../repositories/LiveProgrammeRepository';
+import { recommendationRepository } from '../repositories/RecommendationRepository';
+import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
+import { type ContinueWatchingItem, WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
+import { localizedCountryName } from '../services/channelPresentation';
+import { contentThemeLabel, type ContentThemeId } from '../services/contentTaxonomy';
+import { airedShare, featuredLiveTile, homeLiveRows, plausibleYear, type LiveTile } from '../services/homeFeed';
+import { bestLiveVariant, type LiveStation } from '../services/liveCatalog';
+import { perfMark } from '../services/perfMarkers';
+import { localGreeting, rankLiveStations } from '../services/personalization';
+import { experience } from '../storage/experience';
+import { preferences } from '../storage/preferences';
+import { colors, layout, spacing, typography } from '../theme/tokens';
+import type { Channel, Movie, Playlist, Series } from '../types/domain';
 
 const discovery = new DiscoveryRepository();
 const playlistsRepository = new SQLitePlaylistRepository();
 const progressRepository = new WatchProgressRepository();
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
+const EMPTY_GUIDE: ReadonlyMap<string, StationGuide> = new Map();
 
+/**
+ * Home, live first: the featured item at the top follows the card the remote is on; below it, what is
+ * on air now (favorites, then the guide), titles to resume, sport, the user's channels and countries,
+ * then films and series with those in the app language first.
+ */
 export function HomeScreen() {
   const { language, tx } = useI18n();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [recent, setRecent] = useState<Channel[]>([]);
-  const [favorites, setFavorites] = useState<Channel[]>([]);
-  const [live, setLive] = useState<Channel[]>([]);
-  const [forYou, setForYou] = useState<Channel[]>([]);
-  const [movies, setMovies] = useState<Movie[]>([]);
-  const [series, setSeries] = useState<Series[]>([]);
+  const [fallbackChannels, setFallbackChannels] = useState<Channel[]>([]);
+  const [featuredMovies, setFeaturedMovies] = useState<Movie[]>([]);
+  const [featuredSeries, setFeaturedSeries] = useState<Series[]>([]);
   const [suggestedMovies, setSuggestedMovies] = useState<Movie[]>([]);
   const [suggestedSeries, setSuggestedSeries] = useState<Series[]>([]);
   const [continueWatching, setContinueWatching] = useState<ContinueWatchingItem[]>([]);
@@ -53,8 +61,12 @@ export function HomeScreen() {
   const [choices, setChoices] = useState(experience.get);
   const connection = useViewingConnection(choices.dataMode);
   const [stations, setStations] = useState<LiveStation[]>(() => staleLiveCatalog()?.stations ?? []);
-  const [programmes, setProgrammes] = useState<LiveProgrammeCard[]>([]);
+  const [guide, setGuide] = useState(EMPTY_GUIDE);
+  const [clock, setClock] = useState(() => Date.now());
+  const [focused, setFocused] = useState<HomeFeature | null>(null);
+  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => subscribeCatalogInvalidation(() => setGeneration((value) => value + 1)), []);
+  useEffect(() => () => { if (focusTimer.current) clearTimeout(focusTimer.current); }, []);
   useFocusEffect(useCallback(() => {
     let active = true;
     const nextChoices = experience.get(); setChoices(nextChoices);
@@ -67,9 +79,13 @@ export function HomeScreen() {
     }).catch(() => undefined);
     return () => { active = false; };
   }, [generation]));
+  // The guide is read again every minute: programmes end, the progress bars move.
   useFocusEffect(useCallback(() => {
     let active = true;
-    const refresh = () => void new LiveProgrammeRepository().now(stations).then((cards) => { if (active) setProgrammes(cards); }).catch(() => undefined);
+    const refresh = () => {
+      const at = new Date();
+      void guideNowNext(stations, at).then((found) => { if (active) { setGuide(found); setClock(at.getTime()); } }).catch(() => undefined);
+    };
     refresh(); const timer = setInterval(refresh, 60_000);
     return () => { active = false; clearInterval(timer); };
   }, [stations]));
@@ -79,7 +95,6 @@ export function HomeScreen() {
     const countries = preferences.getPreferredCountries();
     const languages = preferences.getPreferredLanguages();
     const themes = preferences.getPreferredThemes() as ContentThemeId[];
-    const personalized = countries.length + languages.length + themes.length ? discovery.personalizedChannels(countries, languages, themes) : Promise.resolve([]);
     // Local suggestions from what was watched or saved (and the declared themes); without any of it,
     // the declared countries and themes only.
     const learnFromHistory = experience.get().learnFromHistory;
@@ -94,59 +109,119 @@ export function HomeScreen() {
         setSuggestedMovies(films); setSuggestedSeries(shows); setLearnedSuggestions(movieIds.length + seriesIds.length > 0);
         setBecause(found && becauseItems.length ? { title: found.title, kind: found.kind, items: becauseItems } : null);
       }).catch(() => undefined);
-    Promise.all([playlistsRepository.list(), discovery.recentChannels(), discovery.favoriteChannels(12), discovery.liveNow(), personalized, progressRepository.continueWatching(), discovery.recentMovies(18), discovery.recentSeries(18)])
-      .then(([sources, watched, saved, channels, personalizedChannels, unfinished, recentMovies, recentSeries]) => { if (active) { setPlaylists(sources); setRecent(watched); setFavorites(saved); setLive(channels); setForYou(personalizedChannels); setContinueWatching(unfinished); setMovies(recentMovies); setSeries(recentSeries); } })
+    // The screen shows as soon as the sources and titles to resume are read; films and series fill
+    // their rows when ready (database reads run one after the other, behind the channel catalog).
+    const startedAt = Date.now();
+    Promise.all([playlistsRepository.list(), discovery.liveNow(), progressRepository.continueWatching()])
+      .then(([sources, channels, unfinished]) => {
+        perfMark('home-ready', startedAt);
+        if (!active) return;
+        setPlaylists(sources); setFallbackChannels(channels); setContinueWatching(unfinished);
+      })
       .catch(() => { if (active) setError(true); })
       .finally(() => { if (active) setLoading(false); });
+    void Promise.all([discovery.featured('movie', language), discovery.featured('series', language)])
+      .then(([films, shows]) => {
+        perfMark('home-titles', startedAt);
+        if (active) { setFeaturedMovies(films as Movie[]); setFeaturedSeries(shows as Series[]); }
+      }).catch(() => undefined);
     return () => { active = false; };
   // The version represents saved external preferences read inside this callback.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [generation]));
+  }, [generation, language]));
+
   const playStation = (station: LiveStation) => router.push({ pathname: '/player/[channelId]', params: { channelId: bestLiveVariant(station, choices.liveLanguages, connection.mode).id } });
   const play = (item: Channel) => router.push({ pathname: '/player/[channelId]', params: { channelId: item.id } });
   const resume = (item: ContinueWatchingItem) => router.push({ pathname: item.mediaKind === 'movie' ? '/watch/movie/[id]' : '/watch/episode/[id]', params: { id: item.mediaId } });
   const openMedia = (kind: 'movie' | 'series', id: string) => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id } });
-  const mediaSlide = (kind: 'movie' | 'series', item: Movie | Series, eyebrow: string): HeroSlide => ({
-    key: `${kind}:${item.id}`, eyebrow, title: item.name, description: item.plot, imageUrl: item.backdropUrl ?? item.posterUrl,
-    meta: [item.releaseYear ? String(item.releaseYear) : null, kind === 'movie' ? tx('Film', 'Movie') : tx('Série', 'Series'), item.genre?.split(/[,/]/).slice(0, 2).map((part) => part.trim()).join(', '), item.rating ? `★ ${item.rating.toFixed(1)}` : null],
+  const time = (value: string) => new Date(value).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
+
+  const liveFeature = ({ station, now, next }: LiveTile): HomeFeature => {
+    const left = now ? Math.max(0, Math.round((Date.parse(now.endsAt) - clock) / 60_000)) : 0;
+    return {
+      key: `live:${station.id}`, live: true, logoUrl: station.logoUrl,
+      eyebrow: [station.name, station.theme !== 'other' ? contentThemeLabel(station.theme, language) : null].filter(Boolean).join(' · '),
+      title: now?.title ?? station.name,
+      meta: now ? [slotTime(now, language), tx(`Reste ${left} min`, `${left} min left`)] : [tx('Programme non communiqué', 'No programme information')],
+      progress: now ? airedShare(now, clock) : undefined,
+      note: next ? tx(`À suivre : ${next.title} à ${time(next.startsAt)}`, `Up next: ${next.title} at ${time(next.startsAt)}`) : now?.description,
+      primary: { label: tx('Regarder en direct', 'Watch live'), icon: 'play', onPress: () => playStation(station) },
+      secondary: { label: tx('Guide TV', 'TV guide'), icon: 'calendar-outline', onPress: () => router.navigate('/(tabs)/guide') },
+    };
+  };
+  const mediaFeature = (kind: 'movie' | 'series', item: Movie | Series, eyebrow: string): HomeFeature => ({
+    key: `${kind}:${item.id}`, eyebrow, title: item.name, note: item.plot, imageUrl: item.posterUrl ?? item.backdropUrl,
+    meta: [plausibleYear(item.releaseYear), item.genre?.split(/[,/]/).slice(0, 2).map((part) => part.trim()).filter(Boolean).join(', '), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter((part): part is string | number => Boolean(part)).map(String),
     primary: kind === 'movie' ? { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => router.push({ pathname: '/watch/movie/[id]', params: { id: item.id } }) } : { label: tx('Voir les épisodes', 'See episodes'), icon: 'albums-outline', onPress: () => openMedia(kind, item.id) },
     secondary: kind === 'movie' ? { label: tx('Plus d’infos', 'More info'), icon: 'information-circle-outline', onPress: () => openMedia(kind, item.id) } : undefined,
   });
-  // The showcase: what is being watched, then a few suggestions with artwork, then new arrivals.
-  const slides: HeroSlide[] = [];
-  const resumeHero = continueWatching[0];
-  if (resumeHero) slides.push({ key: `resume:${resumeHero.mediaId}`, eyebrow: resumeHero.upNext ? tx('ÉPISODE SUIVANT', 'NEXT EPISODE') : tx('CONTINUER À REGARDER', 'CONTINUE WATCHING'), title: resumeHero.title,
-    description: resumeHero.subtitle ?? tx('Reprenez exactement là où vous vous êtes arrêté.', 'Pick up exactly where you left off.'), imageUrl: resumeHero.imageUrl,
-    progress: resumeHero.durationSeconds > 0 ? resumeHero.positionSeconds / resumeHero.durationSeconds : undefined,
-    primary: { label: resumeHero.upNext ? tx('Regarder', 'Watch') : tx('Reprendre', 'Resume'), icon: 'play', onPress: () => resume(resumeHero) } });
-  const withArt = (item: Movie | Series) => Boolean(item.backdropUrl || item.posterUrl);
-  const suggested = [...suggestedMovies.filter(withArt).slice(0, 3).map((item) => ['movie', item] as const), ...suggestedSeries.filter(withArt).slice(0, 2).map((item) => ['series', item] as const)];
+  const resumeFeature = (item: ContinueWatchingItem): HomeFeature => ({
+    key: `resume:${item.mediaKind}:${item.mediaId}`, eyebrow: item.upNext ? tx('ÉPISODE SUIVANT', 'NEXT EPISODE') : tx('REPRENDRE', 'RESUME'),
+    title: item.title, meta: item.subtitle ? [item.subtitle] : [], imageUrl: item.imageUrl,
+    progress: !item.upNext && item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined,
+    primary: { label: item.upNext ? tx('Regarder', 'Watch') : tx('Reprendre', 'Resume'), icon: 'play', onPress: () => resume(item) },
+  });
+  // The hero follows the focus after a short pause, so moving fast along a row does not load every artwork.
+  const feature = (next: HomeFeature) => () => {
+    if (focusTimer.current) clearTimeout(focusTimer.current);
+    focusTimer.current = setTimeout(() => setFocused(next), 140);
+  };
+
+  const rows = homeLiveRows(stations, guide, choices.countries);
+  const featuredTile = featuredLiveTile(rows);
+  const firstWithArt = featuredMovies.find((item) => item.posterUrl || item.backdropUrl);
+  const initial: HomeFeature | null = featuredTile ? liveFeature(featuredTile)
+    : continueWatching[0] ? resumeFeature(continueWatching[0])
+    : firstWithArt ? mediaFeature('movie', firstWithArt, tx('À L’AFFICHE', 'NOW SHOWING'))
+    : rows.onNow[0] ? liveFeature(rows.onNow[0]) : null;
+  const hero = focused ?? initial;
   const showSuggestions = hasPersonalization || learnedSuggestions;
-  for (const [kind, item] of showSuggestions ? suggested : []) slides.push(mediaSlide(kind, item, tx('POUR VOUS', 'FOR YOU')));
-  if (slides.length < 3) for (const [kind, item] of [...movies.filter(withArt).slice(0, 2).map((item) => ['movie', item] as const), ...series.filter(withArt).slice(0, 2).map((item) => ['series', item] as const)]) slides.push(mediaSlide(kind, item, tx('NOUVEAU DANS VOS SOURCES', 'NEW IN YOUR SOURCES')));
-  const heroChannel = recent[0] ?? live[0];
-  if (!slides.length && heroChannel) slides.push({ key: `live:${heroChannel.id}`, eyebrow: tx('EN DIRECT', 'LIVE'), title: heroChannel.displayName, imageUrl: null,
-    description: tx('Le direct, les films et les séries de vos sources dans une seule expérience.', 'Live TV, movies and series from your sources in one experience.'),
-    primary: { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => play(heroChannel) } });
-  const heroSlides = slides.slice(0, 6);
-  return <Screen navigation><ScrollView contentContainerStyle={[styles.container, compact && styles.containerCompact]}>
-    {!loading && playlists.length > 0 ? <View style={styles.topBar}><Text accessibilityRole="header" style={styles.greeting}>{localGreeting(language)}</Text><SearchShortcut /></View> : <PageHeader eyebrow="NEXUSPLAYER" title={localGreeting(language)} subtitle={tx('Vos programmes. Vos langues. Votre moment.', 'Your shows. Your languages. Your moment.')} action={<SearchShortcut />} />}
-    {error && <Text accessibilityRole="alert" style={styles.heroDescription}>{tx('Actualisation impossible. Vos données locales restent conservées.', 'Unable to refresh. Your local data is preserved.')}</Text>}
-    {loading ? <LoadingSkeleton rows={5} /> : playlists.length === 0 ? <EmptyState icon="add-circle-outline" title={tx('Ajoutez votre première source', 'Add your first source')} detail={tx('Importez une playlist M3U ou connectez un abonnement Xtream Codes que vous êtes autorisé à utiliser.', 'Import an M3U playlist or connect an Xtream Codes subscription you are authorized to use.')} action={<ActionButton autoFocus icon="add" label={tx('Ajouter une source', 'Add a source')} onPress={() => router.push('/add-playlist')} />} /> : <>
-      <HeroCarousel autoFocus slides={heroSlides} />
-      {!hasPersonalization && <Panel style={styles.welcomePanel}><View style={styles.welcomeCopy}><Text style={styles.welcomeTitle}>{tx('Créez votre univers en moins d’une minute', 'Build your world in under a minute')}</Text><Text style={styles.heroDescription}>{tx('Choisissez vos sports, genres, langues et régions pour retrouver immédiatement ce que vous aimez.', 'Choose your sports, genres, languages and regions to instantly find what you love.')}</Text></View><ActionButton icon="sparkles-outline" label={tx('Personnaliser', 'Personalize')} onPress={() => router.push('/(tabs)/content-preferences' as Href)} /></Panel>}
-      {continueWatching.length > 0 && <ContentRail data={continueWatching} keyExtractor={(item) => `${item.mediaKind}:${item.mediaId}`} renderItem={({ item }) => <WideCard badge={item.upNext ? tx('Épisode suivant', 'Next episode') : null} imageUrl={item.imageUrl} onPress={() => resume(item)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined} subtitle={item.upNext ? item.subtitle : `${item.subtitle ? `${item.subtitle} · ` : ''}${tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}`} title={item.title} />} title={tx('Continuer à regarder', 'Continue watching')} />}
-      <LiveProgrammeRail cards={programmes.slice(0, 18)} width={compact ? 250 : 310} onPlay={(card) => { const station = stations.find((item) => item.id === card.stationId); if (station) playStation(station); }} />
-      {stations.length > 0 ? <ContentRail data={stations.slice(0, 18)} keyExtractor={(item) => item.id} renderItem={({ item }) => <LiveStationCard station={item} width={compact ? 170 : 240} onPress={() => playStation(item)} />} title={tx('Votre sélection TV', 'Your TV selection')} /> : <ContentRail data={forYou.length ? forYou : live} keyExtractor={(item) => item.id} renderItem={({ item }) => <ChannelTile channel={item} onPress={() => play(item)} />} title={tx('Vos chaînes', 'Your channels')} />}
-      {(hasPersonalization || learnedSuggestions) && suggestedMovies.length > 0 && <ContentRail data={suggestedMovies} keyExtractor={(item) => item.id} renderItem={({ item }) => <MediaPoster imageUrl={item.posterUrl} meta={item.genre ?? undefined} title={item.name} onPress={() => router.push({ pathname: '/media/[kind]/[id]', params: { kind: 'movie', id: item.id } })} />} title={tx('Films pour vous', 'Movies for you')} />}
-      {(hasPersonalization || learnedSuggestions) && suggestedSeries.length > 0 && <ContentRail data={suggestedSeries} keyExtractor={(item) => item.id} renderItem={({ item }) => <MediaPoster imageUrl={item.posterUrl} meta={item.genre ?? undefined} title={item.name} onPress={() => router.push({ pathname: '/media/[kind]/[id]', params: { kind: 'series', id: item.id } })} />} title={tx('Séries pour vous', 'Series for you')} />}
-      {because && <ContentRail data={because.items} keyExtractor={(item) => item.id} renderItem={({ item }) => <MediaPoster imageUrl={item.posterUrl} meta={item.genre ?? undefined} title={item.name} onPress={() => router.push({ pathname: '/media/[kind]/[id]', params: { kind: because.kind, id: item.id } })} />} title={tx(`Parce que vous avez regardé « ${because.title} »`, `Because you watched “${because.title}”`)} />}
-      {movies.length > 0 && <ContentRail data={movies} keyExtractor={(item) => item.id} renderItem={({ item }) => <MediaPoster badge={item.genre?.split(/[,/]/)[0]?.trim()} imageUrl={item.posterUrl} meta={[item.releaseYear, item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter(Boolean).join(' · ')} onPress={() => router.push({ pathname: '/media/[kind]/[id]', params: { kind: 'movie', id: item.id } })} title={item.name} />} title={tx('Films ajoutés récemment', 'Recently added movies')} />}
-      {series.length > 0 && <ContentRail data={series} keyExtractor={(item) => item.id} renderItem={({ item }) => <MediaPoster badge={item.genre?.split(/[,/]/)[0]?.trim()} imageUrl={item.posterUrl} meta={[item.releaseYear, item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter(Boolean).join(' · ')} onPress={() => router.push({ pathname: '/media/[kind]/[id]', params: { kind: 'series', id: item.id } })} title={item.name} />} title={tx('Séries ajoutées récemment', 'Recently added series')} />}
-      {recent.length > 0 && <ContentRail data={recent} keyExtractor={(item) => item.id} renderItem={({ item }) => <ChannelTile channel={item} onPress={() => play(item)} />} title={tx('Chaînes récentes', 'Recent channels')} />}
-      {favorites.length > 0 && <ContentRail data={favorites} keyExtractor={(item) => item.id} renderItem={({ item }) => <ChannelTile channel={item} onPress={() => play(item)} />} title={tx('Favoris', 'Favorites')} />}
-    </>}
+  const countryNames = choices.countries.slice(0, 2).map((code) => localizedCountryName(code, language));
+  const cardWidth = compact ? 160 : Platform.isTV ? layout.tvCard.medium + 24 : 240;
+  const posterWidth = compact ? 132 : Platform.isTV ? 140 : 168;
+  const gutter = compact ? 20 : spacing.xl;
+  const liveRow = (items: LiveTile[], title: string, subtitle?: string | null) => items.length > 0 && <ContentRail data={items} keyExtractor={(item) => item.station.id} subtitle={subtitle}
+    renderItem={({ item }) => <LiveNowCard now={clock} onFocus={feature(liveFeature(item))} onPress={() => playStation(item.station)} tile={item} width={cardWidth} />} title={title} />;
+  const posterRow = (kind: 'movie' | 'series', items: (Movie | Series)[], title: string, eyebrow: string) => items.length > 0 && <ContentRail data={items} keyExtractor={(item) => item.id}
+    renderItem={({ item }) => <MediaPoster badge={item.genre?.split(/[,/]/)[0]?.trim()} imageUrl={item.posterUrl} meta={[plausibleYear(item.releaseYear), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter(Boolean).join(' · ')}
+      onFocus={feature(mediaFeature(kind, item, eyebrow))} onPress={() => openMedia(kind, item.id)} title={item.name} width={posterWidth} />} title={title} />;
+
+  // On TV the featured item stays at the top while the rows scroll under it: it follows the focus, so
+  // it has to stay in sight. Touch screens scroll it away with the rest.
+  const pinned = Platform.isTV && !loading && playlists.length > 0 && hero !== null;
+  return <Screen navigation>
+    {pinned && <HomeHero autoFocus feature={hero} inset={gutter} />}
+    <ScrollView contentContainerStyle={[styles.container, { padding: gutter }, pinned && styles.pinnedRows]}>
+    {loading ? <><PageHeader title={localGreeting(language)} action={<SearchShortcut />} /><LoadingSkeleton rows={5} /></>
+      : playlists.length === 0 ? <><PageHeader eyebrow="NEXUSPLAYER" title={localGreeting(language)} subtitle={tx('Vos programmes. Vos langues. Votre moment.', 'Your shows. Your languages. Your moment.')} action={<SearchShortcut />} />
+        <EmptyState icon="add-circle-outline" title={tx('Ajoutez votre première source', 'Add your first source')} detail={tx('Importez une playlist M3U ou connectez un abonnement Xtream Codes que vous êtes autorisé à utiliser.', 'Import an M3U playlist or connect an Xtream Codes subscription you are authorized to use.')} action={<ActionButton autoFocus icon="add" label={tx('Ajouter une source', 'Add a source')} onPress={() => router.push('/add-playlist')} />} /></>
+      : <>
+        {compact && <View style={styles.topBar}><Text accessibilityRole="header" style={styles.greeting}>{localGreeting(language)}</Text><SearchShortcut /></View>}
+        {error && <Text accessibilityRole="alert" style={styles.notice}>{tx('Actualisation impossible. Vos données locales restent conservées.', 'Unable to refresh. Your local data is preserved.')}</Text>}
+        {hero && !pinned && <HomeHero autoFocus bleed={compact ? 0 : gutter} feature={hero} />}
+        {liveRow(rows.onNow, tx('En direct maintenant', 'On now'), rows.onNow.some((item) => item.station.isFavorite) ? tx('Vos favoris d’abord', 'Your favorites first') : null)}
+        {stations.length === 0 && fallbackChannels.length > 0 && <ContentRail data={fallbackChannels} keyExtractor={(item) => item.id} renderItem={({ item }) => <ChannelTile channel={item} onPress={() => play(item)} />} title={tx('Vos chaînes', 'Your channels')} />}
+        {continueWatching.length > 0 && <ContentRail data={continueWatching} keyExtractor={(item) => `${item.mediaKind}:${item.mediaId}`} renderItem={({ item }) => <WideCard badge={item.upNext ? tx('Épisode suivant', 'Next episode') : null} imageUrl={item.imageUrl} onFocus={feature(resumeFeature(item))} onPress={() => resume(item)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined} subtitle={item.upNext ? item.subtitle : `${item.subtitle ? `${item.subtitle} · ` : ''}${tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}`} title={item.title} />} title={tx('Reprendre', 'Continue watching')} />}
+        {!hasPersonalization && <Panel style={styles.welcomePanel}><View style={styles.welcomeCopy}><Text style={styles.welcomeTitle}>{tx('Créez votre univers en moins d’une minute', 'Build your world in under a minute')}</Text><Text style={styles.notice}>{tx('Choisissez vos sports, genres, langues et pays : l’accueil met en avant leurs chaînes et leurs programmes.', 'Choose your sports, genres, languages and countries: home puts their channels and programmes first.')}</Text></View><ActionButton icon="sparkles-outline" label={tx('Personnaliser', 'Personalize')} onPress={() => router.push('/(tabs)/content-preferences' as Href)} /></Panel>}
+        {liveRow(rows.sport, tx('Sport en direct', 'Live sport'))}
+        {liveRow(rows.mine, tx('Mes chaînes', 'My channels'))}
+        {liveRow(rows.fromHome, countryNames.length ? tx(`Chaînes : ${countryNames.join(', ')}`, `Channels: ${countryNames.join(', ')}`) : tx('Chaînes de vos pays', 'Channels from your countries'))}
+        {showSuggestions && posterRow('movie', suggestedMovies, tx('Films pour vous', 'Movies for you'), tx('FILM · POUR VOUS', 'MOVIE · FOR YOU'))}
+        {showSuggestions && posterRow('series', suggestedSeries, tx('Séries pour vous', 'Series for you'), tx('SÉRIE · POUR VOUS', 'SERIES · FOR YOU'))}
+        {because && posterRow(because.kind, because.items, tx(`Parce que vous avez regardé « ${because.title} »`, `Because you watched “${because.title}”`), tx('DANS LA MÊME VEINE', 'MORE LIKE THIS'))}
+        {posterRow('movie', featuredMovies, tx('Films à l’affiche', 'Movies now showing'), tx('FILM · À L’AFFICHE', 'MOVIE · NOW SHOWING'))}
+        {posterRow('series', featuredSeries, tx('Séries à découvrir', 'Series to discover'), tx('SÉRIE · À DÉCOUVRIR', 'SERIES · TO DISCOVER'))}
+      </>}
   </ScrollView></Screen>;
 }
 
-const styles = StyleSheet.create({ topBar: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between' }, greeting: { color: colors.text, fontSize: Platform.isTV ? 30 : 24, fontWeight: '900', letterSpacing: -0.6 }, container: { gap: spacing.xl, padding: spacing.xl, paddingBottom: 96 }, containerCompact: { gap: spacing.lg, padding: 20, paddingBottom: 96 }, welcomePanel: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.accentDeep, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, justifyContent: 'space-between' }, welcomeCopy: { flex: 1, minWidth: 220 }, welcomeTitle: { color: colors.text, fontSize: 20, fontWeight: '900' }, heroDescription: { color: colors.textMuted, fontSize: 16, lineHeight: 23, marginBottom: spacing.lg, marginTop: spacing.sm } });
+const styles = StyleSheet.create({
+  container: { gap: spacing.xl, paddingBottom: 96 },
+  pinnedRows: { paddingTop: spacing.sm },
+  topBar: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between' },
+  greeting: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700', letterSpacing: -0.4 },
+  notice: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 23, marginTop: spacing.sm },
+  welcomePanel: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.accentDeep, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, justifyContent: 'space-between' },
+  welcomeCopy: { flex: 1, minWidth: 220 },
+  welcomeTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
+});

@@ -16,36 +16,27 @@ export type HeroSlide = {
   imageUrl?: string | null; progress?: number; primary: Action; secondary?: Action;
 };
 
-const ROTATION_MS = 8000;
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 /**
- * Full-width showcase of a few titles. It rotates on its own only while none of its buttons has
- * the focus, so a TV remote never sees the title change under the button it is about to press;
- * there, the arrows step through the titles instead.
+ * Full-width showcase of a few titles. It never changes on a timer: on TV the arrows step through
+ * the titles, elsewhere the dots.
  */
 export function HeroCarousel({ slides, autoFocus = false }: { slides: HeroSlide[]; autoFocus?: boolean }) {
   const { tx } = useI18n();
   const { width } = useWindowDimensions();
   const compact = !Platform.isTV && width < 700;
   const [index, setIndex] = useState(0);
-  const [focused, setFocused] = useState(0);
   const [fade] = useState(() => new Animated.Value(1));
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
   const count = slides.length;
   const current = slides[Math.min(index, Math.max(0, count - 1))];
-  useEffect(() => {
-    if (count < 2 || focused > 0) return;
-    const timer = setInterval(() => setIndex((value) => (value + 1) % count), ROTATION_MS);
-    return () => clearInterval(timer);
-  }, [count, focused]);
   useEffect(() => {
     fade.setValue(0.25);
     Animated.timing(fade, { duration: motion.screen, toValue: 1, useNativeDriver: true }).start();
   }, [current?.key, fade]);
   if (!current) return null;
   const step = (delta: number) => setIndex((value) => (value + delta + count) % count);
-  const focus = { onBlur: () => setFocused((value) => Math.max(0, value - 1)), onFocus: () => setFocused((value) => value + 1) };
   const meta = (current.meta ?? []).filter((item): item is string => Boolean(item));
   return <View accessibilityLabel={tx(`À la une, ${index + 1} sur ${count}`, `Featured, ${index + 1} of ${count}`)} style={[styles.hero, compact && styles.heroCompact]}>
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: fade }]}>
@@ -61,25 +52,25 @@ export function HeroCarousel({ slides, autoFocus = false }: { slides: HeroSlide[
       {!!current.description && <Text numberOfLines={compact ? 3 : 3} style={styles.description}>{current.description}</Text>}
       {current.progress !== undefined && current.progress > 0 && <View accessibilityLabel={tx(`Vu à ${Math.round(current.progress * 100)} %`, `${Math.round(current.progress * 100)}% watched`)} style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.min(100, Math.round(current.progress * 100))}%` }]} /></View>}
       <View style={styles.actions}>
-        <ActionButton autoFocus={autoFocus} icon={current.primary.icon} label={current.primary.label} onPress={current.primary.onPress} {...focus} />
-        {current.secondary && <ActionButton icon={current.secondary.icon} label={current.secondary.label} onPress={current.secondary.onPress} variant="secondary" {...focus} />}
+        <ActionButton autoFocus={autoFocus} icon={current.primary.icon} label={current.primary.label} onPress={current.primary.onPress} />
+        {current.secondary && <ActionButton icon={current.secondary.icon} label={current.secondary.label} onPress={current.secondary.onPress} variant="secondary" />}
       </View>
     </Animated.View>
     {/* Position in the showcase; on TV the arrows beside it are how the remote changes title. */}
     {count > 1 && <View style={[styles.pager, compact && styles.pagerCompact]}>
-      {Platform.isTV && <ActionButton accessibilityLabel={tx('Titre précédent', 'Previous title')} icon="chevron-back" label="" onPress={() => step(-1)} style={styles.arrow} variant="secondary" {...focus} />}
+      {Platform.isTV && <ActionButton accessibilityLabel={tx('Titre précédent', 'Previous title')} icon="chevron-back" label="" onPress={() => step(-1)} style={styles.arrow} variant="secondary" />}
       <View style={styles.dots}>{slides.map((slide, position) => <Pressable accessibilityLabel={tx(`Afficher ${slide.title}`, `Show ${slide.title}`)} accessibilityRole="button" accessibilityState={{ selected: position === index }} focusable={false} hitSlop={14} key={slide.key} onPress={() => setIndex(position)} style={[styles.dot, position === index && styles.dotActive]} />)}</View>
-      {Platform.isTV && <ActionButton accessibilityLabel={tx('Titre suivant', 'Next title')} icon="chevron-forward" label="" onPress={() => step(1)} style={styles.arrow} variant="secondary" {...focus} />}
+      {Platform.isTV && <ActionButton accessibilityLabel={tx('Titre suivant', 'Next title')} icon="chevron-forward" label="" onPress={() => step(1)} style={styles.arrow} variant="secondary" />}
     </View>}
   </View>;
 }
 
 /** Landscape card (16:9) for titles in progress, with the part already watched. */
-export function WideCard({ title, subtitle, imageUrl, badge, progress, onPress, focusKey }: { title: string; subtitle?: string | null; imageUrl: string | null; badge?: string | null; progress?: number; onPress: () => void; focusKey?: string }) {
+export function WideCard({ title, subtitle, imageUrl, badge, progress, onPress, onFocus, focusKey }: { title: string; subtitle?: string | null; imageUrl: string | null; badge?: string | null; progress?: number; onPress: () => void; onFocus?: () => void; focusKey?: string }) {
   const { width } = useWindowDimensions();
   const [failed, setFailed] = useState(false);
   const cardWidth = Platform.isTV ? 360 : width < 420 ? 260 : 300;
-  return <FocusableCard accessibilityLabel={[title, subtitle, badge].filter(Boolean).join(', ')} focusKey={focusKey ?? `wide:${title}:${subtitle ?? ''}`} onPress={onPress} style={[styles.wide, { width: cardWidth }]}>
+  return <FocusableCard accessibilityLabel={[title, subtitle, badge].filter(Boolean).join(', ')} focusKey={focusKey ?? `wide:${title}:${subtitle ?? ''}`} onFocus={onFocus} onPress={onPress} style={[styles.wide, { width: cardWidth }]}>
     <View style={styles.wideArt}>
       {imageUrl && !failed ? <Image accessible={false} onError={() => setFailed(true)} contentFit="cover" source={{ uri: imageUrl }} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, styles.wideFallback]}><Ionicons color={colors.textMuted} name="film-outline" size={36} /></View>}
       <LinearGradient colors={['rgba(11,13,18,0)', 'rgba(11,13,18,0.92)']} locations={[0.4, 1]} pointerEvents="none" style={StyleSheet.absoluteFill} />

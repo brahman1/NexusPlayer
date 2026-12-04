@@ -419,6 +419,9 @@ export class AggregationRepository {
     const ranked = filter.canonicalIds?.slice(0, 200) ?? null;
     if (ranked) { clauses.push(ranked.length ? `c.id IN(${ranked.map(() => '?').join(',')})` : '0'); params.push(...ranked); }
     if (filter.year) { clauses.push('c.release_year=?'); params.push(filter.year); }
+    // Latest first: a year still to come is a title (`Death Race 2050`), not a release. Filtering keeps
+    // the `canonical_kind_recent` index usable, where an expression in ORDER BY would sort every identity.
+    if (filter.recent) clauses.push(`(c.release_year IS NULL OR c.release_year<=${new Date().getFullYear() + 1})`);
     if (filter.unclassified) clauses.push(`EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id='other')`);
     const sourceConditions = [filter.availability === 'all' ? '1=1' : filter.availability === 'unavailable' ? `s.available=0 AND NOT EXISTS(SELECT 1 FROM aggregation_sources online WHERE online.canonical_id=s.canonical_id AND online.available=1)` : 's.available=1'];
     if (filter.sourceId) { sourceConditions.push('s.playlist_id=?'); params.push(filter.sourceId); }

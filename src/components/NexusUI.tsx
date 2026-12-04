@@ -39,8 +39,8 @@ export function SectionTitle({ children, action }: PropsWithChildren<{ action?: 
   return <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>{children}</Text>{action && <View style={styles.sectionAction}>{action}</View>}</View>;
 }
 
-export function ContentRail<T>({ data, keyExtractor, renderItem, title }: { data: T[]; keyExtractor: (item: T) => string; renderItem: ({ item, index }: { item: T; index: number }) => ReactNode; title: string }) {
-  return <View style={styles.rail}><SectionTitle>{title}</SectionTitle><FlatList contentContainerStyle={styles.railContent} data={data} horizontal keyExtractor={keyExtractor} renderItem={(info) => <>{renderItem(info)}</>} showsHorizontalScrollIndicator={false} /></View>;
+export function ContentRail<T>({ data, keyExtractor, renderItem, title, subtitle }: { data: T[]; keyExtractor: (item: T) => string; renderItem: ({ item, index }: { item: T; index: number }) => ReactNode; title: string; subtitle?: string | null }) {
+  return <View style={styles.rail}><SectionTitle action={subtitle ? <Text numberOfLines={1} style={styles.railSubtitle}>{subtitle}</Text> : undefined}>{title}</SectionTitle><FlatList contentContainerStyle={styles.railContent} data={data} horizontal keyExtractor={keyExtractor} renderItem={(info) => <>{renderItem(info)}</>} showsHorizontalScrollIndicator={false} /></View>;
 }
 
 export function Panel({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) { return <View style={[styles.panel, style]}>{children}</View>; }
@@ -63,5 +63,5 @@ const styles = StyleSheet.create({
   emptyTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '800', textAlign: 'center' }, emptyDetail: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 24, marginBottom: spacing.lg, marginTop: spacing.sm, maxWidth: 560, textAlign: 'center' },
   skeletonList: { gap: spacing.sm }, skeleton: { backgroundColor: colors.surfaceRaised, borderRadius: radii.md, height: Platform.isTV ? 76 : 64 },
   sectionHeading: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'space-between' }, sectionTitle: { color: colors.text, flexShrink: 1, fontSize: textScale.sectionTitle, fontWeight: '800' }, sectionAction: { flexShrink: 1 },
-  rail: { gap: spacing.md }, railContent: { gap: spacing.md, paddingRight: spacing.xl }, panel: { backgroundColor: 'rgba(21,25,34,0.94)', borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, padding: spacing.lg },
+  rail: { gap: spacing.md }, railSubtitle: { color: colors.textMuted, fontSize: textScale.label }, railContent: { gap: spacing.md, paddingRight: spacing.xl }, panel: { backgroundColor: 'rgba(21,25,34,0.94)', borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, padding: spacing.lg },
 });

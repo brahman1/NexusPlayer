@@ -10,26 +10,16 @@ describe('Showcase', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  it('rotates titles on its own and plays the one shown', async () => {
+  it('plays the title shown and never changes it on a timer', async () => {
     const play = jest.fn();
     const view = await render(<HeroCarousel slides={[slide('Inception', play), slide('Dune')]} />);
     expect(view.getByText('Inception')).toBeTruthy();
     expect(view.getByText('2010  ·  Action')).toBeTruthy();
     await fireEvent.press(view.getByLabelText('Regarder Inception'));
     expect(play).toHaveBeenCalledTimes(1);
-    await act(async () => { jest.advanceTimersByTime(8000); });
-    expect(view.getByText('Dune')).toBeTruthy();
-    await view.unmount();
-  });
-
-  it('never changes the title under a focused button', async () => {
-    const view = await render(<HeroCarousel slides={[slide('Inception'), slide('Dune')]} />);
-    await fireEvent(view.getByLabelText('Regarder Inception'), 'focus', {});
-    await act(async () => { jest.advanceTimersByTime(20000); });
+    await act(async () => { jest.advanceTimersByTime(60000); });
     expect(view.getByText('Inception')).toBeTruthy();
-    await fireEvent(view.getByLabelText('Regarder Inception'), 'blur', {});
-    await act(async () => { jest.advanceTimersByTime(8000); });
-    expect(view.getByText('Dune')).toBeTruthy();
+    expect(view.queryByText('Dune')).toBeNull();
     await view.unmount();
   });
 

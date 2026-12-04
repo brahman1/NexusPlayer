@@ -61,6 +61,22 @@ export class DiscoveryRepository {
   async series(limit = 100) { if (await aggregationRepository.ready()) return (await aggregationRepository.mediaRows<SeriesRow>('series', {}, limit)).map(series);return(await legacyList<SeriesRow>('series','series','m.sort_name COLLATE NOCASE',limit)).map(series); }
   async recentMovies(limit = 24) { if(await aggregationRepository.ready())return(await aggregationRepository.mediaRows<MovieRow>('movie',{recent:true},limit)).map(movie);return(await legacyList<MovieRow>('movies','movie',"COALESCE(m.added_at,'') DESC,m.rowid DESC",limit)).map(movie); }
   async recentSeries(limit = 24) { if(await aggregationRepository.ready())return(await aggregationRepository.mediaRows<SeriesRow>('series',{recent:true},limit)).map(series);return(await legacyList<SeriesRow>('series','series',"COALESCE(m.added_at,'') DESC,m.rowid DESC",limit)).map(series); }
+  /**
+   * Latest titles, those with a copy in `language` first (that copy opens). The language is checked
+   * on the latest identities only: filtering the whole catalog by it reads every source.
+   */
+  async featured(kind: 'movie' | 'series', language: string, limit = 18): Promise<(Movie | Series)[]> {
+    if (!(await aggregationRepository.ready())) return kind === 'movie' ? this.recentMovies(limit) : this.recentSeries(limit);
+    const latest = (await aggregationRepository.catalogPage(kind, { recent: true }, 0, limit * 5, false)).items;
+    if (!latest.length) return [];
+    const db = await getDatabase();
+    const ids = latest.map((item) => item.canonicalId);
+    const spoken = new Set((await db.getAllAsync<{ id: string }>(`SELECT DISTINCT canonical_id AS id FROM aggregation_sources
+      WHERE canonical_id IN (${ids.map(() => '?').join(',')}) AND available=1 AND language=?`, ...ids, language)).map((row) => row.id));
+    const chosen = [...ids.filter((id) => spoken.has(id)), ...ids.filter((id) => !spoken.has(id))].slice(0, limit);
+    const rows = await aggregationRepository.mediaRows<MovieRow>(kind, { canonicalIds: chosen }, limit);
+    return rows.map((row) => kind === 'movie' ? movie(row) : series(row as SeriesRow));
+  }
   async recommendedMovies(themes: ContentThemeId[], countries: string[], limit = 18) {
     if (await aggregationRepository.ready()) return (await aggregationRepository.mediaRows<MovieRow>('movie', {preferredThemes:themes,preferredCountries:countries}, limit)).map(movie);
     const db = await getDatabase(); const order = recommendationOrder(themes, countries);

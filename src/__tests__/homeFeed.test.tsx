@@ -1,0 +1,100 @@
+import { render } from '@testing-library/react-native';
+
+import { HomeHero, type HomeFeature } from '../components/HomeHero';
+import { LiveNowCard } from '../components/LiveNowCard';
+import { guideNowNext, type StationGuide } from '../repositories/LiveProgrammeRepository';
+import { airedShare, featuredLiveTile, homeLiveRows, plausibleYear } from '../services/homeFeed';
+import type { LiveStation } from '../services/liveCatalog';
+import { getDatabase } from '../storage/database';
+
+jest.mock('../storage/database', () => ({ getDatabase: jest.fn() }));
+jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: () => null }));
+jest.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
+
+const station = (id: string, extra: Partial<LiveStation> = {}): LiveStation => ({
+  id, name: id.toUpperCase(), network: null, theme: 'general', country: null, logoUrl: null, searchText: id, sortKey: id,
+  isFavorite: false, lastWatchedAt: null,
+  variants: [{ id: `${id}-hd`, playlistId: 's', sourceName: '', categoryName: '', name: id, tvgId: null, tvgName: null, logoUrl: null, country: null, language: null, isFavorite: false, lastWatchedAt: null, quality: 'hd', displayName: id, searchText: id }],
+  ...extra,
+});
+const slot = (title: string, startsAt = '2026-12-04T20:00:00.000Z', endsAt = '2026-12-04T21:00:00.000Z') => ({ title, description: null, startsAt, endsAt });
+const onAir = (title: string): StationGuide => ({ now: slot(title), next: null });
+
+describe('home live rows', () => {
+  const ranked = [
+    station('tf1', { country: 'FR' }),
+    station('bein', { theme: 'sports', country: 'QA' }),
+    station('echourouk', { country: 'DZ', lastWatchedAt: '2026-12-01T20:00:00Z' }),
+    station('canal-algerie', { country: 'DZ', isFavorite: true }),
+    station('rmc', { theme: 'sports', country: 'FR', lastWatchedAt: '2026-12-03T20:00:00Z' }),
+  ];
+  const guide = new Map([['bein', onAir('Ligue 1')], ['echourouk', onAir('Journal')]]);
+  const rows = homeLiveRows(ranked, guide, ['DZ']);
+  const ids = (items: { station: LiveStation }[]) => items.map((item) => item.station.id);
+
+  it('puts favorites first, then what is on air, then the rest, keeping the ranking', () => {
+    expect(ids(rows.onNow)).toEqual(['canal-algerie', 'bein', 'echourouk', 'tf1', 'rmc']);
+    expect(rows.onNow[1]?.now?.title).toBe('Ligue 1');
+    expect(rows.onNow[0]?.now).toBeNull();
+  });
+
+  it('builds the sport, my channels and home country rows', () => {
+    expect(ids(rows.sport)).toEqual(['bein', 'rmc']);
+    expect(ids(rows.mine)).toEqual(['canal-algerie', 'rmc', 'echourouk']);
+    expect(ids(rows.fromHome)).toEqual(['echourouk', 'canal-algerie']);
+    expect(homeLiveRows(ranked, guide, []).fromHome).toEqual([]);
+  });
+
+  it('features a programme on air, on a favorite before sport', () => {
+    expect(featuredLiveTile(rows)?.station.id).toBe('bein');
+    const favoriteOnAir = homeLiveRows(ranked, new Map([...guide, ['canal-algerie', onAir('Match')]]), []);
+    expect(featuredLiveTile(favoriteOnAir)?.now?.title).toBe('Match');
+    expect(featuredLiveTile(homeLiveRows(ranked, new Map(), []))).toBeNull();
+  });
+
+  it('measures the aired share and drops release years still to come', () => {
+    expect(airedShare(slot('x'), Date.parse('2026-12-04T20:15:00Z'))).toBeCloseTo(0.25);
+    expect(airedShare(slot('x'), Date.parse('2026-12-04T22:00:00Z'))).toBe(1);
+    expect(plausibleYear(2050, new Date('2026-12-04'))).toBeNull();
+    expect(plausibleYear(2027, new Date('2026-12-04'))).toBe(2027);
+    expect(plausibleYear(1994)).toBe(1994);
+  });
+});
+
+describe('guide now and next', () => {
+  it('reads both in one query and pairs them by station', async () => {
+    const getAllAsync = jest.fn().mockResolvedValue([
+      { channelId: 'tf1-hd', ...slot('Journal', '2026-12-04T19:30:00.000Z', '2026-12-04T20:10:00.000Z') },
+      { channelId: 'tf1-hd', ...slot('Film', '2026-12-04T20:10:00.000Z', '2026-12-04T22:00:00.000Z') },
+      { channelId: 'tf1-hd', ...slot('Magazine', '2026-12-04T22:00:00.000Z', '2026-12-04T23:00:00.000Z') },
+      { channelId: 'bein-hd', ...slot('Avant-match', '2026-12-04T20:30:00.000Z', '2026-12-04T20:45:00.000Z') },
+    ]);
+    jest.mocked(getDatabase).mockResolvedValue({ getAllAsync } as never);
+    const guide = await guideNowNext([station('tf1'), station('bein')], new Date('2026-12-04T20:00:00.000Z'));
+    expect(getAllAsync).toHaveBeenCalledTimes(1);
+    expect(guide.get('tf1')?.now?.title).toBe('Journal');
+    expect(guide.get('tf1')?.next?.title).toBe('Film');
+    expect(guide.get('bein')).toEqual({ now: null, next: expect.objectContaining({ title: 'Avant-match' }) });
+    expect(await guideNowNext([])).toEqual(new Map());
+  });
+});
+
+describe('home cards', () => {
+  it('names the channel and says when the guide has nothing', async () => {
+    const view = await render(<LiveNowCard now={Date.parse('2026-12-04T20:30:00Z')} onPress={jest.fn()} tile={{ station: station('tf1'), now: null, next: null }} width={220} />);
+    expect(view.getByText('Programme non communiqué')).toBeTruthy();
+    expect(view.getAllByText('TF1').length).toBeGreaterThan(0);
+    await view.unmount();
+  });
+
+  it('shows the live badge, the programme and what follows', async () => {
+    const feature: HomeFeature = { key: 'live:bein', live: true, eyebrow: 'BEIN · Sport', title: 'Ligue 1', meta: ['20:45 – 22:45', 'Reste 52 min'], progress: 0.5,
+      note: 'À suivre : Débrief à 22:45', primary: { label: 'Regarder en direct', icon: 'play', onPress: jest.fn() } };
+    const view = await render(<HomeHero feature={feature} />);
+    expect(view.getByText('● EN DIRECT')).toBeTruthy();
+    expect(view.getByText('Ligue 1')).toBeTruthy();
+    expect(view.getByText('À suivre : Débrief à 22:45')).toBeTruthy();
+    expect(view.getByLabelText('Regarder en direct')).toBeTruthy();
+    await view.unmount();
+  });
+});
