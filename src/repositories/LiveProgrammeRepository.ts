@@ -58,3 +58,48 @@ export async function guideNowNext(stations: LiveStation[], at = new Date(), lim
   }
   return guide;
 }
+
+const guideKey = (variant: { tvgId: string | null; tvgName: string | null; name: string }) =>
+  variant.tvgId?.trim() || variant.tvgName?.trim() || variant.name;
+
+/**
+ * The programmes of each station between `from` and `to` (any overlap), in start order. The guide
+ * of a station is the one of its first variants that has one.
+ */
+export async function guideBetween(stations: LiveStation[], from: Date, to: Date, limit = 120): Promise<Map<string, GuideSlot[]>> {
+  const candidates = stations.slice(0, limit);
+  const ids = candidates.flatMap((station) => station.variants.slice(0, 2).map((variant) => variant.id));
+  const schedule = new Map<string, GuideSlot[]>();
+  if (!ids.length) return schedule;
+  const stationByChannel = new Map(candidates.flatMap((station) => station.variants.map((variant) => [variant.id, station.id] as const)));
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<GuideSlot & { channelId: string }>(`SELECT ch.id AS channelId, ep.title, ep.description,
+    ep.starts_at AS startsAt, ep.ends_at AS endsAt
+    FROM channels ch JOIN epg_programmes ep ON ep.playlist_id = ch.playlist_id
+    AND ep.channel_tvg_id = COALESCE(NULLIF(ch.tvg_id,''),NULLIF(ch.tvg_name,''),ch.name)
+    WHERE ch.id IN (${ids.map(() => '?').join(',')}) AND ep.ends_at > ? AND ep.starts_at < ?
+    ORDER BY ep.starts_at`, ...ids, from.toISOString(), to.toISOString());
+  const source = new Map<string, string>();
+  for (const { channelId, ...slot } of rows) {
+    const stationId = stationByChannel.get(channelId);
+    if (!stationId) continue;
+    // Two variants of a station may carry the same guide: keep the first variant's.
+    if ((source.get(stationId) ?? channelId) !== channelId) continue;
+    source.set(stationId, channelId);
+    const slots = schedule.get(stationId) ?? [];
+    slots.push(slot);
+    schedule.set(stationId, slots);
+  }
+  for (const station of candidates) if (!schedule.has(station.id)) schedule.set(station.id, []);
+  return schedule;
+}
+
+/** The stations that have guide data between `from` and `to`, in the given order. */
+export async function stationsWithGuide(stations: LiveStation[], from: Date, to: Date): Promise<LiveStation[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ playlistId: string; key: string }>(`SELECT DISTINCT playlist_id AS playlistId, channel_tvg_id AS key
+    FROM epg_programmes WHERE ends_at > ? AND starts_at < ?`, from.toISOString(), to.toISOString());
+  const keys = new Set(rows.map((row) => `${row.playlistId}\u0001${row.key}`));
+  if (!keys.size) return [];
+  return stations.filter((station) => station.variants.some((variant) => keys.has(`${variant.playlistId}\u0001${guideKey(variant)}`)));
+}

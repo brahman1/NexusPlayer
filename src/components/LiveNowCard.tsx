@@ -22,16 +22,21 @@ export function AiredBar({ share, style }: { share: number; style?: object }) {
 
 /**
  * A channel on air: its logo (or name) on a neutral card, then the programme, its time and how much
- * of it has aired. Without guide data the card still names the channel and says so.
+ * of it has aired. Without guide data the card still names the channel and says so; while the guide
+ * is being read (`loading`) it says nothing yet. `showNext` adds what follows.
  */
-export function LiveNowCard({ tile, width, now, onPress, onFocus }: { tile: LiveTile; width: number; now: number; onPress: () => void; onFocus?: () => void }) {
+export function LiveNowCard({ tile, width, now, onPress, onFocus, onLongPress, autoFocus, loading = false, showNext = false }: {
+  tile: LiveTile; width: number; now: number; onPress: () => void; onFocus?: () => void; onLongPress?: () => void;
+  autoFocus?: boolean; loading?: boolean; showNext?: boolean;
+}) {
   const { language, tx } = useI18n();
   const [failedLogo, setFailedLogo] = useState<string | null>(null);
   const { station, now: slot } = tile;
-  const title = slot?.title ?? tx('Programme non communiqué', 'No programme information');
+  const title = slot?.title ?? (loading ? ' ' : tx('Programme non communiqué', 'No programme information'));
+  const next = showNext && tile.next ? tx(`Ensuite ${new Date(tile.next.startsAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })} · ${tile.next.title}`, `Next ${new Date(tile.next.startsAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })} · ${tile.next.title}`) : null;
   const time = slot ? slotTime(slot, language) : null;
   const logo = station.logoUrl && station.logoUrl !== failedLogo ? station.logoUrl : null;
-  return <FocusableCard accessibilityLabel={[station.name, title, time].filter(Boolean).join(', ')} accessibilityRole="button" focusKey={`live:${station.id}`} onFocus={onFocus} onPress={onPress} style={[styles.card, { width }]}>
+  return <FocusableCard accessibilityLabel={[station.name, title, time, next].filter(Boolean).join(', ')} accessibilityRole="button" autoFocus={autoFocus} focusKey={`live:${station.id}`} onFocus={onFocus} onLongPress={onLongPress} onPress={onPress} style={[styles.card, { width }]}>
     <View style={[styles.art, { height: Math.round(width * 0.5) }]}>
       {logo ? <Image accessible={false} contentFit="contain" onError={() => setFailedLogo(logo)} source={{ uri: logo }} style={styles.logo} />
         : <Text numberOfLines={2} style={styles.name}>{station.name}</Text>}
@@ -41,6 +46,7 @@ export function LiveNowCard({ tile, width, now, onPress, onFocus }: { tile: Live
       <Text numberOfLines={1} style={[styles.title, !slot && styles.unknown]}>{title}</Text>
       <Text numberOfLines={1} style={styles.meta}>{[station.name, time].filter(Boolean).join(' · ')}</Text>
       {slot && <AiredBar share={airedShare(slot, now)} />}
+      {next && <Text numberOfLines={1} style={styles.meta}>{next}</Text>}
     </View>
   </FocusableCard>;
 }
