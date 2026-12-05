@@ -10,7 +10,38 @@ type ChannelRow = { id: string; playlist_id: string; category_id: string | null;
 type MovieRow = { id: string; playlist_id: string; category_id: string | null; name: string; display_name: string; stream_url: string; poster_url: string | null; plot: string | null; release_year: number | null; genre: string | null; rating: number | null; backdrop_url: string | null; added_at: string | null; is_favorite: number };
 type SeriesRow = { id: string; playlist_id: string; category_id: string | null; name: string; display_name: string; poster_url: string | null; plot: string | null; release_year: number | null; genre: string | null; rating: number | null; backdrop_url: string | null; added_at: string | null; is_favorite: number };
 export type GuideItem = { channelId: string; channelName: string; logoUrl: string | null; title: string; startsAt: string; endsAt: string };
-export type SearchResult = { id: string; kind: 'channel' | 'programme' | 'movie' | 'series' | 'episode'; title: string; subtitle: string | null };
+/** `imageUrl`: poster or channel logo. For a programme, `channelId` is the channel that airs it, when known. */
+export type SearchResult = { id: string; kind: 'channel' | 'programme' | 'movie' | 'series' | 'episode'; title: string; subtitle: string | null; imageUrl?: string | null; channelId?: string | null };
+
+type Lookup = { getAllAsync<T>(sql: string, ...params: string[]): Promise<T[]> };
+
+/**
+ * Adds the artwork the search screen shows: posters for films and series, logos for channels, and for
+ * a programme the channel that airs it (name and logo) instead of the guide's channel id.
+ */
+export async function withArtwork(db: Lookup, results: SearchResult[]): Promise<SearchResult[]> {
+  const ids = (kind: SearchResult['kind']) => [...new Set(results.filter((result) => result.kind === kind).map((result) => result.id))];
+  const marks = (list: string[]) => list.map(() => '?').join(',');
+  const images = async (table: 'movies' | 'series' | 'channels', column: 'poster_url' | 'logo_url', list: string[]) => list.length
+    ? new Map((await db.getAllAsync<{ id: string; image: string | null }>(`SELECT id, ${column} AS image FROM ${table} WHERE id IN (${marks(list)})`, ...list)).map((row) => [row.id, row.image]))
+    : new Map<string, string | null>();
+  const guideIds = [...new Set(results.filter((result) => result.kind === 'programme' && result.subtitle).map((result) => result.subtitle!))];
+  const [movies, series, channels, airing] = await Promise.all([
+    images('movies', 'poster_url', ids('movie')), images('series', 'poster_url', ids('series')), images('channels', 'logo_url', ids('channel')),
+    guideIds.length ? db.getAllAsync<{ tvgId: string; id: string; name: string; logo: string | null }>(`SELECT tvg_id AS tvgId, MIN(id) AS id, name, logo_url AS logo FROM channels WHERE tvg_id IN (${marks(guideIds)}) GROUP BY tvg_id`, ...guideIds) : Promise.resolve([]),
+  ]);
+  const stations = new Map(airing.map((row) => [row.tvgId, row]));
+  return results.map((result) => {
+    if (result.kind === 'movie') return { ...result, imageUrl: movies.get(result.id) ?? null };
+    if (result.kind === 'series') return { ...result, imageUrl: series.get(result.id) ?? null };
+    if (result.kind === 'channel') return { ...result, imageUrl: channels.get(result.id) ?? null };
+    if (result.kind === 'programme') {
+      const station = result.subtitle ? stations.get(result.subtitle) : undefined;
+      return station ? { ...result, subtitle: channelDisplayName(station.name), imageUrl: station.logo, channelId: station.id } : result;
+    }
+    return result;
+  });
+}
 export type CatalogCategory = { id: string; name: string };
 
 function recommendationOrder(themes: ContentThemeId[], countries: string[]) {
@@ -109,6 +140,10 @@ export class DiscoveryRepository {
     return rows.map((row) => ({ ...row, channelName: channelDisplayName(row.channelName) }));
   }
   async search(query: string): Promise<SearchResult[]> {
+    const results = await this.searchRaw(query);
+    return withArtwork(await getDatabase(), results).catch(() => results);
+  }
+  private async searchRaw(query: string): Promise<SearchResult[]> {
     if (await aggregationRepository.ready()) {
       const db = await getDatabase();
       const [contents, programmes] = await Promise.all([aggregationRepository.search(query), searchProgrammes(db, query)]);

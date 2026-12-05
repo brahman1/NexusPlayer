@@ -1,30 +1,60 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Platform, SectionList, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
-import { Text } from '../components/NexusText';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+
 import { FocusableCard } from '../components/FocusableCard';
-import { EmptyState, LoadingSkeleton, PageHeader } from '../components/NexusUI';
+import { MediaPoster } from '../components/MediaCards';
+import { Text } from '../components/NexusText';
+import { ContentRail, EmptyState, FilterChip, LoadingSkeleton } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
-import { DiscoveryRepository, type SearchResult } from '../repositories/DiscoveryRepository';
-import { colors, radii, spacing } from '../theme/tokens';
+import { RevealProvider, useFocusReveal } from '../hooks/useFocusReveal';
 import { useI18n } from '../i18n';
+import { DiscoveryRepository, type SearchResult } from '../repositories/DiscoveryRepository';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
+import { colors, layout, radii, spacing, typography } from '../theme/tokens';
 import { latestOnly } from '../utils/latestOnly';
 
 const repository = new DiscoveryRepository();
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
+
+/** The on-screen keyboard of TVs: typing with the remote's arrows, without the system keyboard. */
+export const KEYBOARD_KEYS = [...'abcdefghijklmnopqrstuvwxyz0123456789'];
+const KEYS_PER_ROW = 6;
+
+/** Searches the search understands (genre, sport, language, quality), offered before anything is typed. */
+export const SEARCH_SUGGESTIONS: readonly (readonly [string, string])[] = [
+  ['football', 'football'], ['films français', 'french movies'], ['séries 4K', '4K series'], ['animation', 'animation'],
+  ['documentaire', 'documentary'], ['chaînes arabes', 'arabic channels'], ['thriller', 'thriller'], ['comédie', 'comedy'],
+];
+
+/** Result groups, in the order shown: what is on air first, then the catalog. */
+export const SEARCH_GROUPS: readonly SearchResult['kind'][] = ['channel', 'programme', 'movie', 'series', 'episode'];
+
+export function groupSearchResults(results: SearchResult[]) {
+  return SEARCH_GROUPS.map((kind) => ({ kind, items: results.filter((result) => result.kind === kind) })).filter((group) => group.items.length > 0);
+}
+
 export function SearchScreen() {
   const { tx } = useI18n();
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 600;
+  const tv = Platform.isTV;
+  const compact = !tv && width < 600;
+  const gutter = compact ? layout.phoneGutter : spacing.xl;
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
-  const [revision,setRevision]=useState(0);
+  const [revision, setRevision] = useState(0);
+  // A suggestion disappears once chosen: the remote's focus then goes to the first result.
+  const [focusResults, setFocusResults] = useState(false);
+  const scroll = useRef<ScrollView>(null);
+  const { anchor, reveal } = useFocusReveal(scroll);
   // One search at a time: words typed during a search replace each other, only the last one runs.
   const search = useMemo(() => latestOnly((text: string) => repository.search(text)), []);
-  useEffect(()=>subscribeCatalogInvalidation(()=>setRevision(v=>v+1)),[]);
+  useEffect(() => subscribeCatalogInvalidation(() => setRevision((value) => value + 1)), []);
   useEffect(() => {
     if (query.trim().length < 2) return;
     let active = true;
@@ -34,21 +64,108 @@ export function SearchScreen() {
         .catch(() => { if (active) setError(true); }).finally(() => { if (active) setLoading(false); });
     }, 220);
     return () => { active = false; clearTimeout(timer); };
-  }, [query,revision,search]);
+  }, [query, revision, search]);
+
   const changeQuery = (value: string) => { setQuery(value); if (value.trim().length < 2) { setResults([]); setLoading(false); } };
+  const typeKey = (key: string) => { setFocusResults(false); changeQuery(`${query}${key}`); };
   const openResult = (item: SearchResult) => {
-    if (item.kind === 'programme') router.push('/(tabs)/guide');
+    if (item.kind === 'programme') {
+      if (item.channelId) router.push({ pathname: '/player/[channelId]', params: { channelId: item.channelId } });
+      else router.push('/(tabs)/guide');
+    }
     if (item.kind === 'channel') router.push({ pathname: '/player/[channelId]', params: { channelId: item.id } });
     if (item.kind === 'episode') router.push({ pathname: '/watch/episode/[id]', params: { id: item.id } });
     if (item.kind === 'movie' || item.kind === 'series') router.push({ pathname: '/media/[kind]/[id]', params: { kind: item.kind, id: item.id } });
   };
-  const labels: Record<SearchResult['kind'], string> = { channel: tx('Chaînes', 'Channels'), programme: tx('Programmes', 'Programs'), movie: tx('Films', 'Movies'), series: tx('Séries', 'Series'), episode: tx('Épisodes', 'Episodes') };
-  const sections = (Object.keys(labels) as SearchResult['kind'][]).map((kind) => ({ title: labels[kind], data: results.filter((x) => x.kind === kind) })).filter((x) => x.data.length);
-  return <Screen navigation><View style={[styles.container, compact && styles.containerCompact]}>
-    <PageHeader eyebrow={tx('EXPLORER', 'EXPLORE')} title={tx('Recherche universelle', 'Universal search')} subtitle={tx('Cherchez naturellement par titre, sport, langue, pays, genre ou qualité.', 'Search naturally by title, sport, language, country, genre or quality.')} />
-    <TextInput accessibilityLabel={tx('Rechercher', 'Search')} autoFocus autoCapitalize="none" autoCorrect={false} onChangeText={changeQuery} placeholder={tx('Ex. football arabe, thriller français, 4K…', 'E.g. Arabic football, French thriller, 4K…')} placeholderTextColor={colors.textMuted} style={styles.input} value={query} />
-    {error && <Text accessibilityRole="alert" style={styles.subtitle}>{tx('Recherche indisponible. Modifiez votre recherche pour réessayer.', 'Search unavailable. Edit your search to retry.')}</Text>}
-    {loading ? <LoadingSkeleton /> : query.trim().length < 2 ? <EmptyState icon="search-outline" title={tx('Que souhaitez-vous regarder ?', 'What would you like to watch?')} detail={tx('Saisissez au moins deux caractères pour lancer la recherche.', 'Enter at least two characters to start searching.')} /> : sections.length === 0 ? <EmptyState icon="search-outline" title={tx('Aucun résultat', 'No results')} detail={tx('Essayez un titre plus court ou vérifiez vos sources.', 'Try a shorter title or check your sources.')} /> : <SectionList contentContainerStyle={styles.list} sections={sections} keyExtractor={(x) => `${x.kind}:${x.id}`} renderSectionHeader={({ section }) => <Text style={styles.section}>{section.title}</Text>} renderItem={({ item }) => <FocusableCard onPress={() => openResult(item)} style={styles.result}><Text style={styles.resultTitle}>{item.title}</Text>{item.subtitle && <Text numberOfLines={1} style={styles.subtitle}>{item.subtitle}</Text>}</FocusableCard>} />}
-  </View></Screen>;
+
+  const titles: Record<SearchResult['kind'], string> = {
+    channel: tx('Chaînes en direct', 'Live channels'), programme: tx('Programmes', 'Programmes'),
+    movie: tx('Films', 'Movies'), series: tx('Séries', 'Series'), episode: tx('Épisodes', 'Episodes'),
+  };
+  const groups = groupSearchResults(results);
+  const posterWidth = tv ? 112 : compact ? 116 : 140;
+  const tileWidth = tv ? 200 : compact ? 168 : 200;
+  const searching = query.trim().length >= 2;
+
+  const input = <TextInput accessibilityLabel={tx('Rechercher', 'Search')} autoCapitalize="none" autoCorrect={false} autoFocus={!tv} onChangeText={changeQuery}
+    placeholder={tx('Titre, chaîne, sport, langue…', 'Title, channel, sport, language…')} placeholderTextColor={colors.textMuted} returnKeyType="search" style={styles.input} value={query} />;
+
+  const suggestions = <View style={styles.suggestions}>
+    <Text style={styles.groupTitle}>{tx('Idées de recherche', 'Search ideas')}</Text>
+    <View style={styles.chips}>{SEARCH_SUGGESTIONS.map(([french, english]) => { const label = tx(french, english); return <FilterChip active={false} key={french} label={label} onPress={() => { setFocusResults(tv); changeQuery(label); }} />; })}</View>
+  </View>;
+
+  const body = error ? <EmptyState icon="alert-circle-outline" title={tx('Recherche indisponible', 'Search unavailable')} detail={tx('Modifiez votre recherche pour réessayer.', 'Edit your search to try again.')} />
+    : !searching ? <>{!tv && <EmptyState icon="search-outline" title={tx('Que voulez-vous regarder ?', 'What would you like to watch?')} detail={tx('Tapez au moins deux lettres : chaînes, programmes, films et séries s’affichent au fil de la saisie.', 'Type at least two letters: channels, programmes, movies and series appear as you type.')} />}{suggestions}</>
+    : loading && results.length === 0 ? <LoadingSkeleton />
+    : groups.length === 0 ? <EmptyState icon="search-outline" title={tx('Aucun résultat', 'No results')} detail={tx('Essayez un mot plus court, ou une autre orthographe.', 'Try a shorter word, or another spelling.')} />
+    : <>{groups.map((group, groupIndex) => <ContentRail data={group.items} key={group.kind} keyExtractor={(item) => `${item.kind}:${item.id}`} subtitle={tx(`${group.items.length} résultat${group.items.length > 1 ? 's' : ''}`, `${group.items.length} result${group.items.length > 1 ? 's' : ''}`)} title={titles[group.kind]}
+      renderItem={({ item, index }) => item.kind === 'movie' || item.kind === 'series'
+        ? <MediaPoster autoFocus={focusResults && groupIndex === 0 && index === 0} focusKey={`search:${item.kind}:${item.id}`} imageUrl={item.imageUrl ?? null} onPress={() => openResult(item)} title={item.title} width={posterWidth} />
+        : <ResultTile autoFocus={focusResults && groupIndex === 0 && index === 0} item={item} onPress={() => openResult(item)} width={tileWidth} />} />)}</>;
+
+  return <Screen navigation>
+    <View style={[styles.screen, tv && styles.screenTv, { paddingHorizontal: gutter }]}>
+      {tv && <View style={styles.keyboardColumn}>
+        <Text accessibilityRole="header" style={styles.pageTitle}>{tx('Recherche', 'Search')}</Text>
+        {input}
+        <View accessibilityLabel={tx('Clavier', 'Keyboard')} style={styles.keyboard}>
+          {KEYBOARD_KEYS.map((key, index) => <FocusableCard accessibilityLabel={key} autoFocus={index === 0} key={key} onPress={() => typeKey(key)} still style={styles.key}><Text style={styles.keyText}>{key}</Text></FocusableCard>)}
+          <FocusableCard accessibilityLabel={tx('Espace', 'Space')} onPress={() => typeKey(' ')} still style={[styles.key, styles.keyWide]}><Text style={styles.keyLabel}>{tx('Espace', 'Space')}</Text></FocusableCard>
+          <FocusableCard accessibilityLabel={tx('Effacer une lettre', 'Delete a letter')} onPress={() => changeQuery(query.slice(0, -1))} still style={[styles.key, styles.keyWide]}><Ionicons color={colors.text} name="backspace-outline" size={22} /></FocusableCard>
+          <FocusableCard accessibilityLabel={tx('Tout effacer', 'Clear all')} onPress={() => changeQuery('')} still style={[styles.key, styles.keyWide]}><Text style={styles.keyLabel}>{tx('Effacer', 'Clear')}</Text></FocusableCard>
+        </View>
+        <Text style={styles.hint}>{tx('OK sur le champ : clavier et dictée de la TV', 'OK on the field: TV keyboard and voice')}</Text>
+      </View>}
+      <View style={styles.results}>
+        {!tv && <><Text accessibilityRole="header" style={styles.pageTitle}>{tx('Recherche', 'Search')}</Text>{input}</>}
+        <RevealProvider value={reveal}>
+          <ScrollView contentContainerStyle={styles.resultsContent} keyboardShouldPersistTaps="handled" ref={scroll}>
+            <View ref={anchor} />
+            {searching && <Text accessibilityLiveRegion="polite" style={styles.status}>{loading ? tx('Recherche…', 'Searching…') : tx(`${results.length} résultat${results.length > 1 ? 's' : ''} pour « ${query.trim()} »`, `${results.length} result${results.length > 1 ? 's' : ''} for “${query.trim()}”`)}</Text>}
+            {body}
+          </ScrollView>
+        </RevealProvider>
+      </View>
+    </View>
+  </Screen>;
 }
-const styles = StyleSheet.create({ container: { flex: 1, gap: spacing.lg, padding: spacing.xl }, containerCompact: { gap: spacing.md, padding: 20 }, input: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.text, fontSize: 18, minHeight: 58, paddingHorizontal: spacing.lg }, list: { gap: spacing.sm, paddingBottom: 96 }, section: { backgroundColor: 'rgba(11,13,18,0.9)', color: colors.accentStrong, fontSize: 18, fontWeight: '900', paddingVertical: spacing.md }, result: { minHeight: 72 }, resultTitle: { color: colors.text, fontSize: 17, fontWeight: '800' }, subtitle: { color: colors.textMuted, fontSize: 13, marginTop: spacing.xs } });
+
+/** A channel, programme or episode result: logo (or icon), title and what it is. */
+function ResultTile({ autoFocus, item, onPress, width }: { autoFocus?: boolean; item: SearchResult; onPress: () => void; width: number }) {
+  const { tx } = useI18n();
+  const [failed, setFailed] = useState(false);
+  const icon = item.kind === 'programme' ? 'calendar-outline' : item.kind === 'episode' ? 'albums-outline' : 'tv-outline';
+  const detail = item.subtitle ?? (item.kind === 'channel' ? tx('Chaîne en direct', 'Live channel') : item.kind === 'programme' ? tx('Dans le guide', 'In the guide') : null);
+  return <FocusableCard accessibilityLabel={[item.title, detail].filter(Boolean).join(', ')} accessibilityRole="button" autoFocus={autoFocus} focusKey={`search:${item.kind}:${item.id}`} onPress={onPress} style={[styles.tile, { width }]}>
+    <View style={styles.tileArt}>{item.imageUrl && !failed ? <Image accessible={false} contentFit="contain" onError={() => setFailed(true)} source={{ uri: item.imageUrl }} style={styles.tileLogo} /> : <Ionicons color={colors.textMuted} name={icon} size={30} />}</View>
+    <Text numberOfLines={2} style={styles.tileTitle}>{item.title}</Text>
+    {detail && <Text numberOfLines={1} style={styles.tileMeta}>{detail}</Text>}
+  </FocusableCard>;
+}
+
+const KEY = Platform.isTV ? 44 : 40;
+const styles = StyleSheet.create({
+  screen: { flex: 1, gap: spacing.md, paddingTop: Platform.isTV ? layout.tvSafeAreaVertical : spacing.md },
+  screenTv: { flexDirection: 'row', gap: spacing.xl },
+  keyboardColumn: { gap: spacing.md, width: KEY * KEYS_PER_ROW + spacing.xs * (KEYS_PER_ROW - 1) },
+  pageTitle: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700' },
+  input: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.text, fontSize: textScale.body, minHeight: Platform.isTV ? layout.tvTargetHeight : 48, paddingHorizontal: spacing.md },
+  keyboard: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  key: { alignItems: 'center', height: KEY, justifyContent: 'center', minHeight: 0, padding: 0, width: KEY },
+  keyWide: { width: KEY * 2 + spacing.xs },
+  keyText: { color: colors.text, fontSize: textScale.label, fontWeight: '600', textTransform: 'uppercase' },
+  keyLabel: { color: colors.text, fontSize: textScale.meta, fontWeight: '600' },
+  hint: { color: colors.textMuted, fontSize: textScale.meta },
+  results: { flex: 1, gap: spacing.md, minWidth: 0 },
+  resultsContent: { gap: spacing.lg, paddingBottom: 96 },
+  status: { color: colors.textMuted, fontSize: textScale.meta },
+  suggestions: { gap: spacing.sm },
+  groupTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  tile: { gap: spacing.xs, padding: spacing.sm },
+  tileArt: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radii.md, height: 96, justifyContent: 'center' },
+  tileLogo: { height: '70%', width: '70%' },
+  tileTitle: { color: colors.text, fontSize: textScale.label, fontWeight: '600' },
+  tileMeta: { color: colors.textMuted, fontSize: textScale.meta },
+});
