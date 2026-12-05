@@ -26,7 +26,8 @@ function Logo({ station, size }: { station: LiveStation; size: number }) {
  * The banner shown when the channel changes: number in the list, logo, name, what is on and what
  * follows. It names the channel at once and adds the programme as soon as the guide is read.
  */
-export function LiveZapBanner({ station, position, total }: { station: LiveStation; position: number; total: number }) {
+/** `recall` names the channel a long press on OK returns to, so the gesture can be found. */
+export function LiveZapBanner({ station, position, total, recall }: { station: LiveStation; position: number; total: number; recall?: string }) {
   const { language, tx } = useI18n();
   const [guide, setGuide] = useState<{ id: string; value: StationGuide } | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -46,6 +47,7 @@ export function LiveZapBanner({ station, position, total }: { station: LiveStati
       <Text numberOfLines={1} style={styles.programme}>{known?.now?.title ?? (known ? tx('Programme non communiqué', 'No programme information') : ' ')}</Text>
       {known?.now && <View style={styles.progressRow}><Text style={styles.meta}>{slotTime(known.now, language)}</Text><AiredBar share={airedShare(known.now, now)} style={styles.bar} /></View>}
       {known?.next && <Text numberOfLines={1} style={styles.meta}>{tx(`Ensuite ${time(known.next.startsAt)} · ${known.next.title}`, `Next ${time(known.next.startsAt)} · ${known.next.title}`)}</Text>}
+      {recall && Platform.isTV && <Text numberOfLines={1} style={styles.meta}>{tx(`Appui long sur OK : revenir à ${recall}`, `Hold OK: back to ${recall}`)}</Text>}
     </View>
   </View>;
 }

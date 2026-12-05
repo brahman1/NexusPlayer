@@ -15,6 +15,7 @@ import { vlcDecoderOptions } from '../services/runtimeDevice';
 import { useI18n } from '../i18n';
 import { experience } from '../storage/experience';
 import { preferredTrack, trackInLanguage, tracksInLanguageOrder } from '../services/trackPreferences';
+import { preferences } from '../storage/preferences';
 
 const progressRepository = new WatchProgressRepository();
 const VOD_PLAYER_OPTIONS = ['--network-caching=750', '--input-fast-seek', '--http-reconnect', ...vlcDecoderOptions()];
@@ -284,7 +285,7 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
         ref={playerRef}
         aspectRatio={fullscreen ? undefined : '16:9'}
         autoplay
-        contentFit="contain"
+        contentFit={preferences.getVideoContentFit()}
         onBuffering={({ value }) => {
           if (value >= 100) {
             clearBufferingTimer();

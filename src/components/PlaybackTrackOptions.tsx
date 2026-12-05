@@ -4,6 +4,22 @@ import { useI18n } from '../i18n';
 import { colors } from '../theme/tokens';
 import { FilterChip } from './NexusUI';
 
+export type PictureFit = 'contain' | 'cover' | 'fill';
+
+/** How the picture fills the screen, like a TV's picture-format key: kept for every channel and film. */
+export function PictureFitPanel({ value, onChange }: { value: PictureFit; onChange: (value: PictureFit) => void }) {
+  const { tx } = useI18n();
+  const choices: { value: PictureFit; label: string }[] = [
+    { value: 'contain', label: tx('Image entière', 'Whole picture') },
+    { value: 'cover', label: tx('Zoom', 'Zoom') },
+    { value: 'fill', label: tx('Étirée', 'Stretched') },
+  ];
+  return <View style={styles.panel}><Text style={styles.title}>{tx('Format d’image', 'Picture format')}</Text>
+    <ScrollView horizontal contentContainerStyle={styles.chips}>{choices.map((choice) => <FilterChip key={choice.value} active={value === choice.value} label={choice.label} onPress={() => onChange(choice.value)} />)}</ScrollView>
+    <Text style={styles.caption}>{value === 'contain' ? tx('Toute l’image, avec des bandes noires si son format diffère de l’écran.', 'The whole picture, with black bars when its shape differs from the screen.') : value === 'cover' ? tx('Remplit l’écran en coupant les bords.', 'Fills the screen, cropping the edges.') : tx('Remplit l’écran en déformant l’image.', 'Fills the screen, distorting the picture.')}</Text>
+  </View>;
+}
+
 export type PlaybackTrack = { id: string; label: string };
 export type PlaybackTrackOptions = { audio: PlaybackTrack[]; subtitles: PlaybackTrack[]; audioId: string | null; subtitleId: string | null; selectAudio: (id: string) => void; selectSubtitle: (id: string | null) => void };
 

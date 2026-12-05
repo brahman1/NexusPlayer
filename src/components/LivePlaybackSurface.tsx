@@ -14,13 +14,13 @@ import { colors } from '../theme/tokens';
 import { ActionButton } from './NexusUI';
 import { experience } from '../storage/experience';
 import { preferredTrack } from '../services/trackPreferences';
-import type { PlaybackTrackOptions } from './PlaybackTrackOptions';
+import type { PictureFit, PlaybackTrackOptions } from './PlaybackTrackOptions';
 import { setNativeAudio, setNativeSubtitle } from '../services/nativeTrackSelection';
 
 const LIVE_VLC_OPTIONS = ['--network-caching=1200', '--http-reconnect', '--clock-jitter=0', '--http-user-agent=VLC/3.0.20 LibVLC/3.0.20', ...vlcDecoderOptions()];
 type Props = { channel: Channel; paused: boolean; muted: boolean; retryAttempt: number;
   onAutomaticRetry: () => void; onRetry: () => void; onEngineFailure: () => void; onEngineReady: () => void; onProblem: (failed: boolean) => void;
-  onViewed?: (seconds: number) => void; onTracks?: (options: PlaybackTrackOptions | null) => void };
+  onViewed?: (seconds: number) => void; onTracks?: (options: PlaybackTrackOptions | null) => void; contentFit?: PictureFit };
 
 function useNativeTracks(player: VideoPlayer, publish?: Props['onTracks']) {
   const [audio, setAudio] = useState<AudioTrack[]>([]);
@@ -58,7 +58,7 @@ function PlaybackProblem({ message, retry, reconnect }: { message: string; retry
   return <ScrollView accessibilityRole="alert" style={styles.problem} contentContainerStyle={styles.problemContent}><Text style={styles.problemTitle}>{problem.title}</Text><Text style={styles.problemDetail}>{problem.detail}</Text>{reconnect && <Text style={styles.reconnect}>{reconnect}</Text>}<ActionButton label={tx('Réessayer', 'Try again')} onPress={retry} variant="secondary" /></ScrollView>;
 }
 
-export function NativeLiveSurface({ channel, paused, muted, onAutomaticRetry, onRetry, onEngineFailure, onEngineReady, retryAttempt, onProblem, onTracks, onViewed }: Props) {
+export function NativeLiveSurface({ channel, paused, muted, onAutomaticRetry, onRetry, onEngineFailure, onEngineReady, retryAttempt, onProblem, onTracks, onViewed, contentFit = 'contain' }: Props) {
   const { tx } = useI18n();
   const [firstFrame, setFirstFrame] = useState(false);
   const source: VideoSource = channel.streamUrl.toLowerCase().includes('.m3u8') ? { uri: channel.streamUrl, contentType: 'hls' } : { uri: channel.streamUrl };
@@ -88,13 +88,13 @@ export function NativeLiveSurface({ channel, paused, muted, onAutomaticRetry, on
     return () => clearTimeout(timer);
   }, [onAutomaticRetry, onEngineFailure, onEngineReady, paused, reconnectPending, retryAttempt, status]);
   return <View style={styles.surface}>
-    <VideoView allowsPictureInPicture contentFit="contain" fullscreenOptions={{ enable: false }} nativeControls={false} onFirstFrameRender={() => { setFirstFrame(true); onEngineReady(); }} player={player} startsPictureInPictureAutomatically={!Platform.isTV} style={styles.video} />
+    <VideoView allowsPictureInPicture contentFit={contentFit} fullscreenOptions={{ enable: false }} nativeControls={false} onFirstFrameRender={() => { setFirstFrame(true); onEngineReady(); }} player={player} startsPictureInPictureAutomatically={!Platform.isTV} style={styles.video} />
     {status === 'loading' && activity.buffering && !paused && <Loading />}
     {status === 'error' && <PlaybackProblem message={error?.message ?? tx('Lecture impossible', 'Playback failed')} retry={onRetry} reconnect={reconnectPending ? tx(`Reconnexion ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS}…`, `Reconnecting ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS}…`) : undefined} />}
   </View>;
 }
 
-export function VlcLiveSurface({ channel, paused, muted, onEngineFailure, onEngineReady, onRetry, onProblem, onTracks, onViewed }: Props) {
+export function VlcLiveSurface({ channel, paused, muted, onEngineFailure, onEngineReady, onRetry, onProblem, onTracks, onViewed, contentFit = 'contain' }: Props) {
   const { tx } = useI18n();
   const player = useRef<LibVlcPlayerViewRef | null>(null);
   const activity = usePlaybackActivity();
@@ -121,7 +121,7 @@ export function VlcLiveSurface({ channel, paused, muted, onEngineFailure, onEngi
     return () => clearTimeout(timer);
   }, [error, onEngineFailure, paused, ready, tx]);
   return <View style={styles.surface}>
-    <LibVlcPlayerView ref={player} autoplay={!paused} mute={muted} tracks={tracks} contentFit="contain" options={LIVE_VLC_OPTIONS} pictureInPicture={!Platform.isTV} source={channel.streamUrl} style={styles.video}
+    <LibVlcPlayerView ref={player} autoplay={!paused} mute={muted} tracks={tracks} contentFit={contentFit} options={LIVE_VLC_OPTIONS} pictureInPicture={!Platform.isTV} source={channel.streamUrl} style={styles.video}
       onESAdded={({ audio: availableAudio, subtitle }) => {
         const audios = availableAudio.filter((track) => track.id >= 0); const subs = subtitle.filter((track) => track.id >= 0);
         setAudio(audios); setSubtitles(subs);

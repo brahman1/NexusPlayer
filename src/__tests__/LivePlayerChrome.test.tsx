@@ -87,3 +87,14 @@ it('zaps with the channel keys even while the controls are shown', async () => {
   await press('channelUp'); await press('channelDown');
   expect(callbacks.onZap.mock.calls).toEqual([[1], [-1]]);
 });
+
+it('returns to the previous channel on a long press of OK, once the controls are hidden', async () => {
+  const onRecall = jest.fn();
+  await setup({ onRecall });
+  await act(async () => { jest.advanceTimersByTime(10); });
+  await press('longSelect');
+  expect(onRecall).not.toHaveBeenCalled();
+  await act(async () => { jest.advanceTimersByTime(CONTROLS_HIDE_MS + 100); });
+  await press('longSelect');
+  expect(onRecall).toHaveBeenCalledTimes(1);
+});

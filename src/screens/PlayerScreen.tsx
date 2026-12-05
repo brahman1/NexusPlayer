@@ -22,12 +22,13 @@ import { translate, useI18n } from '../i18n';
 import { colors } from '../theme/tokens';
 import type { Channel, EpgProgramme } from '../types/domain';
 import { experience } from '../storage/experience';
-import { PlaybackTrackPanel, type PlaybackTrackOptions } from '../components/PlaybackTrackOptions';
+import { PictureFitPanel, PlaybackTrackPanel, type PictureFit, type PlaybackTrackOptions } from '../components/PlaybackTrackOptions';
 import { useViewingConnection } from '../hooks/useViewingConnection';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
 import { LiveChannelPanel, LiveZapBanner } from '../components/LiveZapping';
+import { emptyWatchTrail, followWatchTrail, type WatchTrail } from '../services/channelRecall';
 import { zapNeighbour, zapScope } from '../services/liveSchedule';
 import { ZapBurst } from '../services/zapBurst';
 import { CopyNotice } from '../components/CopyNotice';
@@ -72,6 +73,7 @@ export function PlayerScreen() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [banner, setBanner] = useState<LiveStation | null>(null);
   const [bannerFor, setBannerFor] = useState('');
+  const [trail, setTrail] = useState<WatchTrail>(emptyWatchTrail);
   const zapRequest = useRef(0);
   // From asking for a channel to its first picture: `pressedAt` is the remote key that started a zap.
   const tuning = useRef<{ at: number; attempts: number; pressedAt: number } | null>(null);
@@ -89,6 +91,8 @@ export function PlayerScreen() {
   const favoriteLock = useRef(false);
   const [playbackProblem, setPlaybackProblem] = useState(false);
   const [trackOptions, setTrackOptions] = useState<PlaybackTrackOptions | null>(null);
+  const [pictureFit, setPictureFit] = useState<PictureFit>(() => preferences.getVideoContentFit());
+  const choosePictureFit = useCallback((value: PictureFit) => { setPictureFit(value); preferences.setVideoContentFit(value); }, []);
   const viewing = useRef({ id: '', last: -1, seconds: 0 });
   const connection = useViewingConnection(experience.get().dataMode);
   // The live catalog groups the versions of each channel and orders zapping. Opened from search or the
@@ -274,16 +278,19 @@ export function PlayerScreen() {
   // Show the banner each time the channel changes (and when the player opens).
   // Keyed on the version, not the station: the catalog arriving late regroups the station without a new banner.
   if (currentStation && channel && channel.id !== bannerFor) { setBannerFor(channel.id); setBanner(currentStation); }
+  // The channel watched before, for the recall gesture: the exact version that played comes back.
+  const followed = currentStation && channel ? followWatchTrail(trail, { channelId: channel.id, versions: currentStation.variants.map((variant) => variant.id), name: currentStation.name }) : trail;
+  if (followed !== trail) setTrail(followed);
   const zapping = useMemo(() => currentStation && liveStations?.length ? zapScope(liveStations, currentStation) : null, [currentStation, liveStations]);
   const zapStations = useMemo(() => zapping?.stations ?? [], [zapping]);
-  const playStation = useCallback((station: LiveStation) => {
-    const id = bestLiveVariant(station, preferences.getPreferredLanguages(), connection.mode, liveCatalogPreferences.health()).id;
+  const tuneTo = useCallback((id: string) => {
     const request = ++zapRequest.current;
     switchingRef.current = true; setSwitching(true); setError(null); setShowVersions(false);
     void openChannel(id)
       .catch(() => { if (request === zapRequest.current) setError(tx('Changement de chaîne impossible. Votre direct reste ouvert.', 'Unable to change channel. Your current stream remains open.')); })
       .finally(() => { if (request === zapRequest.current) { switchingRef.current = false; setSwitching(false); } });
-  }, [connection.mode, openChannel, tx]);
+  }, [openChannel, tx]);
+  const playStation = useCallback((station: LiveStation) => tuneTo(bestLiveVariant(station, preferences.getPreferredLanguages(), connection.mode, liveCatalogPreferences.health()).id), [connection.mode, tuneTo]);
   // A single press tunes at once; a run of presses tunes its first channel, then the one the keys stop on.
   const [burst] = useState(() => new ZapBurst<LiveStation>(ZAP_SETTLE_MS));
   useEffect(() => () => burst.cancel(), [burst]);
@@ -296,6 +303,12 @@ export function PlayerScreen() {
     zapPressedAt.current ||= Date.now();
     burst.press(target, playStation);
   }, [burst, changeChannel, currentStation, playStation, zapStations]);
+  const recall = useCallback(() => {
+    if (!trail.previous) return;
+    burst.cancel();
+    zapPressedAt.current ||= Date.now();
+    tuneTo(trail.previous.channelId);
+  }, [burst, trail.previous, tuneTo]);
   const pickFromPanel = (station: LiveStation) => { setPanelOpen(false); if (station.id !== currentStation?.id) playStation(station); };
   const goLive = () => { setBehindLive(false); setPaused(false); tune({ type: 'retry' }); };
   const togglePause = () => { if (!paused) setBehindLive(true); setPaused(!paused); };
@@ -319,23 +332,23 @@ export function PlayerScreen() {
 
   if (!channel) return <Screen><Stack.Screen options={{ headerShown: false }} /><View style={styles.loading}>{!error && <ActivityIndicator color={colors.accent} size="large" />}<Text style={styles.loadingText}>{error ?? tx('Préparation de votre direct…', 'Preparing your live TV…')}</Text><ActionButton label={tx('Retour au catalogue', 'Back to catalog')} variant="secondary" onPress={goBack} /></View></Screen>;
   if(parentalBlocked)return <Screen><Text style={styles.loadingText}>{tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.','Protected content. Unlock parental controls in Settings.')}</Text><ActionButton label={tx('Retour au catalogue','Back to catalog')} onPress={goBack}/></Screen>;
-  const surfaceProps = { channel, paused, muted, retryAttempt: tuner.attempt, onAutomaticRetry: retryAutomatically, onRetry: retryManually, onEngineFailure: handleEngineFailure, onEngineReady: markRecovered, onProblem: setPlaybackProblem, onTracks: setTrackOptions, onViewed };
+  const surfaceProps = { channel, paused, muted, retryAttempt: tuner.attempt, onAutomaticRetry: retryAutomatically, onRetry: retryManually, onEngineFailure: handleEngineFailure, onEngineReady: markRecovered, onProblem: setPlaybackProblem, onTracks: setTrackOptions, onViewed, contentFit: pictureFit };
   return <>
     <LiveWatchLayout displayTitle={currentStation?.name} channel={{ ...channel, isFavorite: currentStation?.isFavorite ?? channel.isFavorite }} fullscreen={fullscreen} paused={paused} muted={muted} switching={switching} favoriteBusy={favoriteBusy} error={error} playbackProblem={playbackProblem}
       programmes={epg.id === channel.id ? epg.items : []} related={relatedState.id === channel.id ? relatedState.items : []}
       onBack={goBack} onFullscreen={() => { setShowVersions(false); setFullscreen((value) => !value); }} onPause={togglePause} onMute={() => setMuted((value) => !value)} onFavorite={() => void toggleFavorite()} onVersions={() => setShowVersions(true)} onRelated={playRelated} onPrevious={() => zap(-1)} onNext={() => zap(1)}
-      behindLive={behindLive} onLive={goLive} onZap={zap} onChannels={zapStations.length > 1 ? () => setPanelOpen(true) : undefined} chromeSuppressed={panelOpen}
+      behindLive={behindLive} onLive={goLive} onZap={zap} onChannels={zapStations.length > 1 ? () => setPanelOpen(true) : undefined} onRecall={trail.previous ? recall : undefined} chromeSuppressed={panelOpen}
       overlay={<>
         {failover && <CopyNotice text={failover} />}
         {tuner.exhausted && gaveUp?.channel === channel.id && <LiveFailurePanel problem={gaveUp.problem} onRetry={retryManually} onNext={zapStations.length > 1 ? () => zap(1) : undefined} onBack={goBack} />}
         {fullscreen && <>
-          {banner && !panelOpen && <LiveZapBanner position={bannerPosition} station={banner} total={zapStations.length} />}
+          {banner && !panelOpen && <LiveZapBanner position={bannerPosition} station={banner} total={zapStations.length} recall={trail.previous?.name} />}
           {panelOpen && currentStation && <LiveChannelPanel currentId={currentStation.id} onPlay={pickFromPanel} stations={zapStations} title={panelTitle} />}
         </>}
       </>}>
       {tuner.engine === 'native' ? <NativeLiveSurface key={`native:${channel.id}:${tuner.generation}`} {...surfaceProps} /> : <VlcLiveSurface key={`vlc:${channel.id}:${tuner.generation}`} {...surfaceProps} />}
     </LiveWatchLayout>
-    {showVersions && currentStation && <LiveStationSheet station={currentStation} preferredLanguages={preferences.getPreferredLanguages()} qualityMode={connection.mode} onClose={() => setShowVersions(false)} onPlay={playVersion} onFavorite={toggleFavorite} trackOptions={<PlaybackTrackPanel options={trackOptions} />} />}
+    {showVersions && currentStation && <LiveStationSheet station={currentStation} preferredLanguages={preferences.getPreferredLanguages()} qualityMode={connection.mode} onClose={() => setShowVersions(false)} onPlay={playVersion} onFavorite={toggleFavorite} trackOptions={<><PictureFitPanel value={pictureFit} onChange={choosePictureFit} /><PlaybackTrackPanel options={trackOptions} /></>} />}
   </>;
 }
 

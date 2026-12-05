@@ -12,6 +12,7 @@ import type { TrackedVideoPlayerProps } from './TrackedVideoPlayer';
 import { useI18n } from '../i18n';
 import { experience } from '../storage/experience';
 import { preferredTrack } from '../services/trackPreferences';
+import { preferences } from '../storage/preferences';
 import { setNativeAudio, setNativeSubtitle } from '../services/nativeTrackSelection';
 
 const progressRepository = new WatchProgressRepository();
@@ -83,7 +84,7 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
   const frameHeight = viewport.width > 0 ? Math.max(1, Math.min((viewport.width - spacing.md * 2) * 9 / 16, viewport.height - spacing.md * 2 - spacing.sm - detailsHeight)) : undefined;
   return <View testID="native-vod-viewport" onLayout={({ nativeEvent: { layout } }) => setViewport({ width: layout.width, height: layout.height })} style={styles.container}>
     <View testID="native-vod-frame" style={[styles.frame, { height: frameHeight ?? 200 }]}>
-      <VideoView allowsPictureInPicture contentFit="contain" fullscreenOptions={{ enable: true }} nativeControls onFirstFrameRender={onReady} onFullscreenEnter={() => onFullscreenChange?.(true)} onFullscreenExit={() => onFullscreenChange?.(false)} player={player} startsPictureInPictureAutomatically style={styles.video} />
+      <VideoView allowsPictureInPicture contentFit={preferences.getVideoContentFit()} fullscreenOptions={{ enable: true }} nativeControls onFirstFrameRender={onReady} onFullscreenEnter={() => onFullscreenChange?.(true)} onFullscreenExit={() => onFullscreenChange?.(false)} player={player} startsPictureInPictureAutomatically style={styles.video} />
       {problem && <View style={styles.error}><Text style={styles.errorTitle}>{problem.title}</Text><Text style={styles.errorDetail}>{problem.detail}</Text></View>}
     </View>
     <View onLayout={({ nativeEvent: { layout } }) => setDetailsHeight(layout.height)} style={styles.details}><Text numberOfLines={2} style={styles.title}>{name}</Text>{nextEpisode && <Pressable accessibilityLabel={tx(`Lire l’épisode suivant, ${nextEpisode.name}`, `Play next episode, ${nextEpisode.name}`)} accessibilityRole="button" onPress={nextEpisode.onPress} style={styles.nextButton}><Text style={styles.nextLabel}>{tx('Épisode suivant', 'Next episode')}</Text></Pressable>}</View>
