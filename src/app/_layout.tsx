@@ -1,5 +1,6 @@
 import { DarkTheme, Stack, ThemeProvider, usePathname } from 'expo-router';
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -37,6 +38,8 @@ export default function RootLayout() {
             <Stack
               screenOptions={{
                 contentStyle: { backgroundColor: colors.background },
+                // On TV the remote's Back key goes back and every screen shows its own title: no bar.
+                headerShown: !Platform.isTV,
                 headerStyle: { backgroundColor: colors.surface },
                 headerTintColor: colors.text,
                 headerBackButtonDisplayMode: 'minimal',

@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import { ActionButton } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
@@ -60,7 +60,7 @@ export function MoviePlayerScreen() {
   }, []);
   if(parentalBlocked)return <Screen><Text style={styles.error}>{tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.','Protected content. Unlock parental controls in Settings.')}</Text></Screen>;
   return <Screen fullscreen={fullscreen}>
-    <Stack.Screen options={{ headerShown: !fullscreen, title: media?.name ?? tx('Film', 'Movie') }} />
+    <Stack.Screen options={{ headerShown: !fullscreen && !Platform.isTV, title: media?.name ?? tx('Film', 'Movie') }} />
     {media?.id === id ? <AdaptiveVideoPlayer key={media.id} mediaId={media.id} mediaKind="movie" name={media.name} onFullscreenChange={setFullscreen} onProgress={onProgress} onReady={onReady} resumeSeconds={media.resumeSeconds} uri={media.uri} /> : error ? <View style={styles.failure}><Text style={styles.error}>{error}</Text><ActionButton label={tx('Réessayer', 'Try again')} onPress={() => { setError(null); setAttempt((value) => value + 1); }} /></View> : <ActivityIndicator color={colors.accentStrong} size="large" />}
   </Screen>;
 }
