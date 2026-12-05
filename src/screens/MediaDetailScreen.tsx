@@ -1,16 +1,20 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useState } from 'react';
+import { RevealProvider, useFocusReveal } from '../hooks/useFocusReveal';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
-import { ActionButton, ContentRail, EmptyState, FilterChip, Panel } from '../components/NexusUI';
+import { ActionButton, ContentRail, EmptyState, FilterChip } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { prefetchXtreamMedia, syncXtreamMovieDetails, syncXtreamSeriesEpisodes } from '../services/xtreamImportService';
-import { colors, gradients, radii, spacing } from '../theme/tokens';
+import { localizedLanguageName } from '../services/channelPresentation';
+import { plausibleYear } from '../services/homeFeed';
+import { colors, gradients, layout, radii, spacing, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import type { Movie, Series } from '../types/domain';
 import { aggregationRepository } from '../repositories/AggregationRepository';
@@ -20,10 +24,21 @@ import { recommendationRepository } from '../repositories/RecommendationReposito
 
 const discovery = new DiscoveryRepository();
 const progressRepository = new WatchProgressRepository();
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 type EpisodeRow = Awaited<ReturnType<DiscoveryRepository['episodes']>>[number];
+type Version = Awaited<ReturnType<typeof aggregationRepository.sources>>[number];
+
+/** "VF · HD": what tells two versions of a title apart, as the provider declares it. */
+export function versionLabel(version: Pick<Version, 'language' | 'quality' | 'sourceName'>, language: 'fr' | 'en') {
+  return [version.language ? localizedLanguageName(version.language, language) : null, version.quality?.toUpperCase()].filter(Boolean).join(' · ') || version.sourceName;
+}
+
+export function seasonLabel(season: number, tx: (fr: string, en: string) => string) {
+  return season < 0 ? tx('Saison inconnue', 'Unknown season') : season === 0 ? tx('Épisodes spéciaux', 'Specials') : tx(`Saison ${season}`, `Season ${season}`);
+}
 
 export function MediaDetailScreen() {
-  const { tx,language } = useI18n();
+  const { tx, language } = useI18n();
   const { kind, id } = useLocalSearchParams<{ kind: 'movie' | 'series'; id: string }>();
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -34,17 +49,26 @@ export function MediaDetailScreen() {
   const [hasMovieProgress, setHasMovieProgress] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
-  const [organize,setOrganize]=useState(false);
-  const [revision,setRevision]=useState(0);
-  const [identity,setIdentity]=useState<Awaited<ReturnType<typeof aggregationRepository.presentation>>>(null);
-  const [similarFor,setSimilarFor]=useState<{id:string;items:(Movie|Series)[]}|null>(null);
+  const [organize, setOrganize] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [identity, setIdentity] = useState<Awaited<ReturnType<typeof aggregationRepository.presentation>>>(null);
+  const [similarFor, setSimilarFor] = useState<{ id: string; items: (Movie | Series)[] } | null>(null);
+  const [versionsFor, setVersionsFor] = useState<{ id: string; items: Version[] } | null>(null);
+  const list = useRef<FlatList<EpisodeRow>>(null);
+  const { anchor, reveal } = useFocusReveal(list);
   // "More like this": same franchise, then shared categories; computed locally, never blocks the screen.
-  useEffect(()=>{
-    let active=true;
-    const canonicalId=identity?.canonicalId;
-    if(canonicalId)void recommendationRepository.similar(canonicalId,18).then(ids=>kind==='movie'?discovery.rankedMovies(ids):discovery.rankedSeries(ids)).then(items=>{if(active)setSimilarFor({id:canonicalId,items});}).catch(()=>undefined);
-    return()=>{active=false;};
-  },[identity?.canonicalId,kind]);
+  useEffect(() => {
+    let active = true;
+    const canonicalId = identity?.canonicalId;
+    if (canonicalId) void recommendationRepository.similar(canonicalId, 18).then((ids) => kind === 'movie' ? discovery.rankedMovies(ids) : discovery.rankedSeries(ids)).then((items) => { if (active) setSimilarFor({ id: canonicalId, items }); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [identity?.canonicalId, kind]);
+  // The versions of the title (language, quality), read apart: they never delay the page.
+  useEffect(() => {
+    let active = true;
+    if (id) void aggregationRepository.sources(kind, id).then((items) => { if (active) setVersionsFor({ id, items }); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [id, kind, revision]);
 
   useEffect(() => {
     if (!id) return;
@@ -91,9 +115,10 @@ export function MediaDetailScreen() {
 
   // Results of the previous title are never shown while the new ones load.
   const similar = similarFor && similarFor.id === identity?.canonicalId ? similarFor.items : [];
+  const versions = versionsFor?.id === id ? versionsFor.items : [];
   const headerTitle = item?.name ?? (kind === 'series' ? tx('Série', 'Series') : tx('Film', 'Movie'));
 
-  if (loading||item&&item.id!==id) return <><Stack.Screen options={{ title: headerTitle }} /><Screen><ActivityIndicator color={colors.accentStrong} size="large" /></Screen></>;
+  if (loading || item && item.id !== id) return <><Stack.Screen options={{ title: headerTitle }} /><Screen><View style={styles.loading}><ActivityIndicator color={colors.accentStrong} size="large" /></View></Screen></>;
   if (!item) return <><Stack.Screen options={{ title: headerTitle }} /><Screen><EmptyState detail={tx('Ce contenu n’est plus disponible dans la source.', 'This content is no longer available from the source.')} title={tx('Contenu introuvable', 'Content not found')} /></Screen></>;
 
   const favorite = item.isFavorite;
@@ -103,52 +128,106 @@ export function MediaDetailScreen() {
     setItem({ ...item, isFavorite: value });
   };
   const targetEpisode = resumeEpisodeId ?? episodes[0]?.id;
+  // A series whose source lists no episode has nothing to play: no button rather than a dead one.
+  const canPlay = kind === 'movie' || Boolean(targetEpisode);
   const play = () => {
     if (kind === 'movie') router.push({ pathname: '/watch/movie/[id]', params: { id: item.id } });
     else if (targetEpisode) router.push({ pathname: '/watch/episode/[id]', params: { id: targetEpisode } });
   };
-  const playLabel = kind === 'movie' ? (hasMovieProgress ? tx('Reprendre le film', 'Resume movie') : tx('Lire', 'Play')) : (resumeEpisodeId ? tx('Reprendre la série', 'Resume series') : tx('Lire le premier épisode', 'Play first episode'));
-  const artwork = item.backdropUrl ?? item.posterUrl;
+  const playLabel = kind === 'movie' ? (hasMovieProgress ? tx('Reprendre', 'Resume') : tx('Regarder', 'Watch')) : (resumeEpisodeId ? tx('Reprendre', 'Resume') : tx('Regarder l’épisode 1', 'Watch episode 1'));
+  const poster = item.posterUrl ?? item.backdropUrl;
   const seasons = kind === 'series' ? [...new Set(episodes.map((episode) => episode.season_number))] : [];
   const visibleEpisodes = selectedSeason === null ? episodes : episodes.filter((episode) => episode.season_number === selectedSeason);
-  const metadata = [item.releaseYear, item.genre, item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter(Boolean);
+  const genres = item.genre?.split(/[,/]/).map((part) => part.trim()).filter(Boolean).slice(0, 3).join(', ');
+  const counts = kind === 'series' && episodes.length > 0 ? [seasons.length > 1 ? tx(`${seasons.length} saisons`, `${seasons.length} seasons`) : null, tx(`${episodes.length} épisodes`, `${episodes.length} episodes`)].filter(Boolean).join(' · ') : null;
+  const metadata = [plausibleYear(item.releaseYear), genres, item.rating ? `★ ${item.rating.toFixed(1)}` : null, counts].filter(Boolean).map(String);
+  const gutter = compact ? 20 : spacing.xl;
+  const posterWidth = Platform.isTV ? 220 : 200;
 
-  const header=<View style={{gap:spacing.lg}}>
-    <View style={styles.actions}><ActionButton variant="secondary" icon="options-outline" label={tx('Sources et classement','Sources and organization')} onPress={()=>setOrganize(true)}/>{identity?.status==='unresolved'&&<Text style={styles.plot}>{tx('Identité non vérifiée · les informations de la source restent accessibles.','Unverified identity · source information remains accessible.')}</Text>}</View>
-    <Panel style={[styles.hero, compact && styles.heroCompact]}>{artwork && <Image accessible={false} contentFit="cover" source={{ uri: artwork }} style={styles.heroArt} />}<LinearGradient colors={gradients.veilLeft} locations={[0, 0.45, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} pointerEvents="none" style={StyleSheet.absoluteFill} /><View style={[styles.heroCopy, compact && styles.heroCopyCompact]}><Text style={styles.eyebrow}>{kind === 'movie' ? tx('FILM', 'MOVIE') : tx('SÉRIE', 'SERIES')}</Text><Text numberOfLines={3} style={[styles.title, compact && styles.titleCompact]}>{item.name}</Text>{metadata.length > 0 && <View style={styles.metadata}>{metadata.map((value) => <Text key={String(value)} numberOfLines={1} style={styles.metaPill}>{value}</Text>)}</View>}<Text numberOfLines={compact ? 4 : 5} style={styles.plot}>{item.plot ?? tx('Aucune description disponible.', 'No description available.')}</Text><View style={[styles.actions, compact && styles.actionsCompact]}><ActionButton autoFocus disabled={kind === 'series' && !targetEpisode} icon="play" label={playLabel} onPress={play} style={compact && styles.actionCompact} /><ActionButton icon={favorite ? 'bookmark' : 'bookmark-outline'} label={favorite ? tx('Retirer de Ma liste', 'Remove from My list') : tx('Ajouter à Ma liste', 'Add to My list')} onPress={() => void setFavorite()} style={compact && styles.actionCompact} /></View></View></Panel>
-    {kind==='series'&&episodes.length>0&&<View><Text style={styles.sectionTitle}>{tx('Épisodes','Episodes')}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.seasons}>{seasons.map(season=><FilterChip active={season===selectedSeason} key={season} label={season<0?tx('Saison inconnue','Unknown season'):season===0?tx('Épisodes spéciaux','Specials'):tx(`Saison ${season}`,`Season ${season}`)} onPress={()=>setSelectedSeason(season)}/>)}</ScrollView></View>}
+  const header = <View><View ref={anchor} />
+    <View style={[styles.hero, compact && styles.heroCompact]}>
+      {poster && <Image accessible={false} blurRadius={28} contentFit="cover" source={{ uri: poster }} style={[StyleSheet.absoluteFill, styles.backdrop]} />}
+      <LinearGradient colors={gradients.veilLeft} end={{ x: 1, y: 0 }} locations={[0, 0.5, 1]} pointerEvents="none" start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={gradients.veilBottom} pointerEvents="none" style={styles.veilBottom} />
+      <View style={[styles.heroBody, { paddingHorizontal: gutter }]}>
+        <View style={styles.heroCopy}>
+          <Text style={styles.eyebrow}>{kind === 'movie' ? tx('FILM', 'MOVIE') : tx('SÉRIE', 'SERIES')}</Text>
+          <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, compact && styles.titleCompact]}>{item.name}</Text>
+          {metadata.length > 0 && <Text numberOfLines={1} style={styles.meta}>{metadata.join('  ·  ')}</Text>}
+          <Text numberOfLines={compact ? 5 : 4} style={styles.plot}>{item.plot ?? tx('La source ne fournit pas de résumé pour ce titre.', 'The source does not supply a summary for this title.')}</Text>
+          <View style={[styles.actions, compact && styles.actionsCompact]}>
+            {canPlay && <ActionButton autoFocus icon="play" label={playLabel} onPress={play} style={compact && styles.actionCompact} />}
+            <ActionButton autoFocus={!canPlay} icon={favorite ? 'checkmark' : 'add'} label={favorite ? tx('Dans Ma liste', 'In My list') : tx('Ma liste', 'My list')} onPress={() => void setFavorite()} style={compact && styles.actionCompact} variant="secondary" />
+            <ActionButton accessibilityLabel={tx('Sources et classement', 'Sources and organization')} icon="options-outline" label={compact ? tx('Sources et classement', 'Sources and organization') : ''} onPress={() => setOrganize(true)} style={compact && styles.actionCompact} variant="secondary" />
+          </View>
+          {versions.length > 1 && <View style={styles.versions}>
+            <Text style={styles.label}>{tx('Versions', 'Versions')}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+              {versions.map((version) => <FilterChip active={version.legacyId === id} key={version.id} label={versionLabel(version, language)} onPress={() => { if (version.legacyId !== id) router.replace({ pathname: '/media/[kind]/[id]', params: { kind, id: version.legacyId } }); }} />)}
+            </ScrollView>
+          </View>}
+          {identity?.status === 'unresolved' && <Text style={styles.note}>{tx('Identité non vérifiée · les informations de la source restent accessibles.', 'Unverified identity · source information remains accessible.')}</Text>}
+        </View>
+        {!compact && poster && <Image accessible={false} contentFit="cover" source={{ uri: poster }} style={[styles.poster, { width: posterWidth }]} />}
+      </View>
+    </View>
+    {kind === 'series' && episodes.length > 0 && <View style={[styles.episodesHeader, { paddingHorizontal: gutter }]}>
+      <Text style={styles.sectionTitle}>{tx('Épisodes', 'Episodes')}</Text>
+      {seasons.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>{seasons.map((season) => <FilterChip active={season === selectedSeason} key={season} label={seasonLabel(season, tx)} onPress={() => setSelectedSeason(season)} />)}</ScrollView>}
+    </View>}
   </View>;
-  return <><Stack.Screen options={{title:headerTitle}}/><Screen>
-    <FlatList data={kind==='series'?visibleEpisodes:[]} contentContainerStyle={[styles.container,compact&&styles.containerCompact]} ListHeaderComponent={header} ListFooterComponent={similar.length>0?<ContentRail data={similar} keyExtractor={media=>media.id} renderItem={({item:media})=><MediaPoster imageUrl={media.posterUrl} meta={[media.releaseYear,media.genre].filter(Boolean).join(' · ')||undefined} title={media.name} onPress={()=>router.push({pathname:'/media/[kind]/[id]',params:{kind,id:media.id}})}/>} title={tx('Plus comme ça','More like this')}/>:null} keyExtractor={episode=>episode.id} initialNumToRender={8} windowSize={5} maxToRenderPerBatch={8}
-      ListEmptyComponent={kind==='series'?<EmptyState title={tx('Épisodes indisponibles','Episodes unavailable')} detail={tx('La source n’a pas fourni de détail pour ces épisodes.','The source has not supplied details for these episodes.')}/>:null}
-      renderItem={({item:episode})=><FocusableCard onPress={()=>router.push({pathname:'/watch/episode/[id]',params:{id:episode.id}})} style={styles.episode}><Text style={styles.episodeNumber}>{episode.episode_number>0?`E${episode.episode_number}`:'—'}</Text><Text style={styles.episodeTitle}>{episode.name}</Text>{episode.id===resumeEpisodeId&&<Text style={styles.resume}>{tx('À reprendre','Resume')}</Text>}</FocusableCard>}/>
-    {organize&&<MediaOrganization kind={kind} id={id} onClose={()=>setOrganize(false)} onChanged={()=>setRevision(v=>v+1)}/>}
+
+  return <><Stack.Screen options={{ title: headerTitle }} /><Screen>
+    <RevealProvider value={reveal}><FlatList ref={list} data={kind === 'series' ? visibleEpisodes : []} contentContainerStyle={styles.container} ListHeaderComponent={header} keyExtractor={(episode) => episode.id} initialNumToRender={8} windowSize={5} maxToRenderPerBatch={8}
+      ListFooterComponent={similar.length > 0 ? <View style={{ paddingHorizontal: gutter }}><ContentRail data={similar} keyExtractor={(media) => media.id} title={tx('Titres similaires', 'More like this')}
+        renderItem={({ item: media }) => <MediaPoster focusKey={`similar:${media.id}`} imageUrl={media.posterUrl} meta={[plausibleYear(media.releaseYear), media.genre?.split(/[,/]/)[0]?.trim()].filter(Boolean).join(' · ') || undefined} title={media.name} width={Platform.isTV ? 140 : 132} onPress={() => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: media.id } })} />} /></View> : null}
+      ListEmptyComponent={kind === 'series' ? <View style={{ paddingHorizontal: gutter }}><EmptyState title={tx('Épisodes indisponibles', 'Episodes unavailable')} detail={tx('La source n’a pas fourni de détail pour ces épisodes.', 'The source has not supplied details for these episodes.')} /></View> : null}
+      renderItem={({ item: episode }) => {
+        const minutes = episode.duration_seconds ? Math.round(episode.duration_seconds / 60) : null;
+        const resume = episode.id === resumeEpisodeId;
+        return <FocusableCard accessibilityLabel={[episode.episode_number > 0 ? tx(`Épisode ${episode.episode_number}`, `Episode ${episode.episode_number}`) : null, episode.name, resume ? tx('à reprendre', 'resume') : null].filter(Boolean).join(', ')} accessibilityRole="button"
+          focusKey={`episode:${episode.id}`} onPress={() => router.push({ pathname: '/watch/episode/[id]', params: { id: episode.id } })} style={[styles.episode, { marginHorizontal: gutter }, resume && styles.episodeResume]}>
+          <View style={styles.episodeNumber}><Text style={styles.episodeNumberText}>{episode.episode_number > 0 ? episode.episode_number : '—'}</Text></View>
+          <View style={styles.episodeCopy}>
+            <Text numberOfLines={1} style={styles.episodeTitle}>{episode.name}</Text>
+            <Text numberOfLines={1} style={styles.episodeMeta}>{[minutes ? `${minutes} min` : null, resume ? tx('À reprendre', 'Resume') : null].filter(Boolean).join(' · ') || '\u00a0'}</Text>
+          </View>
+          <Ionicons color={resume ? colors.accent : colors.textMuted} name="play-circle-outline" size={28} />
+        </FocusableCard>;
+      }} /></RevealProvider>
+    {organize && <MediaOrganization kind={kind} id={id} onClose={() => setOrganize(false)} onChanged={() => setRevision((value) => value + 1)} />}
   </Screen></>;
 }
 
 const styles = StyleSheet.create({
-  container: { gap: spacing.lg, padding: spacing.xl,paddingBottom:80 },
-  containerCompact: { gap: spacing.md, padding: 20 },
-  hero: { minHeight: Platform.isTV ? 400 : 330, overflow: 'hidden', padding: 0 },
-  heroCompact: { minHeight: 430 },
-  // Artwork across the whole header; the gradient keeps the text side readable.
-  heroArt: { bottom: 0, height: '100%', left: 0, position: 'absolute', right: 0, top: 0, width: '100%' },
-  heroCopy: { gap: spacing.md, justifyContent: 'center', maxWidth: 760, minHeight: Platform.isTV ? 400 : 330, padding: Platform.isTV ? spacing.xxl : spacing.lg, width: '72%' },
-  heroCopyCompact: { justifyContent: 'flex-end', minHeight: 380, width: '100%' },
-  eyebrow: { color: colors.accent, fontSize: 12, fontWeight: '900', letterSpacing: 2 },
-  title: { color: colors.text, fontSize: Platform.isTV ? 44 : 32, fontWeight: '900', letterSpacing: -1.2 },
+  loading: { alignItems: 'center', flex: 1, justifyContent: 'center' },
+  container: { gap: spacing.sm, paddingBottom: 80 },
+  hero: { minHeight: Platform.isTV ? 400 : 360, overflow: 'hidden' },
+  heroCompact: { minHeight: 0 },
+  backdrop: { opacity: 0.45 },
+  veilBottom: { bottom: 0, height: 120, left: 0, position: 'absolute', right: 0 },
+  heroBody: { alignItems: 'center', flexDirection: 'row', gap: spacing.xl, minHeight: Platform.isTV ? 400 : 360, paddingVertical: spacing.xl },
+  heroCopy: { flex: 1, gap: spacing.md, maxWidth: 760, minWidth: 0 },
+  eyebrow: { color: colors.accent, fontSize: textScale.label, fontWeight: '700', letterSpacing: 1.5 },
+  title: { color: colors.text, fontSize: textScale.display, fontWeight: '700', letterSpacing: -0.5 },
   titleCompact: { fontSize: 30, lineHeight: 35 },
-  plot: { color: colors.textMuted, fontSize: 15, lineHeight: 22 },
-  metadata: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  metaPill: { backgroundColor: 'rgba(11,13,18,0.78)', borderColor: colors.border, borderRadius: radii.pill, borderWidth: 1, color: colors.text, fontSize: 12, fontWeight: '800', maxWidth: 260, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  meta: { color: colors.text, fontSize: textScale.label, fontWeight: '600' },
+  plot: { color: colors.textMuted, fontSize: textScale.body, lineHeight: textScale.body * 1.45 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.xs },
   actionsCompact: { flexDirection: 'column' },
   actionCompact: { justifyContent: 'center', width: '100%' },
-  episodes: { flex: 1, gap: spacing.md },
-  sectionTitle: { color: colors.text, fontSize: Platform.isTV ? 28 : 22, fontWeight: '900', marginBottom: spacing.sm },
-  seasons: { gap: spacing.sm, paddingBottom: spacing.md, paddingRight: spacing.xl },
-  episode: { alignItems: 'center', flexDirection: 'row', gap: spacing.lg, marginBottom: spacing.sm },
-  episodeNumber: { color: colors.accentStrong, flexShrink: 0, fontWeight: '900', width: 54 },
-  episodeTitle: { color: colors.text, flex: 1, fontSize: 17, fontWeight: '700' },
-  resume: { color: colors.accentStrong, fontSize: 13, fontWeight: '800' },
+  versions: { gap: spacing.xs },
+  label: { color: colors.textMuted, fontSize: textScale.meta, fontWeight: '600' },
+  chips: { gap: spacing.sm, paddingRight: spacing.lg },
+  note: { color: colors.textMuted, fontSize: textScale.meta },
+  poster: { aspectRatio: 2 / 3, borderRadius: radii.lg, flexShrink: 0 },
+  episodesHeader: { gap: spacing.sm, marginBottom: spacing.sm, marginTop: spacing.md },
+  sectionTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
+  episode: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, minHeight: Platform.isTV ? layout.tvTargetHeight + 16 : 64, paddingVertical: spacing.sm },
+  episodeResume: { borderColor: colors.accentDeep },
+  episodeNumber: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radii.md, height: 44, justifyContent: 'center', width: 52 },
+  episodeNumberText: { color: colors.accentStrong, fontSize: textScale.label, fontVariant: ['tabular-nums'], fontWeight: '700' },
+  episodeCopy: { flex: 1, gap: 2, minWidth: 0 },
+  episodeTitle: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600' },
+  episodeMeta: { color: colors.textMuted, fontSize: textScale.meta },
 });
