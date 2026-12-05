@@ -51,7 +51,8 @@ export class LiveCatalogRepository {
       "SELECT id, name, channel_count FROM playlists WHERE sync_status <> 'deleting' ORDER BY id",
     );
     const counter = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_catalog_revision WHERE id = 1');
-    const canonicalClock = await db.getFirstAsync<{ value: number }>('SELECT value FROM aggregation_presentation_clock WHERE id=1');
+    // Only changes to channels' identities move this clock: reclassifying a movie keeps the snapshot.
+    const canonicalClock = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_presentation_clock WHERE id=1');
     const revision = `${INDEX_VERSION}:${CHANNEL_DIRECTORY_VERSION}:${catalogParental.allowed()}:${liveCatalogPreferences.revision()}:${canonicalClock?.value ?? 0}:${counter?.value ?? 0}:${JSON.stringify(sources.map(({ id, name, channel_count }) => ({ id, name, channel_count })))}`;
     if (cached?.revision === revision) return cached.resolved ?? cached.pending;
     onProgress?.('channels');

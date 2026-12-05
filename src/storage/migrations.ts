@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 28;
+export const DATABASE_VERSION = 29;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -490,4 +490,23 @@ export const migrationV27 = `
 // Each guide refresh marks the programmes it wrote, then deletes the ones it no longer lists.
 export const migrationV28 = `
   ALTER TABLE epg_programmes ADD COLUMN sync_stamp INTEGER;
+`;
+// V29: the live catalog's own clock. The presentation clock moves for every title (opening a movie's
+// details reclassifies it), and the live snapshot keyed on it was thrown away each time: the next
+// guide or live screen rebuilt every channel (47 s for 45,000 channels on a TV). This one moves only
+// when what the live catalog reads changes: the identities, genres and categories of channels.
+const BULK_OFF = '(SELECT active FROM aggregation_bulk WHERE id=1)=0';
+const CHANNEL_OF = (id: string) => `EXISTS(SELECT 1 FROM aggregation_sources WHERE canonical_id=${id} AND origin_kind='channel')`;
+const BUMP_LIVE = 'BEGIN UPDATE live_presentation_clock SET value=value+1 WHERE id=1; END;';
+export const migrationV29 = `
+  CREATE TABLE IF NOT EXISTS live_presentation_clock (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL DEFAULT 0);
+  INSERT OR IGNORE INTO live_presentation_clock(id) VALUES(1);
+  CREATE TRIGGER IF NOT EXISTS live_source_added AFTER INSERT ON aggregation_sources WHEN NEW.origin_kind='channel' AND ${BULK_OFF} ${BUMP_LIVE}
+  CREATE TRIGGER IF NOT EXISTS live_source_updated AFTER UPDATE ON aggregation_sources WHEN (NEW.origin_kind='channel' OR OLD.origin_kind='channel') AND (OLD.canonical_id IS NOT NEW.canonical_id OR OLD.available IS NOT NEW.available OR OLD.priority IS NOT NEW.priority) AND ${BULK_OFF} ${BUMP_LIVE}
+  CREATE TRIGGER IF NOT EXISTS live_source_removed AFTER DELETE ON aggregation_sources WHEN OLD.origin_kind='channel' ${BUMP_LIVE}
+  CREATE TRIGGER IF NOT EXISTS live_canonical_updated AFTER UPDATE ON canonical_contents WHEN (OLD.metadata_json IS NOT NEW.metadata_json OR OLD.status IS NOT NEW.status OR OLD.kind IS NOT NEW.kind OR OLD.adult IS NOT NEW.adult) AND ${BULK_OFF} AND ${CHANNEL_OF('NEW.id')} ${BUMP_LIVE}
+  CREATE TRIGGER IF NOT EXISTS live_assignment_added AFTER INSERT ON canonical_assignments WHEN ${BULK_OFF} AND ${CHANNEL_OF('NEW.canonical_id')} ${BUMP_LIVE}
+  CREATE TRIGGER IF NOT EXISTS live_assignment_removed AFTER DELETE ON canonical_assignments WHEN ${BULK_OFF} AND ${CHANNEL_OF('OLD.canonical_id')} ${BUMP_LIVE}
+  CREATE TRIGGER IF NOT EXISTS live_category_added AFTER INSERT ON canonical_categories ${BUMP_LIVE}
+  CREATE TRIGGER IF NOT EXISTS live_category_updated AFTER UPDATE ON canonical_categories ${BUMP_LIVE}
 `;

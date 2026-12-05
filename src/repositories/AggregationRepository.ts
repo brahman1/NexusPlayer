@@ -742,6 +742,8 @@ export class AggregationRepository {
         const restored = await tx.runAsync(`UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId));
         await tx.runAsync('UPDATE aggregation_bulk SET active=0 WHERE id=1');
         if (metrics.processed > processedBefore || restored.changes > 0) await tx.runAsync('UPDATE aggregation_presentation_clock SET value=value+1');
+        // The live catalog keeps its snapshot while only movies and series change.
+        if (raws.some((raw, i) => raw.legacyKind === 'channel' && (!unchanged[i] || restored.changes > 0))) await tx.runAsync('UPDATE live_presentation_clock SET value=value+1 WHERE id=1');
         await tx.runAsync('UPDATE aggregation_jobs SET cursor=? WHERE id=1', rows.at(-1)!.page_key);
         expectedRevision = await revision(tx);
         metrics.stages.batchClose = (metrics.stages.batchClose ?? 0) + Date.now() - closeAt;
