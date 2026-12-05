@@ -98,3 +98,11 @@ it('returns to the previous channel on a long press of OK, once the controls are
   await press('longSelect');
   expect(onRecall).toHaveBeenCalledTimes(1);
 });
+
+it('hands the digit keys over for channel numbers, controls shown or not', async () => {
+  const onDigit = jest.fn();
+  await setup({ onDigit });
+  await act(async () => { jest.advanceTimersByTime(10); });
+  await press('1'); await press('2');
+  expect(onDigit.mock.calls).toEqual([['1'], ['2']]);
+});

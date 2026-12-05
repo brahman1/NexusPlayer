@@ -27,7 +27,8 @@ import { useViewingConnection } from '../hooks/useViewingConnection';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
-import { LiveChannelPanel, LiveZapBanner } from '../components/LiveZapping';
+import { ChannelNumberEntry, LiveChannelPanel, LiveZapBanner } from '../components/LiveZapping';
+import { CHANNEL_NUMBER_SETTLE_MS, typeChannelDigit } from '../services/channelNumberEntry';
 import { emptyWatchTrail, followWatchTrail, type WatchTrail } from '../services/channelRecall';
 import { zapNeighbour, zapScope } from '../services/liveSchedule';
 import { ZapBurst } from '../services/zapBurst';
@@ -74,6 +75,7 @@ export function PlayerScreen() {
   const [banner, setBanner] = useState<LiveStation | null>(null);
   const [bannerFor, setBannerFor] = useState('');
   const [trail, setTrail] = useState<WatchTrail>(emptyWatchTrail);
+  const [typedNumber, setTypedNumber] = useState('');
   const zapRequest = useRef(0);
   // From asking for a channel to its first picture: `pressedAt` is the remote key that started a zap.
   const tuning = useRef<{ at: number; attempts: number; pressedAt: number } | null>(null);
@@ -309,6 +311,26 @@ export function PlayerScreen() {
     zapPressedAt.current ||= Date.now();
     tuneTo(trail.previous.channelId);
   }, [burst, trail.previous, tuneTo]);
+  // Channel numbers are positions in the zapping list, the numbers the banner shows.
+  const goToNumber = useCallback((typed: string) => {
+    const station = zapStations[Number(typed) - 1];
+    if (!station || station.id === currentStation?.id) return;
+    burst.cancel();
+    setBanner(station);
+    zapPressedAt.current ||= Date.now();
+    playStation(station);
+  }, [burst, currentStation?.id, playStation, zapStations]);
+  const typeDigit = useCallback((digit: string) => {
+    if (zapStations.length < 2) return;
+    const { typed, complete } = typeChannelDigit(typedNumber, digit, zapStations.length);
+    setTypedNumber(complete ? '' : typed);
+    if (complete) goToNumber(typed);
+  }, [goToNumber, typedNumber, zapStations.length]);
+  useEffect(() => {
+    if (!typedNumber) return;
+    const timer = setTimeout(() => { setTypedNumber(''); goToNumber(typedNumber); }, CHANNEL_NUMBER_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [goToNumber, typedNumber]);
   const pickFromPanel = (station: LiveStation) => { setPanelOpen(false); if (station.id !== currentStation?.id) playStation(station); };
   const goLive = () => { setBehindLive(false); setPaused(false); tune({ type: 'retry' }); };
   const togglePause = () => { if (!paused) setBehindLive(true); setPaused(!paused); };
@@ -337,11 +359,12 @@ export function PlayerScreen() {
     <LiveWatchLayout displayTitle={currentStation?.name} channel={{ ...channel, isFavorite: currentStation?.isFavorite ?? channel.isFavorite }} fullscreen={fullscreen} paused={paused} muted={muted} switching={switching} favoriteBusy={favoriteBusy} error={error} playbackProblem={playbackProblem}
       programmes={epg.id === channel.id ? epg.items : []} related={relatedState.id === channel.id ? relatedState.items : []}
       onBack={goBack} onFullscreen={() => { setShowVersions(false); setFullscreen((value) => !value); }} onPause={togglePause} onMute={() => setMuted((value) => !value)} onFavorite={() => void toggleFavorite()} onVersions={() => setShowVersions(true)} onRelated={playRelated} onPrevious={() => zap(-1)} onNext={() => zap(1)}
-      behindLive={behindLive} onLive={goLive} onZap={zap} onChannels={zapStations.length > 1 ? () => setPanelOpen(true) : undefined} onRecall={trail.previous ? recall : undefined} chromeSuppressed={panelOpen}
+      behindLive={behindLive} onLive={goLive} onZap={zap} onChannels={zapStations.length > 1 ? () => setPanelOpen(true) : undefined} onRecall={trail.previous ? recall : undefined} onDigit={typeDigit} chromeSuppressed={panelOpen}
       overlay={<>
         {failover && <CopyNotice text={failover} />}
         {tuner.exhausted && gaveUp?.channel === channel.id && <LiveFailurePanel problem={gaveUp.problem} onRetry={retryManually} onNext={zapStations.length > 1 ? () => zap(1) : undefined} onBack={goBack} />}
         {fullscreen && <>
+          {typedNumber && !panelOpen && <ChannelNumberEntry typed={typedNumber} station={zapStations[Number(typedNumber) - 1]} />}
           {banner && !panelOpen && <LiveZapBanner position={bannerPosition} station={banner} total={zapStations.length} recall={trail.previous?.name} />}
           {panelOpen && currentStation && <LiveChannelPanel currentId={currentStation.id} onPlay={pickFromPanel} stations={zapStations} title={panelTitle} />}
         </>}

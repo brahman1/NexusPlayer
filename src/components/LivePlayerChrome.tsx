@@ -19,12 +19,14 @@ type Props = {
   onZap?: (step: number) => void; onChannels?: () => void;
   /** A long press on OK while watching returns to the channel watched before, like a TV's recall key. */
   onRecall?: () => void;
+  /** A digit key: channel numbers are typed like on a TV. */
+  onDigit?: (digit: string) => void;
 };
 
 /** Controls hide after this long without a key press. */
 export const CONTROLS_HIDE_MS = 4_000;
 
-export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, blocked, channelId, onFullscreen, onPause, onMute, onBack, onVersions, onPrevious, onNext, suppressed, behindLive, onLive, onZap, onChannels, onRecall }: Props) {
+export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, blocked, channelId, onFullscreen, onPause, onMute, onBack, onVersions, onPrevious, onNext, suppressed, behindLive, onLive, onZap, onChannels, onRecall, onDigit }: Props) {
   const { tx } = useI18n();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -63,6 +65,7 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
     if (type === 'playPause') { onPause(); reveal(); return; }
     // The remote's channel keys zap at any time, controls shown or not.
     if (onZap && (type === 'channelUp' || type === 'channelDown')) { onZap(type === 'channelUp' ? 1 : -1); return; }
+    if (onDigit && /^\d$/.test(type)) { onDigit(type); return; }
     // A channel that fails keeps its controls on screen, but the remote can still zap away from it.
     if (visible && !blocked) return;
     if (fullscreen && onZap && (type === 'up' || type === 'down')) { onZap(type === 'up' ? 1 : -1); return; }

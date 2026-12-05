@@ -52,6 +52,15 @@ export function LiveZapBanner({ station, position, total, recall }: { station: L
   </View>;
 }
 
+/** The number typed on the remote, top right like a TV, with the channel it leads to. */
+export function ChannelNumberEntry({ typed, station }: { typed: string; station?: LiveStation }) {
+  const { tx } = useI18n();
+  return <View accessibilityLiveRegion="polite" pointerEvents="none" style={styles.entry}>
+    <Text style={styles.entryNumber}>{typed}</Text>
+    <Text numberOfLines={1} style={styles.entryName}>{station?.name ?? tx('Aucune chaîne à ce numéro', 'No channel at this number')}</Text>
+  </View>;
+}
+
 /** The channel list opened with Left while watching: the channels zapping goes through, with what is on. */
 export function LiveChannelPanel({ title, stations, currentId, onPlay }: { title: string; stations: LiveStation[]; currentId: string; onPlay: (station: LiveStation) => void }) {
   const { language, tx } = useI18n();
@@ -93,6 +102,9 @@ const styles = StyleSheet.create({
   progressRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
   bar: { flex: 1, maxWidth: 220 },
   meta: { color: colors.textMuted, fontSize: textScale.meta },
+  entry: { alignItems: 'flex-end', backgroundColor: 'rgba(11,13,18,0.92)', borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, gap: 2, maxWidth: 420, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, position: 'absolute', right: spacing.xxl, top: spacing.xxl },
+  entryNumber: { color: colors.accent, fontSize: textScale.pageTitle * 1.6, fontVariant: ['tabular-nums'], fontWeight: '800' },
+  entryName: { color: colors.text, fontSize: textScale.label, fontWeight: '600' },
   panel: { backgroundColor: 'rgba(11,13,18,0.96)', borderRightColor: colors.border, borderRightWidth: 1, bottom: 0, gap: spacing.xs, left: 0, paddingHorizontal: spacing.md, paddingTop: spacing.lg, position: 'absolute', top: 0, width: Platform.isTV ? 420 : 320 },
   panelTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
   item: { alignItems: 'center', backgroundColor: 'transparent', flexDirection: 'row', gap: spacing.sm, height: 72, marginBottom: 4, paddingHorizontal: spacing.sm, paddingVertical: 0 },
