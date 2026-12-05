@@ -56,6 +56,25 @@ describe('Live catalog data access', () => {
     expect(pages).toEqual([1, 2, 2]);
   });
 
+  it('reads the saved catalog back after a restart instead of reading every channel again', async () => {
+    const rows = Array.from({ length: 2500 }, (_, at) => ({ id: `c${String(at).padStart(4, '0')}`, playlistId: 'source', sourceName: 'Source', name: `Channel ${at}`, categoryName: '', isFavorite: 0, lastWatchedAt: null, logoUrl: null, tvgId: null, tvgName: null, country: null, language: null }));
+    const getAllAsync = jest.fn().mockImplementation(async (sql: string, ...params: unknown[]) => {
+      if (sql.includes('FROM playlists')) return [{ id: 'source', name: 'Source', channel_count: 2500 }];
+      const after = params.length === 2 ? String(params[0]) : '';
+      return rows.filter((row) => row.id > after).slice(0, Number(params.at(-1)));
+    });
+    jest.mocked(getDatabase).mockResolvedValue({ getAllAsync, getFirstAsync: jest.fn().mockImplementation((sql: string) => Promise.resolve(sql.includes('catalog_revision') ? { value: 1 } : null)), runAsync: jest.fn().mockResolvedValue(undefined) } as never);
+    const built = await new LiveCatalogRepository().load();
+    expect(built.stations).toHaveLength(2500);
+    // The save runs after the catalog is handed over, one part per turn.
+    for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
+    clearLiveCatalogCache();
+    const reads = getAllAsync.mock.calls.length;
+    const restored = await new LiveCatalogRepository().load();
+    expect(getAllAsync.mock.calls.slice(reads).filter(([sql]) => sql.includes('FROM channels'))).toHaveLength(0);
+    expect(restored).toEqual(built);
+  });
+
   it('retries failed index loads instead of caching the failure', async () => {
     let failed = false;
     const getAllAsync = jest.fn().mockImplementation((sql: string) => {

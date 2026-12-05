@@ -1,0 +1,30 @@
+import { liveCatalogSnapshot } from '../storage/liveCatalogSnapshot';
+import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
+
+describe('the saved channel catalog', () => {
+  it('is read back in its parts, only for the revision it was written for', async () => {
+    await liveCatalogSnapshot.write('r1', ['{"streamCount":0}', '[1]', '[2]']);
+    await expect(liveCatalogSnapshot.read('r1')).resolves.toEqual({ revision: 'r1', parts: ['{"streamCount":0}', '[1]', '[2]'] });
+    await expect(liveCatalogSnapshot.read('r2')).resolves.toBeNull();
+    await expect(liveCatalogSnapshot.read()).resolves.toMatchObject({ revision: 'r1' });
+  });
+
+  it('keeps no leftover part from a larger catalog saved before', async () => {
+    await liveCatalogSnapshot.write('r1', ['{}', '[1]', '[2]', '[3]']);
+    await liveCatalogSnapshot.write('r2', ['{}', '[4]']);
+    await expect(liveCatalogSnapshot.read('r2')).resolves.toEqual({ revision: 'r2', parts: ['{}', '[4]'] });
+  });
+
+  it('is forgotten with its revision when a source is removed', async () => {
+    await liveCatalogSnapshot.write('r1', ['{}']);
+    liveCatalogSnapshot.forget();
+    expect(liveCatalogSnapshot.revision()).toBeNull();
+    await expect(liveCatalogSnapshot.read()).resolves.toBeNull();
+  });
+
+  it('never touches the revision of personal channel corrections', async () => {
+    const before = liveCatalogPreferences.revision();
+    await liveCatalogSnapshot.write('6:3:false:0|1:2:[3]', ['{}']);
+    expect(liveCatalogPreferences.revision()).toBe(before);
+  });
+});

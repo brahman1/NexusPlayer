@@ -19,8 +19,24 @@ jest.mock('react-native-mmkv', () => {
     },
   };
 });
+// Files live in memory: the saved channel catalog is written and read back like on a device.
+jest.mock('expo-file-system', () => {
+  const files = new Map<string, string>();
+  class File {
+    uri: string;
+    constructor(...parts: (string | { uri: string })[]) { this.uri = parts.map((part) => typeof part === 'string' ? part : part.uri).join('/'); }
+    get exists() { return files.has(this.uri); }
+    async text() { const value = files.get(this.uri); if (value === undefined) throw new Error('Missing file'); return value; }
+    textSync() { return files.get(this.uri) ?? ''; }
+    write(content: string) { files.set(this.uri, content); }
+    delete() { files.delete(this.uri); }
+  }
+  return { __reset: () => files.clear(), File, Paths: { document: { uri: 'document' }, cache: { uri: 'cache' } } };
+});
 // Animations run on a native UI thread that tests do not have: Reanimated's own stand-ins apply values at once.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 jest.mock('react-native-worklets', () => require('react-native-worklets/src/mock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 jest.mock('react-native-reanimated', () => require('react-native-reanimated/mock'));
+// Each test starts without saved files.
+beforeEach(() => (jest.requireMock('expo-file-system') as { __reset: () => void }).__reset());

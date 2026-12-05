@@ -7,6 +7,7 @@ import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import { isContentThemeId } from '../services/contentTaxonomy';
 import { catalogParental } from '../storage/catalogParental';
 import { foregroundWork } from '../services/foregroundWork';
+import { liveCatalogSnapshot } from '../storage/liveCatalogSnapshot';
 
 type SourceRow = { id: string; name: string; channel_count: number };
 export type LiveSource = { id: string; name: string; expected: number; imported: number };
@@ -74,6 +75,25 @@ function validSnapshot(value: unknown): value is LiveCatalog {
 
 type Database = Awaited<ReturnType<typeof getDatabase>>;
 
+/** About 2.5 MB of text per saved part with a large provider. */
+const STATIONS_PER_PART = 2000;
+function snapshotParts(catalog: LiveCatalog) {
+  const parts = [JSON.stringify({ sources: catalog.sources, streamCount: catalog.streamCount })];
+  for (let offset = 0; offset < catalog.stations.length; offset += STATIONS_PER_PART) parts.push(JSON.stringify(catalog.stations.slice(offset, offset + STATIONS_PER_PART)));
+  return parts;
+}
+function fromSnapshotParts([head, ...rest]: string[]): unknown {
+  const header: unknown = JSON.parse(head ?? 'null');
+  if (!header || typeof header !== 'object') return null;
+  const stations: unknown[] = [];
+  for (const part of rest) {
+    const chunk: unknown = JSON.parse(part);
+    if (!Array.isArray(chunk)) return null;
+    for (const station of chunk) stations.push(station);
+  }
+  return { ...header, stations };
+}
+
 /**
  * What a snapshot was built from. Before the bar: what must match for an older snapshot to be shown
  * while the new one is built (format, parental controls, personal corrections, the sources themselves).
@@ -104,9 +124,11 @@ export class LiveCatalogRepository {
     try {
       const db = await getDatabase();
       const { revision, stableKey } = await catalogRevision(db);
-      const snapshot = await db.getFirstAsync<{ revision: string; payload: string }>('SELECT revision, payload FROM catalog_snapshots WHERE cache_key = ?', 'live');
-      if (!snapshot || snapshot.revision === revision || !snapshot.revision.startsWith(`${stableKey}|`)) return null;
-      const value: unknown = JSON.parse(snapshot.payload);
+      const saved = liveCatalogSnapshot.revision();
+      if (!saved || saved === revision || !saved.startsWith(`${stableKey}|`)) return null;
+      const snapshot = await liveCatalogSnapshot.read(saved);
+      if (!snapshot) return null;
+      const value = fromSnapshotParts(snapshot.parts);
       // `load` may have finished meanwhile: its catalog wins.
       if (staleLiveCatalog() || !validSnapshot(value)) return staleLiveCatalog();
       previous = value;
@@ -194,17 +216,23 @@ export class LiveCatalogRepository {
     const pending = foregroundWork(async () => {
       try {
         const readAt = Date.now();
-        const snapshot = await db.getFirstAsync<{ payload: string }>('SELECT payload FROM catalog_snapshots WHERE cache_key = ? AND revision = ?', 'live', revision);
+        const snapshot = await liveCatalogSnapshot.read(revision);
         if (snapshot) {
           const parseAt = Date.now();
-          const value: unknown = JSON.parse(snapshot.payload);
+          const value = fromSnapshotParts(snapshot.parts);
           const checkAt = Date.now();
           if (validSnapshot(value)) {
-            perfMark('catalog-snapshot', started, { stations: value.stations.length, before: readAt - started, read: parseAt - readAt, parse: checkAt - parseAt, check: Date.now() - checkAt, kb: Math.round(snapshot.payload.length / 1024) }, 'live');
+            perfMark('catalog-snapshot', started, { stations: value.stations.length, before: readAt - started, read: parseAt - readAt, parse: checkAt - parseAt, check: Date.now() - checkAt, parts: snapshot.parts.length }, 'live');
             return value;
           }
         }
-      } catch { /* A corrupt/evicted derived snapshot must never block the real catalog. */ }
+        // Why the catalog is built again: nothing saved, or saved for another revision.
+        const saved = liveCatalogSnapshot.revision();
+        perfMark('catalog-unsaved', readAt, { saved: saved ? 1 : 0, sameSources: saved?.split('|')[0] === revision.split('|')[0] ? 1 : 0 }, 'live');
+      } catch (error) {
+        // A corrupt/evicted derived snapshot must never block the real catalog.
+        console.warn(`perf:live:catalog-unreadable ${error instanceof Error ? error.message.slice(0, 160) : 'unknown'}`);
+      }
       let value: LiveCatalog;
       try { value = await rebuild(); }
       catch (error) {
@@ -217,8 +245,15 @@ export class LiveCatalogRepository {
       // the old revision. The next focus will revalidate.
       void (async () => {
         const latest = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_catalog_revision WHERE id = 1');
-        if (latest?.value === counter?.value) await db.runAsync('INSERT INTO catalog_snapshots(cache_key, revision, payload) VALUES (?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET revision = excluded.revision, payload = excluded.payload', 'live', revision, JSON.stringify(value));
-      })().catch(() => { /* Cache persistence is best effort; source data remains authoritative. */ });
+        if (latest?.value !== counter?.value) { perfMark('catalog-save-skipped', started, { counter: counter?.value ?? 0, latest: latest?.value ?? 0 }, 'live'); return; }
+        const savingAt = Date.now();
+        const parts = snapshotParts(value);
+        const writeAt = Date.now();
+        await liveCatalogSnapshot.write(revision, parts);
+        perfMark('catalog-saved', savingAt, { stringify: writeAt - savingAt, write: Date.now() - writeAt, kb: Math.round(parts.reduce((total, part) => total + part.length, 0) / 1024) }, 'live');
+        // Saved in SQLite by earlier versions: tens of megabytes no longer read.
+        await db.runAsync("DELETE FROM catalog_snapshots WHERE cache_key = 'live'");
+      })().catch((error: unknown) => { console.warn(`perf:live:catalog-save-failed ${error instanceof Error ? error.message.slice(0, 160) : 'unknown'}`); });
       return value;
     });
     previous = cached?.resolved ?? previous;

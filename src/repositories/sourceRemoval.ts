@@ -1,6 +1,7 @@
 import { getDatabase, openBatchWriter } from '../storage/database';
 import { backgroundTurn } from '../services/foregroundWork';
 import { perfMark } from '../services/perfMarkers';
+import { liveCatalogSnapshot } from '../storage/liveCatalogSnapshot';
 
 type Writer = Awaited<ReturnType<typeof openBatchWriter>>;
 type Connection = Parameters<Parameters<Writer['transaction']>[0]>[0];
@@ -93,6 +94,7 @@ async function deleteSourceRows(writer: Writer, id: string) {
     await database.runAsync('DELETE FROM catalog_snapshots');
     await database.runAsync("INSERT OR IGNORE INTO pending_cleanups(task) VALUES ('orphan-identities')");
   });
+  liveCatalogSnapshot.forget();
   perfMark('removal-done', startedAt, stats);
 }
 

@@ -1,5 +1,6 @@
 import { getDatabase } from '../storage/database';
 import { homeSnapshot } from '../storage/homeSnapshot';
+import { liveCatalogSnapshot } from '../storage/liveCatalogSnapshot';
 import { perfMark } from '../services/perfMarkers';
 import { finishSourceRemovals } from './sourceRemoval';
 import { translate } from '../i18n';
@@ -108,6 +109,7 @@ export class SQLitePlaylistRepository implements PlaylistRepository {
       await database.runAsync('DELETE FROM catalog_snapshots');
     });
     homeSnapshot.clear();
+    liveCatalogSnapshot.forget();
     perfMark('removal-hidden', startedAt);
     void finishSourceRemovals().catch(() => undefined);
   }
