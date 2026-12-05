@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Platform, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import { NativeLiveSurface, VlcLiveSurface } from '../components/LivePlaybackSurface';
@@ -11,9 +11,9 @@ import { ActionButton } from '../components/NexusUI';
 import { SQLiteChannelRepository } from '../repositories/SQLiteChannelRepository';
 import { staleLiveCatalog } from '../repositories/LiveCatalogRepository';
 import { EpgRepository } from '../repositories/EpgRepository';
-import { MAX_LIVE_RECONNECT_ATTEMPTS } from '../services/liveReconnect';
 import { resolveXtreamChannelCandidates } from '../services/xtreamImportService';
-import { alternateEngine, engineOrder, playbackPreferenceKey, type PlaybackEngine } from '../services/playbackStrategy';
+import { engineOrder, playbackPreferenceKey } from '../services/playbackStrategy';
+import { initialLiveTuner, liveTuner, tunedChannel } from '../services/liveTuner';
 import { playbackRuntimePlatform } from '../services/runtimeDevice';
 import { livePlayerTitle } from '../services/livePlayerPresentation';
 import { bestLiveVariant, buildLiveCatalog, classificationEvidence, type LiveStation, type LiveVariant } from '../services/liveCatalog';
@@ -29,6 +29,7 @@ import { aggregationRepository } from '../repositories/AggregationRepository';
 import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
 import { LiveChannelPanel, LiveZapBanner } from '../components/LiveZapping';
 import { zapNeighbour, zapScope } from '../services/liveSchedule';
+import { perfMark } from '../services/perfMarkers';
 
 const repository = new SQLiteChannelRepository();
 const epgRepository = new EpgRepository();
@@ -47,19 +48,15 @@ export function PlayerScreen() {
   const { language, tx } = useI18n();
   const router = useRouter();
   const { channelId } = useLocalSearchParams<{ channelId: string }>();
-  const [channel, setChannel] = useState<Channel | null>(null);
+  // The addresses of the channel being watched, the one playing and how far recovery went.
+  const [tuner, tune] = useReducer(liveTuner, initialLiveTuner);
+  const channel = tunedChannel(tuner);
   const parentalBlocked=useCatalogPlaybackAccess('channel',channel?.id??channelId);
-  const [channelVariants, setChannelVariants] = useState<Channel[]>([]);
-  const [variantIndex, setVariantIndex] = useState(0);
-  const [liveEngine, setLiveEngine] = useState<PlaybackEngine>('native');
-  const [engineFallbackUsed, setEngineFallbackUsed] = useState(false);
   const [adjacent, setAdjacent] = useState<AdjacentChannels>({ previous: null, next: null });
   const [error, setError] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
   const switchingRef = useRef(false);
   const loadRequest = useRef(0);
-  const [retryGeneration, setRetryGeneration] = useState(0);
-  const [retryAttempt, setRetryAttempt] = useState(0);
   const [epg, setEpg] = useState<{ id: string; items: EpgProgramme[] }>({ id: '', items: [] });
   const [relatedState, setRelatedState] = useState<{ id: string; items: LiveStation[] }>({ id: '', items: [] });
   // A TV watches full screen at once; a phone opens the player with its information below.
@@ -71,6 +68,9 @@ export function PlayerScreen() {
   const pendingZap = useRef<LiveStation | null>(null);
   const zapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const zapRequest = useRef(0);
+  // From asking for a channel to its first picture: `pressedAt` is the remote key that started a zap.
+  const tuning = useRef<{ at: number; attempts: number; pressedAt: number } | null>(null);
+  const zapPressedAt = useRef(0);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
@@ -132,14 +132,14 @@ export function PlayerScreen() {
     const initial = variants[0]!;
     const key = playbackPreferenceKey(initial.streamUrl, 'live', runtimePlatform);
     const engine = engineOrder(initial.streamUrl, 'live', preferences.getPlaybackEngine(key), runtimePlatform)[0]!;
-    const ts = engine === 'vlc' ? variants.find((item) => /\.ts(?:[?#]|$)/i.test(item.streamUrl)) : undefined;
-    const ordered = ts ? [ts, ...variants.filter((item) => item !== ts)] : variants;
-    setChannelVariants(ordered); setVariantIndex(0); setLiveEngine(engine); setEngineFallbackUsed(false);
-    setChannel(ordered[0]!); setPaused(false); setBehindLive(false); setPlaybackProblem(false); setRetryAttempt(0); setRetryGeneration(0);
+    tune({ type: 'open', candidates: variants, engine });
+    setPaused(false); setBehindLive(false); setPlaybackProblem(false);
     setAdjacent({ previous: null, next: null });
   }, []);
   const openChannel = useCallback(async (id: string) => {
     const request = ++loadRequest.current;
+    tuning.current = { at: Date.now(), attempts: 0, pressedAt: zapPressedAt.current };
+    zapPressedAt.current = 0;
     if (!await aggregationRepository.canPlay('channel', id)) throw new Error(translate('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.', 'Protected content. Unlock parental controls in Settings.'));
     const found = await repository.findById(id);
     if (!found) throw new Error(translate('Chaîne introuvable.', 'Channel not found.'));
@@ -191,26 +191,23 @@ export function PlayerScreen() {
     try { const found = adjacent[direction] ?? await repository.findAdjacent(channel.id, direction); if (found) await switchTo(found.id); }
     catch { setError(tx('Changement de chaîne impossible.', 'Unable to change channel.')); }
   }, [adjacent, channel, switchTo, tx]);
-  const retryAutomatically = useCallback(() => {
-    const next = variantIndex + 1;
-    if (next < channelVariants.length) { setVariantIndex(next); setChannel(channelVariants[next]!); setRetryAttempt(0); }
-    else setRetryAttempt((value) => Math.min(value + 1, MAX_LIVE_RECONNECT_ATTEMPTS));
-    setRetryGeneration((value) => value + 1);
-  }, [channelVariants, variantIndex]);
-  const retryManually = useCallback(() => { setRetryAttempt(0); setPlaybackProblem(false); setRetryGeneration((value) => value + 1); }, []);
+  const retryAutomatically = useCallback(() => tune({ type: 'reconnect' }), []);
+  const retryManually = useCallback(() => { setPlaybackProblem(false); tune({ type: 'retry' }); }, []);
   const markRecovered = useCallback(() => {
-    if (channel) liveCatalogPreferences.recordPlayback(channel.id, true);
-    setRetryAttempt((value) => value === 0 ? value : 0);
-    if (channel) preferences.setPlaybackEngine(playbackPreferenceKey(channel.streamUrl, 'live', runtimePlatform), liveEngine);
-  }, [channel, liveEngine]);
-  const handleEngineFailure = useCallback(() => {
-    if (channel) liveCatalogPreferences.recordPlayback(channel.id, false);
-    const next = variantIndex + 1;
-    if (next < channelVariants.length) { setVariantIndex(next); setChannel(channelVariants[next]!); setRetryGeneration((value) => value + 1); return; }
-    if (!engineFallbackUsed && channel && engineOrder(channel.streamUrl, 'live', null, runtimePlatform).length > 1) {
-      setEngineFallbackUsed(true); setLiveEngine((engine) => alternateEngine(engine)); setRetryGeneration((value) => value + 1);
+    const tuned = tuning.current;
+    if (tuned) {
+      tuning.current = null;
+      perfMark('first-frame', tuned.at, { attempts: tuned.attempts, ...(tuned.pressedAt ? { sincePress: Date.now() - tuned.pressedAt } : {}) }, 'live');
     }
-  }, [channel, channelVariants, engineFallbackUsed, variantIndex]);
+    if (channel) liveCatalogPreferences.recordPlayback(channel.id, true);
+    tune({ type: 'ready' });
+    if (channel) preferences.setPlaybackEngine(playbackPreferenceKey(channel.streamUrl, 'live', runtimePlatform), tuner.engine);
+  }, [channel, tuner.engine]);
+  const handleEngineFailure = useCallback(() => {
+    if (tuning.current) tuning.current.attempts++;
+    if (channel) liveCatalogPreferences.recordPlayback(channel.id, false);
+    tune({ type: 'failure', canAlternate: Boolean(channel && engineOrder(channel.streamUrl, 'live', null, runtimePlatform).length > 1) });
+  }, [channel]);
   const currentStation = useMemo(() => {
     if (!channel) return null;
     const station = staleLiveCatalog()?.stations.find((item) => item.variants.some((variant) => variant.id === channel.id)) ?? stationFromChannel(channel);
@@ -241,6 +238,7 @@ export function PlayerScreen() {
     if (!target) return;
     // The banner names the channel at once; tuning waits until the keys stop.
     pendingZap.current = target; setBanner(target);
+    zapPressedAt.current ||= Date.now();
     if (zapTimer.current) clearTimeout(zapTimer.current);
     const from = currentStation.id;
     zapTimer.current = setTimeout(() => {
@@ -250,7 +248,7 @@ export function PlayerScreen() {
     }, ZAP_SETTLE_MS);
   }, [changeChannel, currentStation, playStation, zapStations]);
   const pickFromPanel = (station: LiveStation) => { setPanelOpen(false); if (station.id !== currentStation?.id) playStation(station); };
-  const goLive = () => { setBehindLive(false); setPaused(false); setRetryGeneration((value) => value + 1); };
+  const goLive = () => { setBehindLive(false); setPaused(false); tune({ type: 'retry' }); };
   const togglePause = () => { if (!paused) setBehindLive(true); setPaused(!paused); };
   const panelTitle = zapping?.kind === 'favorites' ? tx('Mes favoris', 'My favorites') : zapping?.kind === 'folder' ? zapping.folder! : tx('Toutes les chaînes', 'All channels');
   const bannerPosition = banner ? zapStations.findIndex((station) => station.id === banner.id) + 1 : 0;
@@ -262,7 +260,7 @@ export function PlayerScreen() {
     try {
       await repository.setFavorites(ids, favorite);
       setFavoriteOverrides((value) => { const next = new Map(value); for (const id of ids) next.set(id, favorite); return next; });
-      setChannel((value) => value?.id === channel.id ? { ...value, isFavorite: favorite } : value);
+      tune({ type: 'favorite', ids, favorite });
     } catch { setError(tx('Impossible de modifier les favoris.', 'Unable to update favorites.')); }
     finally { favoriteLock.current = false; setFavoriteBusy(false); }
   }, [channel, currentStation, tx]);
@@ -272,7 +270,7 @@ export function PlayerScreen() {
 
   if (!channel) return <Screen><Stack.Screen options={{ headerShown: false }} /><View style={styles.loading}>{!error && <ActivityIndicator color={colors.accent} size="large" />}<Text style={styles.loadingText}>{error ?? tx('Préparation de votre direct…', 'Preparing your live TV…')}</Text><ActionButton label={tx('Retour au catalogue', 'Back to catalog')} variant="secondary" onPress={goBack} /></View></Screen>;
   if(parentalBlocked)return <Screen><Text style={styles.loadingText}>{tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.','Protected content. Unlock parental controls in Settings.')}</Text><ActionButton label={tx('Retour au catalogue','Back to catalog')} onPress={goBack}/></Screen>;
-  const surfaceProps = { channel, paused, muted, retryAttempt, onAutomaticRetry: retryAutomatically, onRetry: retryManually, onEngineFailure: handleEngineFailure, onEngineReady: markRecovered, onProblem: setPlaybackProblem, onTracks: setTrackOptions, onViewed };
+  const surfaceProps = { channel, paused, muted, retryAttempt: tuner.attempt, onAutomaticRetry: retryAutomatically, onRetry: retryManually, onEngineFailure: handleEngineFailure, onEngineReady: markRecovered, onProblem: setPlaybackProblem, onTracks: setTrackOptions, onViewed };
   return <>
     <LiveWatchLayout displayTitle={currentStation?.name} channel={{ ...channel, isFavorite: currentStation?.isFavorite ?? channel.isFavorite }} fullscreen={fullscreen} paused={paused} muted={muted} switching={switching} favoriteBusy={favoriteBusy} error={error} playbackProblem={playbackProblem}
       programmes={epg.id === channel.id ? epg.items : []} related={relatedState.id === channel.id ? relatedState.items : []}
@@ -282,7 +280,7 @@ export function PlayerScreen() {
         {banner && !panelOpen && <LiveZapBanner position={bannerPosition} station={banner} total={zapStations.length} />}
         {panelOpen && currentStation && <LiveChannelPanel currentId={currentStation.id} onPlay={pickFromPanel} stations={zapStations} title={panelTitle} />}
       </> : null}>
-      {liveEngine === 'native' ? <NativeLiveSurface key={`native:${channel.id}:${retryGeneration}`} {...surfaceProps} /> : <VlcLiveSurface key={`vlc:${channel.id}:${retryGeneration}`} {...surfaceProps} />}
+      {tuner.engine === 'native' ? <NativeLiveSurface key={`native:${channel.id}:${tuner.generation}`} {...surfaceProps} /> : <VlcLiveSurface key={`vlc:${channel.id}:${tuner.generation}`} {...surfaceProps} />}
     </LiveWatchLayout>
     {showVersions && currentStation && <LiveStationSheet station={currentStation} preferredLanguages={preferences.getPreferredLanguages()} qualityMode={connection.mode} onClose={() => setShowVersions(false)} onPlay={playVersion} onFavorite={toggleFavorite} trackOptions={<PlaybackTrackPanel options={trackOptions} />} />}
   </>;
