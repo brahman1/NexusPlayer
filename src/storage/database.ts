@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import { coordinateDatabaseWrites, enqueueDatabaseWrite, WRITE_CONNECTION_PRAGMAS } from './databaseWrites';
 
 import { categoryDisplayName, categorySortKey, channelDisplayName, episodeDisplayName, inferChannelMetadata, mediaDisplayName, naturalSortKey, type CategoryKind } from '../services/channelPresentation';
-import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV4, migrationV5, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11, migrationV12, migrationV13, migrationV14, migrationV15, migrationV16, migrationV17, migrationV18, migrationV19, migrationV20, migrationV21, migrationV22, migrationV23, migrationV24, migrationV25, migrationV26, migrationV27, migrationV28, migrationV29, migrationV30, migrationV31, migrationV32, migrationV33 } from './migrations';
+import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV4, migrationV5, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11, migrationV12, migrationV13, migrationV14, migrationV15, migrationV16, migrationV17, migrationV18, migrationV19, migrationV20, migrationV21, migrationV22, migrationV23, migrationV24, migrationV25, migrationV26, migrationV27, migrationV28, migrationV29, migrationV30, migrationV31, migrationV32, migrationV33, migrationV34 } from './migrations';
 import { purgeOrphanRows } from './orphanRows';
 import { translate } from '../i18n';
 
@@ -283,6 +283,12 @@ async function migrate(database: SQLite.SQLiteDatabase) {
     await database.withTransactionAsync(async () => {
       await database.execAsync(migrationV33);
       await database.execAsync('PRAGMA user_version = 33');
+    });
+  }
+  if (currentVersion < 34) {
+    await database.withTransactionAsync(async () => {
+      await database.execAsync(migrationV34);
+      await database.execAsync('PRAGMA user_version = 34');
     });
   }
 }

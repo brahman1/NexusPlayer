@@ -13,9 +13,10 @@ type Listener = (saved: MovieDetails[]) => void;
  * every title for one movie.
  */
 const PUBLISH_EVERY_MS = 10 * 60_000;
+/** Even with nothing left to read: titles looked at one by one would rebuild the rows each time. */
+export const PUBLISH_FORCED_EVERY_MS = 2 * 60_000;
 const listeners = new Set<Listener>();
-let unpublished = 0;
-let publishedAt = Date.now();
+let publishedAt = 0;
 
 export const movieDetails = {
   /**
@@ -43,23 +44,34 @@ export const movieDetails = {
         if (info?.genre) await aggregationRepository.applyProviderGenre('movie', entry.movieId, info.genre, connection);
       }
       await connection.runAsync('UPDATE aggregation_bulk SET active = 0 WHERE id = 1');
-      await connection.runAsync('UPDATE vod_enrichment SET active = 0 WHERE id = 1');
+      // Still to show in the rows: counted with the details, so a closed app does not forget them.
+      await connection.runAsync('UPDATE vod_enrichment SET active = 0, pending = pending + ? WHERE id = 1', saved.length);
     });
-    unpublished += saved.length;
     if (saved.length) for (const listener of listeners) listener(saved);
     return saved;
   },
   /**
    * Moves the catalog revisions on so the rows show the details saved since, every ten minutes at most
-   * while details keep coming (`force`: now, when there is nothing left to read).
+   * while details keep coming (`force`: when there is nothing left to read, every two minutes at most).
+   * Details saved before the app was last closed count too.
    */
   async publish(force = false) {
-    if (!unpublished || (!force && Date.now() - publishedAt < PUBLISH_EVERY_MS)) return false;
-    unpublished = 0;
-    publishedAt = Date.now();
+    if (Date.now() - publishedAt < (force ? PUBLISH_FORCED_EVERY_MS : PUBLISH_EVERY_MS)) return false;
     const database = await getDatabase();
-    await database.execAsync('UPDATE vod_catalog_revision SET value = value + 1 WHERE id = 1; UPDATE aggregation_presentation_clock SET value = value + 1 WHERE id = 1;');
-    return true;
+    let published = false;
+    await database.withExclusiveTransactionAsync(async (connection) => {
+      const row = await connection.getFirstAsync<{ pending: number }>('SELECT pending FROM vod_enrichment WHERE id = 1');
+      if (!row?.pending) return;
+      await connection.execAsync('UPDATE vod_catalog_revision SET value = value + 1 WHERE id = 1; UPDATE aggregation_presentation_clock SET value = value + 1 WHERE id = 1; UPDATE vod_enrichment SET pending = 0 WHERE id = 1;');
+      published = true;
+    });
+    if (published) publishedAt = Date.now();
+    return published;
+  },
+  /** How many movies saved are not shown in the rows yet. */
+  async unshown() {
+    const row = await (await getDatabase()).getFirstAsync<{ pending: number }>('SELECT pending FROM vod_enrichment WHERE id = 1');
+    return row?.pending ?? 0;
   },
   /** Movies never read, newest first, of sources still installed and titles the parental setting shows. */
   async pending(limit: number, skip: readonly string[] = []) {

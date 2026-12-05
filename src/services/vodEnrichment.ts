@@ -1,6 +1,6 @@
 import { AppState, type NativeEventSubscription } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
-import { movieDetails, type MovieDetails } from '../repositories/movieDetails';
+import { movieDetails, PUBLISH_FORCED_EVERY_MS, type MovieDetails } from '../repositories/movieDetails';
 import { importActivity } from './importActivity';
 import { perfMark } from './perfMarkers';
 import { playbackPresence } from './playbackPresence';
@@ -82,7 +82,8 @@ async function step() {
       // Nothing left to read for now: the rows show what was read, then a look again later.
       if (await movieDetails.publish(true)) perfMark('details-published', startedAt, stats, 'vod');
       nothing = 0;
-      delay = IDLE_MS;
+      // Details still to show (rows published a moment ago): a look again once they can be.
+      delay = await movieDetails.unshown() ? PUBLISH_FORCED_EVERY_MS : IDLE_MS;
       return;
     }
     done.add(next.id);

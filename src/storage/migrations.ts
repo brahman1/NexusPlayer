@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 33;
+export const DATABASE_VERSION = 34;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -566,4 +566,11 @@ export const migrationV33 = `
     found_at TEXT NOT NULL,
     FOREIGN KEY (series_id) REFERENCES series(id) ON DELETE CASCADE
   );
+`;
+
+// V34: movie details saved and not yet shown in the rows are counted here, in the same transaction
+// as the details. Counted in memory, they stayed out of the rows when the app closed before the next
+// publish, until other details came (the next day, once the daily reading was spent).
+export const migrationV34 = `
+  ALTER TABLE vod_enrichment ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
 `;

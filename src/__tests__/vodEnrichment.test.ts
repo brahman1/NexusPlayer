@@ -13,7 +13,7 @@ const mockValues = new Map<string, unknown>();
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({
   getString: (key: string) => mockValues.get(key), getNumber: (key: string) => mockValues.get(key), set: (key: string, value: unknown) => mockValues.set(key, value),
 }) }));
-jest.mock('../repositories/movieDetails', () => ({ movieDetails: { save: jest.fn(), publish: jest.fn(), pending: jest.fn(), subscribe: jest.fn() } }));
+jest.mock('../repositories/movieDetails', () => ({ PUBLISH_FORCED_EVERY_MS: 120_000, movieDetails: { save: jest.fn(), publish: jest.fn(), pending: jest.fn(), subscribe: jest.fn(), unshown: jest.fn() } }));
 jest.mock('../services/xtreamImportService', () => ({ fetchXtreamMovieDetails: jest.fn() }));
 jest.mock('../services/perfMarkers', () => ({ perfMark: jest.fn() }));
 
@@ -30,6 +30,7 @@ beforeEach(() => {
   jest.mocked(fetchXtreamMovieDetails).mockImplementation(async (id) => ({ movieId: id, info }));
   jest.mocked(movieDetails.save).mockImplementation(async (entries) => entries);
   jest.mocked(movieDetails.publish).mockResolvedValue(false);
+  jest.mocked(movieDetails.unshown).mockResolvedValue(0);
   jest.mocked(movieDetails.pending).mockImplementation(async (limit, skip = []) => newest.filter((id) => !skip.includes(id)).splice(0, limit));
 });
 afterEach(() => { vodEnrichment.stop(); importActivity.set(null); jest.useRealTimers(); });
@@ -69,6 +70,20 @@ describe('movie details read in the background', () => {
     vodEnrichment.want(['x']);
     await jest.advanceTimersByTimeAsync(0);
     expect(fetched()).toEqual(['n1', 'n2', 'n3', 'x']);
+  });
+
+  it('shows the details of titles read once idle a little later, without a rebuild for each title', async () => {
+    newest = [];
+    jest.mocked(movieDetails.publish).mockResolvedValue(false);
+    jest.mocked(movieDetails.unshown).mockResolvedValue(1);
+    vodEnrichment.start();
+    await jest.advanceTimersByTimeAsync(20_000);
+    const publishes = jest.mocked(movieDetails.publish).mock.calls.length;
+    // Refused (published a moment ago) with details left to show: a look again two minutes later.
+    await jest.advanceTimersByTimeAsync(119_000);
+    expect(jest.mocked(movieDetails.publish).mock.calls.length).toBe(publishes);
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(jest.mocked(movieDetails.publish).mock.calls.length).toBe(publishes + 1);
   });
 
   it('waits while a player is open, a source is imported or the app is in the background', async () => {

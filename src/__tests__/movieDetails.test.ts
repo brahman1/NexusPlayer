@@ -84,6 +84,38 @@ describe('movie details read in the background', () => {
     try { await expect(movieDetails.publish()).resolves.toBe(true); } finally { spy.mockRestore(); }
   });
 
+  it('are counted in the database until shown, so a closed app does not forget them', async () => {
+    addMovie('m1'); addMovie('m2');
+    const pending = () => (main.prepare('SELECT pending FROM vod_enrichment').get() as { pending: number }).pending;
+    await movieDetails.save([{ movieId: 'm1', info: info() }, { movieId: 'm2', info: null }]);
+    expect(pending()).toBe(2);
+    // Saved again (already read): nothing more to show.
+    await movieDetails.save([{ movieId: 'm1', info: info() }]);
+    expect(pending()).toBe(2);
+    // Published by the test before at a later time: two minutes after it, the rows can move again.
+    const later = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60_000);
+    try {
+      await expect(movieDetails.publish(true)).resolves.toBe(true);
+      expect(pending()).toBe(0);
+    } finally { later.mockRestore(); }
+  });
+
+  it('moves the rows once every two minutes at most when nothing is left to read', async () => {
+    addMovie('m1'); addMovie('m2');
+    const now = Date.now() + 30 * 60_000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await movieDetails.save([{ movieId: 'm1', info: info() }]);
+      await expect(movieDetails.publish(true)).resolves.toBe(true);
+      await movieDetails.save([{ movieId: 'm2', info: info() }]);
+      clock.mockReturnValue(now + 60_000);
+      await expect(movieDetails.publish(true)).resolves.toBe(false);
+      await expect(movieDetails.unshown()).resolves.toBe(1);
+      clock.mockReturnValue(now + 2 * 60_000);
+      await expect(movieDetails.publish(true)).resolves.toBe(true);
+    } finally { clock.mockRestore(); }
+  });
+
   it('writes a movie once and keeps a plot the list already gave', async () => {
     addMovie('m1', { plot: 'Plot of the list' });
     const heard: string[] = [];
