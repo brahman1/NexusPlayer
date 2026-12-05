@@ -13,7 +13,8 @@ import { WideCard } from '../components/Showcase';
 import { useViewingConnection } from '../hooks/useViewingConnection';
 import { useI18n } from '../i18n';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
-import { LiveCatalogRepository, staleLiveCatalog, type LiveCatalog } from '../repositories/LiveCatalogRepository';
+import { homeSnapshotKey, LiveCatalogRepository, staleLiveCatalog, type LiveCatalog } from '../repositories/LiveCatalogRepository';
+import { homeSnapshot } from '../storage/homeSnapshot';
 import { guideNowNext, type StationGuide } from '../repositories/LiveProgrammeRepository';
 import { recommendationRepository } from '../repositories/RecommendationRepository';
 import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
@@ -24,7 +25,7 @@ import { contentThemeLabel, type ContentThemeId } from '../services/contentTaxon
 import { airedShare, featuredLiveTile, homeLiveRows, plausibleYear, type LiveTile } from '../services/homeFeed';
 import { bestLiveVariant, type LiveStation } from '../services/liveCatalog';
 import { perfMark, startupMark } from '../services/perfMarkers';
-import { localGreeting, rankLiveStations } from '../services/personalization';
+import { localGreeting, rankLiveStations, type ViewingPreferences } from '../services/personalization';
 import { experience } from '../storage/experience';
 import { subscriptions } from '../storage/subscriptions';
 import { useSubscriptionsVersion } from '../hooks/useSubscriptions';
@@ -39,6 +40,13 @@ const playlistsRepository = new SQLitePlaylistRepository();
 const progressRepository = new WatchProgressRepository();
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 const EMPTY_GUIDE: ReadonlyMap<string, StationGuide> = new Map();
+/** The catalog the home channels were last saved from: saved again only when it changes. */
+let savedFrom: LiveCatalog | null = null;
+/** The viewer's channels first, without those asked to be shown less often. */
+function rankHome(stations: LiveStation[], choices: ViewingPreferences) {
+  const less = new Set(experience.less());
+  return rankLiveStations(stations, choices, experience.history(), [...less]).filter((item) => !less.has(item.station.id)).map((item) => item.station);
+}
 
 /**
  * Home, live first: the featured item at the top follows the card the remote is on; below it, what is
@@ -66,7 +74,14 @@ export function HomeScreen() {
   const [generation, setGeneration] = useState(0);
   const [choices, setChoices] = useState(experience.get);
   const connection = useViewingConnection(choices.dataMode);
-  const [stations, setStations] = useState<LiveStation[]>(() => staleLiveCatalog()?.stations ?? []);
+  // At a cold start, the channels shown last time while the catalog is read (several seconds with
+  // tens of thousands of channels on a TV); within a session, the catalog already in memory.
+  const [stations, setStations] = useState<LiveStation[]>(() => {
+    const inMemory = staleLiveCatalog();
+    if (inMemory) return inMemory.stations;
+    const key = homeSnapshotKey();
+    return key ? rankHome(homeSnapshot.read(key), choices) : [];
+  });
   const [guide, setGuide] = useState(EMPTY_GUIDE);
   const [clock, setClock] = useState(() => Date.now());
   const [focused, setFocused] = useState<HomeFeature | null>(null);
@@ -77,14 +92,15 @@ export function HomeScreen() {
     let active = true;
     const nextChoices = experience.get(); setChoices(nextChoices);
     const repo = new LiveCatalogRepository();
-    const rank = (catalog: LiveCatalog) => {
-      const less = new Set(experience.less());
-      return rankLiveStations(catalog.stations, nextChoices, experience.history(), [...less]).filter((item) => !less.has(item.station.id)).map((item) => item.station);
-    };
+    const rank = (catalog: LiveCatalog) => rankHome(catalog.stations, nextChoices);
     // After a synchronization the channels are read again: meanwhile, the last saved catalog.
     void repo.stale().then((catalog) => { if (active && catalog) setStations((current) => current.length ? current : rank(catalog)); });
     void repo.load(generation).then((catalog) => repo.activity(catalog)).then((catalog) => {
-      if (active) setStations(rank(catalog));
+      if (!active) return;
+      const ranked = rank(catalog);
+      setStations(ranked);
+      const key = homeSnapshotKey();
+      if (key && catalog !== savedFrom) { savedFrom = catalog; homeSnapshot.save(key, ranked, nextChoices.countries); }
     }).catch(() => undefined);
     return () => { active = false; };
   }, [generation]));
@@ -178,6 +194,8 @@ export function HomeScreen() {
     focusTimer.current = setTimeout(() => setFocused(next), 140);
   };
 
+  const hasStations = stations.length > 0;
+  useEffect(() => { if (hasStations) startupMark('home-live'); }, [hasStations]);
   const rows = homeLiveRows(stations, guide, choices.countries);
   const featuredTile = featuredLiveTile(rows);
   const firstWithArt = featuredMovies.find((item) => item.posterUrl || item.backdropUrl);

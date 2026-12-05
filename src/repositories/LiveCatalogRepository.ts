@@ -22,6 +22,14 @@ const derived: LiveCatalogMemo = new Map();
 export function staleLiveCatalog() { return cached?.resolved ?? previous; }
 export function clearLiveCatalogCache() { cached = null; previous = null; derived.clear(); }
 const INDEX_VERSION = 6;
+/**
+ * What the channels saved for the home screen must have been built with to be shown at startup: the
+ * same catalog format and personal corrections, parental controls locked. Null while they are
+ * unlocked: channels hidden from children are never saved.
+ */
+export function homeSnapshotKey() {
+  return catalogParental.allowed() ? null : `${INDEX_VERSION}:${CHANNEL_DIRECTORY_VERSION}:${liveCatalogPreferences.revision()}`;
+}
 const METADATA_PAGE_SIZE = 1024;
 /** Provider group headers and empty event slots, classified by aggregation, are not channels. */
 /** A rebuild that a newer revision made useless stops and hands over the newer catalog. */
@@ -185,10 +193,14 @@ export class LiveCatalogRepository {
     // The screen waits for it: aggregation batches wait until it is built.
     const pending = foregroundWork(async () => {
       try {
+        const readAt = Date.now();
         const snapshot = await db.getFirstAsync<{ payload: string }>('SELECT payload FROM catalog_snapshots WHERE cache_key = ? AND revision = ?', 'live', revision);
         if (snapshot) {
+          const parseAt = Date.now();
           const value: unknown = JSON.parse(snapshot.payload);
+          const checkAt = Date.now();
           if (validSnapshot(value)) {
+            perfMark('catalog-snapshot', started, { stations: value.stations.length, before: readAt - started, read: parseAt - readAt, parse: checkAt - parseAt, check: Date.now() - checkAt, kb: Math.round(snapshot.payload.length / 1024) }, 'live');
             return value;
           }
         }

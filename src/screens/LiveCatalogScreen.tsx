@@ -1,5 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { perfMark } from '../services/perfMarkers';
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ViewToken } from 'react-native';
 
 import { LiveFilterSheet, LiveModal, LiveStationSheet, type LiveFacetSection } from '../components/LiveCatalogUI';
@@ -77,8 +78,11 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
     if (params.theme && ['sports', 'news', 'kids', 'cinema', 'documentary'].includes(params.theme)) setFilters({ theme: params.theme as ContentThemeId });
     if (params.mode === 'tonight' || params.mode === 'now') setMode(params.mode);
   }
+  // From opening the screen to its first channels drawn.
+  const opened = useRef<number | null>(null);
   useFocusEffect(useCallback(() => {
     let active = true;
+    opened.current = Date.now();
     setPreferredLanguages(preferences.getPreferredLanguages());
     setChoices(experience.get()); setHistory(experience.history()); setLess(experience.less());
     setRefreshing(true);
@@ -96,6 +100,11 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
   const sourceNames = useMemo(() => new Map(catalog?.sources.map((source) => [source.id, source.name]) ?? []), [catalog]);
   const activeFilters = useMemo(() => ({ ...filters, playlistId: playlistId ?? filters.playlistId, query: deferredQuery }), [filters, playlistId, deferredQuery]);
   const results = useMemo(() => filterLiveCatalog(ranked, activeFilters), [ranked, activeFilters]);
+  useEffect(() => {
+    if (opened.current === null || !results.length) return;
+    perfMark('screen', opened.current, { stations: results.length }, 'live');
+    opened.current = null;
+  }, [results]);
   const selected = selectedId ? stations.find((station) => station.id === selectedId) ?? null : null;
 
   // Tonight: the guide of the first channels of the list, read once per list and evening.

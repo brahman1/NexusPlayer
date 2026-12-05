@@ -1,4 +1,5 @@
 import { getDatabase } from '../storage/database';
+import { homeSnapshot } from '../storage/homeSnapshot';
 import { perfMark } from '../services/perfMarkers';
 import { finishSourceRemovals } from './sourceRemoval';
 import { translate } from '../i18n';
@@ -106,6 +107,7 @@ export class SQLitePlaylistRepository implements PlaylistRepository {
       // Derived snapshots can still contain deleted titles until next focus.
       await database.runAsync('DELETE FROM catalog_snapshots');
     });
+    homeSnapshot.clear();
     perfMark('removal-hidden', startedAt);
     void finishSourceRemovals().catch(() => undefined);
   }
