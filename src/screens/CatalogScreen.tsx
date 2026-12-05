@@ -2,37 +2,48 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { Text } from '../components/NexusText';
-import { MediaPoster } from '../components/MediaCards';
-import { ActionButton, ContentRail, EmptyState, FilterChip, LoadingSkeleton, PageHeader, Panel } from '../components/NexusUI';
+import { MediaPoster, SeeAllCard } from '../components/MediaCards';
+import { ActionButton, ContentRail, EmptyState, FilterChip, LoadingSkeleton } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { cachedOverview, CatalogRepository, staleOverview, type CatalogCard, type CatalogFilter, type CatalogGroup, type CatalogKind, type CatalogOverview } from '../repositories/CatalogRepository';
 import { WatchProgressRepository, type ContinueWatchingItem } from '../repositories/WatchProgressRepository';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
-import { colors, layout, radii, spacing } from '../theme/tokens';
+import { plausibleYear } from '../services/homeFeed';
+import { colors, layout, radii, spacing, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { preferences } from '../storage/preferences';
 import { CatalogTools } from '../components/CatalogTools';
-import { HeroCarousel, PlatformTile, type HeroSlide } from '../components/Showcase';
+import { HomeHero, type HomeFeature } from '../components/HomeHero';
+import { RevealProvider, RevealRow, useFocusReveal } from '../hooks/useFocusReveal';
+import { PlatformTile } from '../components/Showcase';
 import { latestOnly } from '../utils/latestOnly';
 
 const repository = new CatalogRepository();
 const progressRepository = new WatchProgressRepository();
 const PAGE_SIZE = 48;
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 type Browse = { title: string; filter: CatalogFilter };
 
-function Poster({ item, width, kind }: { item: CatalogCard; width: number; kind: CatalogKind }) {
+const cardMeta = (item: CatalogCard) => [plausibleYear(item.year), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter(Boolean).join(' · ');
+
+function Poster({ item, width, kind, onFocus }: { item: CatalogCard; width: number; kind: CatalogKind; onFocus?: (item: CatalogCard) => void }) {
   const router = useRouter();
   const { tx } = useI18n();
-  const meta = [item.year, item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter(Boolean).join(' · ') || (kind === 'series' ? tx('Série', 'Series') : tx('Film', 'Movie'));
-  return <MediaPoster badge={item.available === 0 ? tx('Indisponible', 'Unavailable') : item.genre?.split(/[,/]/)[0]?.trim()} imageUrl={item.posterUrl} meta={meta} onPress={() => { if (item.available !== 0) router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: item.id } }); }} title={item.name} width={width} />;
+  const meta = cardMeta(item) || (kind === 'series' ? tx('Série', 'Series') : tx('Film', 'Movie'));
+  // In the TV rows the featured title above names the focused card, and the row names the genre:
+  // the artwork alone is enough there, which keeps a whole row on screen under the featured title.
+  const bare = Platform.isTV && onFocus !== undefined;
+  return <MediaPoster badge={item.available === 0 ? tx('Indisponible', 'Unavailable') : bare ? null : item.genre?.split(/[,/]/)[0]?.trim()} caption={!bare} focusKey={`${kind}:${item.id}`} imageUrl={item.posterUrl} meta={meta} onFocus={onFocus ? () => onFocus(item) : undefined}
+    onPress={() => { if (item.available !== 0) router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: item.id } }); }} title={item.name} width={width} />;
 }
 
-const CategoryRail = memo(function CategoryRail({ group, kind, width, onBrowse }: { group: CatalogGroup; kind: CatalogKind; width: number; onBrowse: (browse: Browse) => void }) {
+const CategoryRail = memo(function CategoryRail({ group, kind, width, onBrowse, onFocusCard }: { group: CatalogGroup; kind: CatalogKind; width: number; onBrowse: (browse: Browse) => void; onFocusCard: (item: CatalogCard) => void }) {
   const { tx } = useI18n();
-  return <View style={styles.section}>
-    <View style={styles.sectionHeading}><View style={styles.groupHeading}><Text style={styles.groupTitle}>{group.name} · {group.count}</Text>{group.preferred && <Text style={styles.forYou}>{tx('★ POUR VOUS', '★ FOR YOU')}</Text>}</View><ActionButton label={tx('Tout voir', 'See all')} variant="secondary" onPress={() => onBrowse({ title: group.name, filter: { categoryIds: group.categoryIds } })} /></View>
-    <FlatList horizontal data={group.preview} initialNumToRender={4} maxToRenderPerBatch={4} windowSize={3} keyExtractor={(item) => item.id} contentContainerStyle={styles.horizontal} renderItem={({ item }) => <Poster item={item} kind={kind} width={width} />} />
-  </View>;
+  const browse = () => onBrowse({ title: group.name, filter: { categoryIds: group.categoryIds } });
+  return <ContentRail data={group.preview} keyExtractor={(item) => item.id} title={group.name}
+    subtitle={group.preferred ? tx(`Pour vous · ${group.count} titres`, `For you · ${group.count} titles`) : tx(`${group.count} titres`, `${group.count} titles`)}
+    footer={group.count > group.preview.length ? <SeeAllCard detail={group.name} label={tx(`Voir les ${group.count} titres`, `See all ${group.count} titles`)} onPress={browse} width={width} /> : null}
+    renderItem={({ item }) => <Poster item={item} kind={kind} onFocus={onFocusCard} width={width} />} />;
 });
 
 function CatalogGrid({ kind, filter, columns, width }: { kind: CatalogKind; filter: CatalogFilter; columns: number; width: number }) {
@@ -85,7 +96,7 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
   const columns = Platform.isTV ? 5 : width >= 1000 ? 4 : width >= 700 ? 3 : 2;
   const gutter = compact ? layout.phoneGutter : spacing.xl;
   const cardWidth = Math.max(80, Math.floor((width - (Platform.isTV ? layout.tvSidebarCollapsed : 0) - gutter * 2 - spacing.sm * (columns - 1)) / columns));
-  const railWidth = Platform.isTV ? 210 : compact ? 145 : 180;
+  const railWidth = Platform.isTV ? 124 : compact ? 132 : 168;
   const [overview, setOverview] = useState<CatalogOverview | null>(() => staleOverview(kind));
   const [revision, setRevision] = useState('');
   const [favorites, setFavorites] = useState<CatalogCard[]>([]);
@@ -94,6 +105,11 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
   const [browse, setBrowse] = useState<Browse | null>(null);
   const [tools, setTools] = useState(false);
   const [error, setError] = useState(false);
+  const [focused, setFocused] = useState<HomeFeature | null>(null);
+  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const list = useRef<FlatList<CatalogGroup>>(null);
+  const { anchor, reveal } = useFocusReveal(list);
+  useEffect(() => () => { if (focusTimer.current) clearTimeout(focusTimer.current); }, []);
   useFocusEffect(useCallback(() => {
     let active = true;
     let generation = 0;
@@ -119,59 +135,115 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
   const filter = useMemo(() => ({ ...browse?.filter, query: query.trim() }), [browse, query]);
   const selectBrowse = useCallback((next: Browse) => setBrowse(next), []);
   const showGrid = Boolean(browse || query.trim());
-  const recentTitle = kind === 'movie' ? tx('Films les plus récents · année de sortie', 'Newest movies · release year') : tx('Derniers titres importés', 'Recently imported titles');
-  // Showcase: the newest titles that have artwork.
-  const heroSlides: HeroSlide[] = (overview?.recent ?? []).filter((item) => item.available !== 0 && (item.backdropUrl || item.posterUrl)).slice(0, 5).map((item) => ({
-    key: item.id, eyebrow: kind === 'movie' ? tx('À L’AFFICHE DE VOS SOURCES', 'NOW IN YOUR SOURCES') : tx('NOUVELLES SÉRIES', 'NEW SERIES'), title: item.name,
-    description: item.plot, imageUrl: item.backdropUrl ?? item.posterUrl, meta: [item.year ? String(item.year) : null, item.genre?.split(',').slice(0, 2).join(', '), item.rating ? `★ ${item.rating.toFixed(1)}` : null],
-    primary: kind === 'movie' ? { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => router.push({ pathname: '/watch/movie/[id]', params: { id: item.id } }) } : { label: tx('Voir les épisodes', 'See episodes'), icon: 'albums-outline', onPress: () => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: item.id } }) },
-    secondary: kind === 'movie' ? { label: tx('Plus d’infos', 'More info'), icon: 'information-circle-outline', onPress: () => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: item.id } }) } : undefined,
-  }));
+  const openMedia = useCallback((id: string) => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id } }), [kind, router]);
+  const eyebrow = kind === 'movie' ? tx('FILM', 'MOVIE') : tx('SÉRIE', 'SERIES');
+  const cardFeature = useCallback((item: CatalogCard, label: string): HomeFeature => ({
+    key: `${kind}:${item.id}`, eyebrow: label, title: item.name, note: item.plot, imageUrl: item.posterUrl ?? item.backdropUrl,
+    meta: [plausibleYear(item.year), item.genre?.split(/[,/]/).slice(0, 2).map((part) => part.trim()).filter(Boolean).join(', '), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter((part): part is string | number => Boolean(part)).map(String),
+    primary: kind === 'movie' ? { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => router.push({ pathname: '/watch/movie/[id]', params: { id: item.id } }) } : { label: tx('Voir les épisodes', 'See episodes'), icon: 'albums-outline', onPress: () => openMedia(item.id) },
+    secondary: kind === 'movie' ? { label: tx('Plus d’infos', 'More info'), icon: 'information-circle-outline', onPress: () => openMedia(item.id) } : undefined,
+  }), [kind, openMedia, router, tx]);
+  // The featured title follows the focus after a short pause, so moving fast along a row does not load every artwork.
+  const follow = useCallback((item: CatalogCard) => {
+    if (focusTimer.current) clearTimeout(focusTimer.current);
+    focusTimer.current = setTimeout(() => setFocused(cardFeature(item, eyebrow)), 140);
+  }, [cardFeature, eyebrow]);
+  const resumeFeature = (item: ContinueWatchingItem): HomeFeature => ({
+    key: `resume:${item.mediaKind}:${item.mediaId}`, eyebrow: item.upNext ? tx('ÉPISODE SUIVANT', 'NEXT EPISODE') : tx('REPRENDRE', 'RESUME'), title: item.title,
+    meta: item.subtitle ? [item.subtitle] : [], imageUrl: item.imageUrl, progress: !item.upNext && item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined,
+    primary: { label: item.upNext ? tx('Regarder', 'Watch') : tx('Reprendre', 'Resume'), icon: 'play', onPress: () => resume(item) },
+  });
+  const resume = (item: ContinueWatchingItem) => router.push({ pathname: item.mediaKind === 'movie' ? '/watch/movie/[id]' : '/watch/episode/[id]', params: { id: item.mediaId } });
+
+  const firstWithArt = overview?.recent.find((item) => item.available !== 0 && (item.posterUrl || item.backdropUrl));
+  const initial = firstWithArt ? cardFeature(firstWithArt, kind === 'movie' ? tx('À L’AFFICHE', 'NOW SHOWING') : tx('NOUVELLE SÉRIE', 'NEW SERIES')) : null;
+  const hero = focused ?? initial;
+  // On TV the featured title stays at the top while the rows scroll under it, as on the home screen.
+  const pinned = Platform.isTV && !showGrid && hero !== null;
   const editorialGroups = preferences.getShowRawCategories() ? overview?.groups ?? [] : overview?.collections ?? [];
   const preferredCategoryIds = overview?.groups.filter((group) => group.preferred).flatMap((group) => group.categoryIds) ?? [];
-  const header = <View style={styles.section}>
-    {heroSlides.length > 0 && <HeroCarousel slides={heroSlides} />}
-    {!!overview?.platforms?.length && <View style={styles.section}><Text style={styles.groupTitle}>{tx('Vos plateformes', 'Your platforms')}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontal}>{overview.platforms.map((platform) => <PlatformTile count={platform.count} key={platform.id} name={platform.name} onPress={() => setBrowse({ title: platform.name, filter: { categoryIds: platform.categoryIds } })} />)}</ScrollView></View>}
-    <Text style={styles.muted}>{tx('Explorez vos sources par catégorie. Les nouveautés dépendent des informations fournies.', 'Explore your sources by category. New releases depend on the supplied information.')}</Text>
-    <Panel style={styles.explorer}>
-      <Text style={styles.explorerTitle}>{tx('Explorer selon vos envies', 'Explore your way')}</Text>
-      <Text style={styles.muted}>{tx('Les genres et les pays sont des filtres indépendants : aucun titre n’est enfermé dans un seul dossier.', 'Genres and countries are independent filters: no title is locked into a single folder.')}</Text>
-      {!!overview?.themes?.length && <><Text style={styles.facetLabel}>{tx('GENRES ET UNIVERS', 'GENRES & INTERESTS')}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.facetRow}>{overview.themes.map((facet) => <FilterChip active={false} key={facet.id} label={`${facet.name} · ${facet.count}`} onPress={() => setBrowse({ title: facet.name, filter: { categoryIds: facet.categoryIds } })} />)}</ScrollView></>}
-      {!!overview?.countries?.length && <><Text style={styles.facetLabel}>{tx('PAYS ET RÉGIONS', 'COUNTRIES & REGIONS')}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.facetRow}>{overview.countries.map((facet) => <FilterChip active={false} key={facet.id} label={`${facet.name} · ${facet.count}`} onPress={() => setBrowse({ title: facet.name, filter: { categoryIds: facet.categoryIds } })} />)}</ScrollView></>}
-      <View style={styles.explorerActions}><ActionButton label={tx('Tous les titres', 'All titles')} icon="grid-outline" onPress={() => setBrowse({ title: tx('Tous les titres', 'All titles'), filter: {} })} />{favorites.length > 0 && <ActionButton label={tx('Mes favoris', 'My favorites')} icon="heart-outline" variant="secondary" onPress={() => setBrowse({ title: tx('Ma liste', 'My list'), filter: { favorites: true } })} />}</View>
-    </Panel>
-    {preferredCategoryIds.length > 0 && <ActionButton label={tx('Voir mes pays préférés', 'View my preferred countries')} icon="globe-outline" variant="secondary" onPress={() => setBrowse({ title: tx('Mes pays préférés', 'My preferred countries'), filter: { categoryIds: preferredCategoryIds } })} />}
-    {continuing.length > 0 && <ContentRail title={tx('Continuer à regarder', 'Continue watching')} data={continuing} keyExtractor={(item) => `${item.mediaKind}:${item.mediaId}`} renderItem={({ item }) => <MediaPoster imageUrl={item.imageUrl} meta={item.subtitle ?? tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : 0} title={item.title} width={railWidth} onPress={() => router.push({ pathname: item.mediaKind === 'movie' ? '/watch/movie/[id]' : '/watch/episode/[id]', params: { id: item.mediaId } })} />} />}
-    {!!overview?.recent.length && <><ContentRail title={recentTitle} data={overview.recent} keyExtractor={(item) => item.id} renderItem={({ item }) => <Poster item={item} kind={kind} width={railWidth} />} /><ActionButton label={tx('Voir tous les titres récents', 'See all recent titles')} variant="secondary" onPress={() => setBrowse({ title: recentTitle, filter: { recent: true } })} /></>}
-    {favorites.length > 0 && <><ContentRail title={tx('Ma liste', 'My list')} data={favorites} keyExtractor={(item) => item.id} renderItem={({ item }) => <Poster item={item} kind={kind} width={railWidth} />} /><ActionButton label={tx('Voir tous les favoris', 'See all favorites')} variant="secondary" onPress={() => setBrowse({ title: tx('Ma liste', 'My list'), filter: { favorites: true } })} /></>}
+  const recentTitle = kind === 'movie' ? tx('À l’affiche', 'Now showing') : tx('Nouveautés', 'New arrivals');
+  const allTitles = () => setBrowse({ title: tx('Tous les titres', 'All titles'), filter: {} });
+  const facetRow = (label: string, facets: CatalogOverview['themes']) => !!facets?.length && <RevealRow style={styles.facets}>
+    <Text style={styles.facetLabel}>{label}</Text>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.facetRow}>{facets.map((facet) => <FilterChip active={false} key={facet.id} label={`${facet.name} · ${facet.count}`} onPress={() => setBrowse({ title: facet.name, filter: { categoryIds: facet.categoryIds } })} />)}</ScrollView>
+  </RevealRow>;
+
+  const toolbar = <View style={styles.toolbar}>
+    <View style={styles.titleBlock}>
+      <Text accessibilityRole="header" style={styles.pageTitle}>{kind === 'movie' ? tx('Films', 'Movies') : tx('Séries', 'Series')}</Text>
+      <Text style={styles.muted}>{overview ? tx(`${overview.total} titres`, `${overview.total} titles`) : tx('Chargement du catalogue…', 'Loading catalog…')}</Text>
+    </View>
+    <TextInput accessibilityLabel={tx('Rechercher dans tout le catalogue', 'Search the entire catalog')} autoCorrect={false} placeholder={tx('Rechercher un titre…', 'Search for a title…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} onChangeText={setQuery} />
+    <ActionButton icon="grid-outline" label={tx('Tous les titres', 'All titles')} onPress={allTitles} variant="secondary" />
+    <ActionButton icon="options-outline" label={tx('Filtres', 'Filters')} onPress={() => setTools(true)} variant="secondary" />
   </View>;
 
-  return <Screen navigation><View style={[styles.container, { paddingHorizontal: gutter }]}>
-    <PageHeader eyebrow={tx('À REGARDER', 'DISCOVER')} title={kind === 'movie' ? tx('Films', 'Movies') : tx('Séries', 'Series')} subtitle={overview ? tx(`${overview.total} titres · ${editorialGroups.length} collections`, `${overview.total} titles · ${editorialGroups.length} collections`) : tx('Chargement du catalogue…', 'Loading catalog…')} />
-    <View style={styles.sectionHeading}><TextInput accessibilityLabel={tx('Rechercher dans tout le catalogue', 'Search the entire catalog')} autoCorrect={false} placeholder={tx('Rechercher un titre…', 'Search for a title…')} placeholderTextColor={colors.textMuted} style={[styles.search,{flex:1,minWidth:180}]} value={query} onChangeText={setQuery} /><ActionButton label={tx('Filtres et classement', 'Filters and organization')} icon="options-outline" variant="secondary" onPress={()=>setTools(true)} /></View>
-    {showGrid && <View style={styles.sectionHeading}><ActionButton label={tx('Découvrir', 'Discover')} variant="secondary" icon="arrow-back" onPress={() => { setBrowse(null); setQuery(''); }} /><Text style={styles.groupTitle}>{browse?.title ?? tx('Résultats de recherche', 'Search results')}</Text></View>}
+  const header = <View style={styles.section}>
+    <View ref={anchor} />
+    {!pinned && toolbar}
+    {hero && !pinned && <HomeHero autoFocus bleed={compact ? 0 : gutter} feature={hero} />}
+    {pinned && toolbar}
     {error && <Text accessibilityRole="alert" style={styles.error}>{tx('Chargement impossible. Revenez sur cet onglet pour réessayer.', 'Unable to load. Return to this tab to try again.')}</Text>}
-    {showGrid ? <CatalogGrid key={`${kind}:${revision}:${JSON.stringify(filter)}`} kind={kind} filter={filter} columns={columns} width={cardWidth} /> : !overview ? (!error && <LoadingSkeleton />) : overview.total === 0 ? <EmptyState title={tx('Aucun titre importé', 'No titles imported')} detail={tx('Ajoutez ou actualisez une source contenant des films et séries.', 'Add or refresh a source containing movies and series.')} /> : <FlatList data={editorialGroups} key={`${kind}:${revision}:${preferences.getShowRawCategories()}`} keyExtractor={(group) => group.id} ListHeaderComponent={header} contentContainerStyle={styles.editorial} initialNumToRender={2} maxToRenderPerBatch={2} windowSize={3} renderItem={({ item }) => <CategoryRail group={item} kind={kind} width={railWidth} onBrowse={selectBrowse} />} />}
-    {tools && <CatalogTools kind={kind} filter={filter} onClose={()=>setTools(false)} onApply={next=>setBrowse({title:tx('Votre sélection','Your selection'),filter:next})} />}
-  </View></Screen>;
+    {continuing.length > 0 && <ContentRail title={tx('Reprendre', 'Continue watching')} data={continuing} keyExtractor={(item) => `${item.mediaKind}:${item.mediaId}`}
+      renderItem={({ item }) => <MediaPoster caption={!Platform.isTV} focusKey={`resume:${item.mediaId}`} imageUrl={item.imageUrl} meta={item.subtitle ?? tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}
+        onFocus={() => { if (focusTimer.current) clearTimeout(focusTimer.current); focusTimer.current = setTimeout(() => setFocused(resumeFeature(item)), 140); }}
+        onPress={() => resume(item)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : 0} title={item.title} width={railWidth} />} />}
+    {!!overview?.recent.length && <ContentRail title={recentTitle} data={overview.recent} keyExtractor={(item) => item.id}
+      footer={<SeeAllCard label={tx('Toutes les nouveautés', 'All new titles')} onPress={() => setBrowse({ title: recentTitle, filter: { recent: true } })} width={railWidth} />}
+      renderItem={({ item }) => <Poster item={item} kind={kind} onFocus={follow} width={railWidth} />} />}
+    {favorites.length > 0 && <ContentRail title={tx('Ma liste', 'My list')} data={favorites} keyExtractor={(item) => item.id}
+      footer={favorites.length >= 18 ? <SeeAllCard label={tx('Toute ma liste', 'All my list')} onPress={() => setBrowse({ title: tx('Ma liste', 'My list'), filter: { favorites: true } })} width={railWidth} /> : null}
+      renderItem={({ item }) => <Poster item={item} kind={kind} onFocus={follow} width={railWidth} />} />}
+    {!!overview?.platforms?.length && <RevealRow style={styles.section}><Text style={styles.railTitle}>{tx('Vos plateformes', 'Your platforms')}</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontal}>{overview.platforms.map((platform) => <PlatformTile count={platform.count} key={platform.id} name={platform.name} onPress={() => setBrowse({ title: platform.name, filter: { categoryIds: platform.categoryIds } })} />)}</ScrollView></RevealRow>}
+    {facetRow(tx('Genres et univers', 'Genres and interests'), overview?.themes)}
+  </View>;
+
+  const footer = <View style={styles.section}>
+    {facetRow(tx('Pays et régions', 'Countries and regions'), overview?.countries)}
+    {preferredCategoryIds.length > 0 && <RevealRow style={styles.row}><ActionButton icon="globe-outline" label={tx('Voir mes pays préférés', 'View my preferred countries')} onPress={() => setBrowse({ title: tx('Mes pays préférés', 'My preferred countries'), filter: { categoryIds: preferredCategoryIds } })} variant="secondary" /></RevealRow>}
+  </View>;
+
+  return <Screen navigation>
+    {showGrid ? <View style={[styles.container, { paddingHorizontal: gutter }]}>
+      <View style={styles.toolbar}>
+        <ActionButton autoFocus={Platform.isTV} icon="arrow-back" label={kind === 'movie' ? tx('Films', 'Movies') : tx('Séries', 'Series')} onPress={() => { setBrowse(null); setQuery(''); }} variant="secondary" />
+        <Text numberOfLines={1} style={[styles.pageTitle, styles.gridTitle]}>{browse?.title ?? tx('Résultats de recherche', 'Search results')}</Text>
+        <TextInput accessibilityLabel={tx('Rechercher dans tout le catalogue', 'Search the entire catalog')} autoCorrect={false} placeholder={tx('Rechercher un titre…', 'Search for a title…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} onChangeText={setQuery} />
+        <ActionButton icon="options-outline" label={tx('Filtres', 'Filters')} onPress={() => setTools(true)} variant="secondary" />
+      </View>
+      <CatalogGrid key={`${kind}:${revision}:${JSON.stringify(filter)}`} kind={kind} filter={filter} columns={columns} width={cardWidth} />
+    </View>
+    : <>
+      {pinned && <HomeHero autoFocus feature={hero} inset={gutter} />}
+      {!overview ? <View style={[styles.container, { paddingHorizontal: gutter }]}>{toolbar}{error ? <Text accessibilityRole="alert" style={styles.error}>{tx('Chargement impossible. Revenez sur cet onglet pour réessayer.', 'Unable to load. Return to this tab to try again.')}</Text> : <LoadingSkeleton />}</View>
+        : overview.total === 0 ? <View style={[styles.container, { paddingHorizontal: gutter }]}>{toolbar}<EmptyState title={tx('Aucun titre importé', 'No titles imported')} detail={tx('Ajoutez ou actualisez une source contenant des films et séries.', 'Add or refresh a source containing movies and series.')} /></View>
+        : <RevealProvider value={reveal}><FlatList data={editorialGroups} ref={list} key={`${kind}:${revision}:${preferences.getShowRawCategories()}`} keyExtractor={(group) => group.id} ListHeaderComponent={header} ListFooterComponent={footer}
+          contentContainerStyle={[styles.editorial, { paddingHorizontal: gutter }, pinned && styles.pinnedRows]} initialNumToRender={3} maxToRenderPerBatch={2} windowSize={5}
+          renderItem={({ item }) => <CategoryRail group={item} kind={kind} onBrowse={selectBrowse} onFocusCard={follow} width={railWidth} />} /></RevealProvider>}
+    </>}
+    {tools && <CatalogTools kind={kind} filter={filter} onClose={() => setTools(false)} onApply={(next) => setBrowse({ title: tx('Votre sélection', 'Your selection'), filter: next })} />}
+  </Screen>;
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, gap: spacing.md, paddingTop: spacing.lg },
-  search: { color: colors.text, backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, minHeight: 48, paddingHorizontal: spacing.md, fontSize: 16 },
-  editorial: { gap: spacing.xl, paddingBottom: 112 },
-  section: { gap: spacing.md },
-  sectionHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  groupTitle: { color: colors.text, fontSize: Platform.isTV ? 24 : 19, fontWeight: '800', flex: 1, minWidth: 100 },
-  groupHeading: { flex: 1, minWidth: 120 },
-  forYou: { color: colors.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1.2, marginTop: spacing.xs },
+  toolbar: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  titleBlock: { marginRight: spacing.md },
+  pageTitle: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700' },
+  gridTitle: { flexShrink: 1, fontSize: textScale.sectionTitle, marginHorizontal: spacing.sm },
+  search: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.text, flex: 1, fontSize: textScale.body, minHeight: Platform.isTV ? layout.tvTargetHeight : 48, minWidth: 180, paddingHorizontal: spacing.md },
+  editorial: { gap: spacing.lg, paddingBottom: 112, paddingTop: spacing.lg },
+  pinnedRows: { paddingTop: spacing.sm },
+  section: { gap: spacing.lg },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  railTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
   horizontal: { gap: spacing.sm },
   grid: { gap: spacing.md, paddingBottom: 112 },
-  muted: { color: colors.textMuted, fontSize: 14 },
-  error: { color: colors.danger, fontSize: 14 },
-  explorer: { gap: spacing.md, overflow: 'hidden' },
-  explorerTitle: { color: colors.text, fontSize: Platform.isTV ? 24 : 20, fontWeight: '900' },
-  facetLabel: { color: colors.accent, fontSize: 11, fontWeight: '900', letterSpacing: 1.4, marginTop: spacing.sm },
+  muted: { color: colors.textMuted, fontSize: textScale.meta },
+  error: { color: colors.danger, fontSize: textScale.body },
+  facets: { gap: spacing.sm },
+  facetLabel: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
   facetRow: { gap: spacing.sm, paddingRight: spacing.lg },
-  explorerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
 });

@@ -6,6 +6,7 @@ import { Text } from './NexusText';
 import { colors, layout, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
 import { useI18n } from '../i18n';
+import { RevealRow } from '../hooks/useFocusReveal';
 
 export function PageHeader({ eyebrow, title, subtitle, action }: { eyebrow?: string; title: string; subtitle?: string; action?: ReactNode }) {
   const { width } = useWindowDimensions();
@@ -39,8 +40,8 @@ export function SectionTitle({ children, action }: PropsWithChildren<{ action?: 
   return <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>{children}</Text>{action && <View style={styles.sectionAction}>{action}</View>}</View>;
 }
 
-export function ContentRail<T>({ data, keyExtractor, renderItem, title, subtitle }: { data: T[]; keyExtractor: (item: T) => string; renderItem: ({ item, index }: { item: T; index: number }) => ReactNode; title: string; subtitle?: string | null }) {
-  return <View style={styles.rail}><SectionTitle action={subtitle ? <Text numberOfLines={1} style={styles.railSubtitle}>{subtitle}</Text> : undefined}>{title}</SectionTitle><FlatList contentContainerStyle={styles.railContent} data={data} horizontal keyExtractor={keyExtractor} renderItem={(info) => <>{renderItem(info)}</>} showsHorizontalScrollIndicator={false} /></View>;
+export function ContentRail<T>({ data, keyExtractor, renderItem, title, subtitle, footer }: { data: T[]; keyExtractor: (item: T) => string; renderItem: ({ item, index }: { item: T; index: number }) => ReactNode; title: string; subtitle?: string | null; footer?: ReactNode }) {
+  return <RevealRow style={styles.rail}><SectionTitle action={subtitle ? <Text numberOfLines={1} style={styles.railSubtitle}>{subtitle}</Text> : undefined}>{title}</SectionTitle><FlatList contentContainerStyle={styles.railContent} data={data} horizontal keyExtractor={keyExtractor} ListFooterComponent={footer ? <>{footer}</> : null} renderItem={(info) => <>{renderItem(info)}</>} showsHorizontalScrollIndicator={false} /></RevealRow>;
 }
 
 export function Panel({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) { return <View style={[styles.panel, style]}>{children}</View>; }
