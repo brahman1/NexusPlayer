@@ -14,6 +14,8 @@ import { useI18n } from '../i18n';
 import { safeErrorMessage } from '../services/safeError';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
+import { useCopyFailover } from '../hooks/useCopyFailover';
+import { CopyNotice } from '../components/CopyNotice';
 
 const discovery = new DiscoveryRepository();
 const progressRepository = new WatchProgressRepository();
@@ -27,6 +29,9 @@ export function MoviePlayerScreen() {
   const [fullscreen, setFullscreen] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const launchTrace = useRef<PlaybackLaunchTrace | null>(null);
+  // A copy that cannot play hands over to another copy of the movie, from where it stopped.
+  const copies = useCopyFailover('movie', id);
+  const { failover, track } = copies;
   useEffect(() => {
     let active = true;
     const trace = new PlaybackLaunchTrace('movie');
@@ -52,16 +57,20 @@ export function MoviePlayerScreen() {
     trace?.mark('engine-ready');
     if (trace?.reportWhenReady()) launchTrace.current = null;
   }, []);
-  const onProgress = useCallback(() => {
+  const onProgress = useCallback((seconds: number) => {
+    track(seconds);
     const trace = launchTrace.current;
     if (!trace) return;
     trace.mark('first-progress');
     if (trace.reportWhenReady()) launchTrace.current = null;
-  }, []);
+  }, [track]);
+  const playing = copies.copy?.legacyId ?? media?.id;
+  const onFatalError = useCallback(() => { if (playing && media) void failover(playing, media.resumeSeconds); }, [failover, media, playing]);
   if(parentalBlocked)return <Screen><Text style={styles.error}>{tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.','Protected content. Unlock parental controls in Settings.')}</Text></Screen>;
   return <Screen fullscreen={fullscreen}>
     <Stack.Screen options={{ headerShown: !fullscreen && !Platform.isTV, title: media?.name ?? tx('Film', 'Movie') }} />
-    {media?.id === id ? <AdaptiveVideoPlayer key={media.id} mediaId={media.id} mediaKind="movie" name={media.name} onFullscreenChange={setFullscreen} onProgress={onProgress} onReady={onReady} resumeSeconds={media.resumeSeconds} uri={media.uri} /> : error ? <View style={styles.failure}><Text style={styles.error}>{error}</Text><ActionButton label={tx('Réessayer', 'Try again')} onPress={() => { setError(null); setAttempt((value) => value + 1); }} /></View> : <ActivityIndicator color={colors.accentStrong} size="large" />}
+    {media?.id === id ? <AdaptiveVideoPlayer key={`${media.id}:${copies.copy?.generation ?? 0}`} mediaId={media.id} mediaKind="movie" name={media.name} onFatalError={onFatalError} onFullscreenChange={setFullscreen} onProgress={onProgress} onReady={onReady} resumeSeconds={copies.copy?.resumeSeconds ?? media.resumeSeconds} uri={copies.copy?.uri ?? media.uri} /> : error ? <View style={styles.failure}><Text style={styles.error}>{error}</Text><ActionButton label={tx('Réessayer', 'Try again')} onPress={() => { setError(null); setAttempt((value) => value + 1); }} /></View> : <ActivityIndicator color={colors.accentStrong} size="large" />}
+    {copies.notice && <CopyNotice text={copies.notice} />}
   </Screen>;
 }
 

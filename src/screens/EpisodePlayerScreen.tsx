@@ -15,6 +15,8 @@ import { useI18n } from '../i18n';
 import { safeErrorMessage } from '../services/safeError';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
+import { useCopyFailover } from '../hooks/useCopyFailover';
+import { CopyNotice } from '../components/CopyNotice';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 const discovery = new DiscoveryRepository();
@@ -38,6 +40,9 @@ export function EpisodePlayerScreen() {
   const [fullscreen, setFullscreen] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const launchTrace = useRef<PlaybackLaunchTrace | null>(null);
+  // A copy that cannot play hands over to another copy of the episode, from where it stopped.
+  const copies = useCopyFailover('episode', id);
+  const { failover, track } = copies;
 
   useEffect(() => {
     let active = true;
@@ -70,12 +75,15 @@ export function EpisodePlayerScreen() {
   }, []);
   const hasNext = Boolean(media?.next);
   const onProgress = useCallback((seconds: number, duration?: number) => {
+    track(seconds);
     if (hasNext) setRemaining(nextEpisodeCountdown(seconds, duration));
     const trace = launchTrace.current;
     if (!trace) return;
     trace.mark('first-progress');
     if (trace.reportWhenReady()) launchTrace.current = null;
-  }, [hasNext]);
+  }, [hasNext, track]);
+  const playing = copies.copy?.legacyId ?? media?.id;
+  const onFatalError = useCallback(() => { if (playing && media) void failover(playing, media.resumeSeconds); }, [failover, media, playing]);
 
   useEffect(() => {
     if (countdown === null || media?.id !== id) return;
@@ -99,13 +107,14 @@ export function EpisodePlayerScreen() {
   if(parentalBlocked)return <Screen><Text style={styles.error}>{tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.','Protected content. Unlock parental controls in Settings.')}</Text></Screen>;
   return <Screen fullscreen={fullscreen}><View style={styles.screen}>
     <Stack.Screen options={{ headerShown: !fullscreen && !Platform.isTV, title: media?.headerTitle ?? tx('Épisode', 'Episode') }} />
-    {media?.id === id ? <AdaptiveVideoPlayer key={media.id} mediaId={media.id} mediaKind="episode" name={media.name} nextEpisode={media.next ? { name: media.next.name, onPress: playNext } : undefined} onEnded={onEnded} onFullscreenChange={setFullscreen} onProgress={onProgress} onReady={onReady} resumeSeconds={media.resumeSeconds} uri={media.uri} /> : error ? <View style={styles.failure}><Text style={styles.error}>{error}</Text><ActionButton label={tx('Réessayer', 'Try again')} onPress={() => { setError(null); setAttempt((value) => value + 1); }} /></View> : <ActivityIndicator color={colors.accentStrong} size="large" />}
+    {media?.id === id ? <AdaptiveVideoPlayer key={`${media.id}:${copies.copy?.generation ?? 0}`} mediaId={media.id} mediaKind="episode" onFatalError={onFatalError} name={media.name} nextEpisode={media.next ? { name: media.next.name, onPress: playNext } : undefined} onEnded={onEnded} onFullscreenChange={setFullscreen} onProgress={onProgress} onReady={onReady} resumeSeconds={copies.copy?.resumeSeconds ?? media.resumeSeconds} uri={copies.copy?.uri ?? media.uri} /> : error ? <View style={styles.failure}><Text style={styles.error}>{error}</Text><ActionButton label={tx('Réessayer', 'Try again')} onPress={() => { setError(null); setAttempt((value) => value + 1); }} /></View> : <ActivityIndicator color={colors.accentStrong} size="large" />}
     {upcoming && <View accessibilityLiveRegion="polite" style={[styles.upcoming, compact && styles.upcomingCompact]} testID="next-episode-card">
       <Text style={styles.upcomingEyebrow}>{tx(`Épisode suivant dans ${remaining} s`, `Next episode in ${remaining}s`)}</Text>
       <Text numberOfLines={2} style={styles.upcomingName}>{upcoming.name}</Text>
       <View style={styles.actions}><ActionButton autoFocus icon="play" label={tx('Lire maintenant', 'Play now')} onPress={playNext} /><ActionButton icon="close" label={tx('Annuler', 'Cancel')} onPress={() => setDismissed(true)} variant="secondary" /></View>
     </View>}
     {finished && media?.id === id && <Panel style={[styles.nextPanel, compact && styles.nextPanelCompact]}>{media.next ? <><Text style={styles.nextTitle}>{countdown === null ? tx('Épisode suivant', 'Next episode') : tx(`Épisode suivant dans ${countdown} s`, `Next episode in ${countdown}s`)}</Text><Text numberOfLines={2} style={styles.nextName}>{media.next.name}</Text><View style={styles.actions}><ActionButton autoFocus icon="play" label={tx('Lire maintenant', 'Play now')} onPress={playNext} /><ActionButton icon="close" label={tx('Annuler', 'Cancel')} onPress={() => { setCountdown(null); setFinished(false); }} variant="secondary" /></View></> : <Text style={styles.nextTitle}>{tx('Série terminée', 'Series completed')}</Text>}</Panel>}
+    {copies.notice && <CopyNotice text={copies.notice} />}
   </View></Screen>;
 }
 

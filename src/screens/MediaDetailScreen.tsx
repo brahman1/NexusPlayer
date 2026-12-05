@@ -12,7 +12,7 @@ import { Screen } from '../components/Screen';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { prefetchXtreamMedia, syncXtreamMovieDetails, syncXtreamSeriesEpisodes } from '../services/xtreamImportService';
-import { localizedLanguageName } from '../services/channelPresentation';
+import { versionLabel } from '../services/mediaCopies';
 import { plausibleYear } from '../services/homeFeed';
 import { colors, gradients, layout, radii, spacing, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
@@ -29,10 +29,7 @@ const textScale = Platform.isTV ? typography.tv : typography.mobile;
 type EpisodeRow = Awaited<ReturnType<DiscoveryRepository['episodes']>>[number];
 type Version = Awaited<ReturnType<typeof aggregationRepository.sources>>[number];
 
-/** "VF · HD": what tells two versions of a title apart, as the provider declares it. */
-export function versionLabel(version: Pick<Version, 'language' | 'quality' | 'sourceName'>, language: 'fr' | 'en') {
-  return [version.language ? localizedLanguageName(version.language, language) : null, version.quality?.toUpperCase()].filter(Boolean).join(' · ') || version.sourceName;
-}
+export { versionLabel };
 
 export function seasonLabel(season: number, tx: (fr: string, en: string) => string) {
   return season < 0 ? tx('Saison inconnue', 'Unknown season') : season === 0 ? tx('Épisodes spéciaux', 'Specials') : tx(`Saison ${season}`, `Season ${season}`);

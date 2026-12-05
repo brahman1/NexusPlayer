@@ -7,6 +7,7 @@
 // test card (live as .ts, .m3u8 or without extension). Failures and the account are set while it runs:
 //   /__test/fail?live=12,13&formats=ts&mode=hang   these channels (or `all`) fail: 404, or never answer;
 //                                                   what they were sending is cut
+//   /__test/fail?vod=2252956                        these movies or episodes (or `all`) answer 404
 //   /__test/account?exp_days=5&max=1&status=Expired  what the account call answers
 //   /__test/stats   media connections opened, and the most open at once      /__test/reset
 const http = require('node:http');
@@ -47,8 +48,8 @@ async function sendGuide(response) {
 }
 const media = require('node:path').resolve(__dirname, '..', '.tmp-tests', 'media');
 const fsx = require('node:fs');
-const test = { live: new Set(), formats: new Set(), mode: '404', account: {}, opened: 0, open: 0, mostOpen: 0 };
-const resetTest = () => Object.assign(test, { live: new Set(), formats: new Set(), mode: '404', account: {}, opened: 0, open: 0, mostOpen: 0 });
+const test = { live: new Set(), vod: new Set(), formats: new Set(), mode: '404', account: {}, opened: 0, open: 0, mostOpen: 0 };
+const resetTest = () => Object.assign(test, { live: new Set(), vod: new Set(), formats: new Set(), mode: '404', account: {}, opened: 0, open: 0, mostOpen: 0 });
 function accountBody() {
   const { exp_days = '300', max = '1', status = 'Active' } = test.account;
   const now = Math.floor(Date.now() / 1000);
@@ -94,7 +95,13 @@ function serveMedia(request, response, url) {
   }
   const part = /^\/live\/bench\/bench-local\/(part\d+\.ts)$/.exec(url.pathname);
   if (part) { sendFile(request, response, `${media}/hls/${part[1]}`, 'video/mp2t'); return true; }
-  if (/^\/(movie|series)\/bench\/bench-local\/\d+(\.[\w-]+)?$/.test(url.pathname)) { console.log(`${new Date().toISOString()} ${url.pathname.split('/')[1]}`); sendFile(request, response, `${media}/movie.mp4`, 'video/mp4'); return true; }
+  const vod = /^\/(movie|series)\/bench\/bench-local\/(\d+)(\.[\w-]+)?$/.exec(url.pathname);
+  if (vod) {
+    const failed = test.vod.has('all') || test.vod.has(vod[2]);
+    console.log(`${new Date().toISOString()} ${vod[1]} ${vod[2]}${failed ? ' -> 404' : ''}`);
+    if (failed) { response.writeHead(404); response.end(); return true; }
+    sendFile(request, response, `${media}/movie.mp4`, 'video/mp4'); return true;
+  }
   return false;
 }
 function control(response, url) {
@@ -104,10 +111,10 @@ function control(response, url) {
   if (url.pathname === '/__test/account') { test.account = Object.fromEntries(url.searchParams); return answer(accountBody()); }
   if (url.pathname === '/__test/fail') {
     const list = (name) => new Set((url.searchParams.get(name) ?? '').split(',').filter(Boolean));
-    test.live = list('live'); test.formats = list('formats'); test.mode = url.searchParams.get('mode') === 'hang' ? 'hang' : '404';
+    test.live = list('live'); test.vod = list('vod'); test.formats = list('formats'); test.mode = url.searchParams.get('mode') === 'hang' ? 'hang' : '404';
     // Cut what is playing on those channels, like a provider whose stream drops mid-match.
     for (const [id, responses] of liveOpen) if (test.live.has('all') || test.live.has(id)) for (const open of responses) open.destroy();
-    return answer({ live: [...test.live], formats: [...test.formats], mode: test.mode });
+    return answer({ live: [...test.live], vod: [...test.vod], formats: [...test.formats], mode: test.mode });
   }
   response.writeHead(404); response.end();
 }

@@ -30,6 +30,7 @@ import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
 import { LiveChannelPanel, LiveZapBanner } from '../components/LiveZapping';
 import { zapNeighbour, zapScope } from '../services/liveSchedule';
 import { ZapBurst } from '../services/zapBurst';
+import { CopyNotice } from '../components/CopyNotice';
 import { perfMark } from '../services/perfMarkers';
 
 const repository = new SQLiteChannelRepository();
@@ -312,7 +313,7 @@ export function PlayerScreen() {
       onBack={goBack} onFullscreen={() => { setShowVersions(false); setFullscreen((value) => !value); }} onPause={togglePause} onMute={() => setMuted((value) => !value)} onFavorite={() => void toggleFavorite()} onVersions={() => setShowVersions(true)} onRelated={playRelated} onPrevious={() => zap(-1)} onNext={() => zap(1)}
       behindLive={behindLive} onLive={goLive} onZap={zap} onChannels={zapStations.length > 1 ? () => setPanelOpen(true) : undefined} chromeSuppressed={panelOpen}
       overlay={<>
-        {failover && <View pointerEvents="none" style={styles.failover}><Text accessibilityLiveRegion="polite" style={styles.failoverText}>{failover}</Text></View>}
+        {failover && <CopyNotice text={failover} />}
         {fullscreen && <>
           {banner && !panelOpen && <LiveZapBanner position={bannerPosition} station={banner} total={zapStations.length} />}
           {panelOpen && currentStation && <LiveChannelPanel currentId={currentStation.id} onPlay={pickFromPanel} stations={zapStations} title={panelTitle} />}
@@ -325,6 +326,4 @@ export function PlayerScreen() {
 }
 
 const styles = StyleSheet.create({
-  failover: { position: 'absolute', top: 28, alignSelf: 'center', backgroundColor: 'rgba(8,10,16,0.82)', borderRadius: 999, paddingHorizontal: 22, paddingVertical: 10 },
-  failoverText: { color: colors.text, fontSize: Platform.isTV ? 22 : 15, fontWeight: '600' },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 18 }, loadingText: { color: colors.textMuted, fontSize: 16, textAlign: 'center' } });
