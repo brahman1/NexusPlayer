@@ -60,7 +60,7 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
   });
   useEventListener(player, 'timeUpdate', ({ currentTime }) => {
     if (resumeSeconds >= 10 && latestPosition.current === resumeSeconds && currentTime < 1) return;
-    latestPosition.current = currentTime; onProgress?.(currentTime); save();
+    latestPosition.current = currentTime; onProgress?.(currentTime, latestDuration.current || undefined); save();
   });
   useEventListener(player, 'playToEnd', () => {
     if (completed.current) return;

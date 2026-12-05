@@ -14,7 +14,7 @@ import { reachedSeekTarget } from '../services/playbackActivity';
 import { vlcDecoderOptions } from '../services/runtimeDevice';
 import { useI18n } from '../i18n';
 import { experience } from '../storage/experience';
-import { preferredTrack } from '../services/trackPreferences';
+import { preferredTrack, trackInLanguage, tracksInLanguageOrder } from '../services/trackPreferences';
 
 const progressRepository = new WatchProgressRepository();
 const VOD_PLAYER_OPTIONS = ['--network-caching=750', '--input-fast-seek', '--http-reconnect', ...vlcDecoderOptions()];
@@ -28,7 +28,8 @@ export type TrackedVideoPlayerProps = {
   onFatalError?: (message: string) => void;
   onFullscreenChange?: (fullscreen: boolean) => void;
   onReady?: () => void;
-  onProgress?: (seconds: number) => void;
+  /** Position, and the length once known, in seconds. */
+  onProgress?: (seconds: number, duration?: number) => void;
   resumeSeconds: number;
   uri: string;
 };
@@ -264,7 +265,7 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
     <View style={styles.transportControls}>
       <ControlButton compact={compact} iconOnly={cinematic} icon="play-back" label="-10 s" onPress={() => void seekBy(-10)} style={styles.transportButton} />
       <ControlButton compact={compact} iconOnly={cinematic} icon={playing ? 'pause' : 'play'} label={playing ? tx('Pause', 'Pause') : tx('Lire', 'Play')} onPress={togglePlayback} primary style={styles.transportButton} />
-      <ControlButton compact={compact} iconOnly={cinematic} icon="stop" label="Stop" onPress={stopPlayback} style={styles.transportButton} />
+      <ControlButton compact={compact} iconOnly={cinematic} icon="stop" label={tx('Arrêter', 'Stop')} onPress={stopPlayback} style={styles.transportButton} />
       <ControlButton compact={compact} iconOnly={cinematic} icon="play-forward" label="+30 s" onPress={() => void seekBy(30)} style={styles.transportButton} />
     </View>
     <View style={styles.secondaryControls}>
@@ -355,7 +356,7 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
           // Ignore early zero timestamps while VLC opens directly at the resume position.
           if (resumeSeconds >= 10 && latestPosition.current === resumeSeconds && seconds < 1) return;
           latestPosition.current = seconds;
-          onProgress?.(seconds);
+          onProgress?.(seconds, latestDuration.current || undefined);
           if (!seeking) {
             setPosition(seconds);
             setScrubPosition(seconds);
@@ -395,8 +396,8 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
 
       {cinematic ? <ScrollView horizontal contentContainerStyle={styles.cinematicToolbar} showsHorizontalScrollIndicator={false}>{buttons}</ScrollView> : buttons}
 
-      {trackPanel === 'audio' && <TrackSelector emptyLabel={tx('Aucune autre piste audio détectée', 'No other audio track detected')} label={tx('Langue audio', 'Audio language')} onSelect={selectAudioTrack} selectedId={tracks.audio} tracks={audioTracks} />}
-      {trackPanel === 'subtitle' && <TrackSelector allowDisabled emptyLabel={tx('Aucun sous-titre intégré détecté dans cette vidéo', 'No embedded subtitles detected in this video')} label={tx('Sous-titres', 'Subtitles')} onSelect={selectSubtitleTrack} selectedId={tracks.subtitle} tracks={subtitleTracks} />}
+      {trackPanel === 'audio' && <TrackSelector languages={experience.get().audioLanguages} emptyLabel={tx('Aucune autre piste audio détectée', 'No other audio track detected')} label={tx('Langue audio', 'Audio language')} onSelect={selectAudioTrack} selectedId={tracks.audio} tracks={audioTracks} />}
+      {trackPanel === 'subtitle' && <TrackSelector allowDisabled languages={[experience.get().subtitleLanguage]} emptyLabel={tx('Aucun sous-titre intégré détecté dans cette vidéo', 'No embedded subtitles detected in this video')} label={tx('Sous-titres', 'Subtitles')} onSelect={selectSubtitleTrack} selectedId={tracks.subtitle} tracks={subtitleTracks} />}
       {notice && <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text>}
       {!fullscreen && <Text numberOfLines={2} style={styles.title}>{name}</Text>}
       {!fullscreen && resumeSeconds >= 10 && <Text style={styles.resume}>{tx('Reprise à', 'Resuming at')} {formatTime(resumeSeconds)}</Text>}
@@ -404,20 +405,27 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
   </View>;
 }
 
-function TrackSelector({ allowDisabled = false, emptyLabel, label, onSelect, selectedId, tracks }: { allowDisabled?: boolean; emptyLabel: string; label: string; onSelect: (id: number) => void; selectedId?: number; tracks: MediaTrack[] }) {
+/** A track list: the user's languages first, marked, so the French track is the first one on a French setup. */
+function TrackSelector({ allowDisabled = false, emptyLabel, label, languages, onSelect, selectedId, tracks }: { allowDisabled?: boolean; emptyLabel: string; label: string; languages: string[]; onSelect: (id: number) => void; selectedId?: number; tracks: MediaTrack[] }) {
   const { tx } = useI18n();
+  const ordered = tracksInLanguageOrder(tracks, languages);
+  const preferred = languages.find((language) => language !== 'original' && language !== 'off');
+  // A French soundtrack is "VF" to French viewers; subtitles and other languages show their code.
+  const mark = preferred === 'fr' && !allowDisabled ? 'VF' : preferred?.toUpperCase();
   return <View style={styles.trackPanel}>
     <Text style={styles.trackTitle}>{label}</Text>
     {tracks.length === 0 && !allowDisabled ? <Text style={styles.trackEmpty}>{emptyLabel}</Text> : <ScrollView contentContainerStyle={styles.trackList} horizontal showsHorizontalScrollIndicator={false}>
       {allowDisabled && <TrackButton active={selectedId === -1 || selectedId === undefined} label={tx('Désactivés', 'Off')} onPress={() => onSelect(-1)} />}
-      {tracks.map((track) => <TrackButton active={track.id === selectedId} key={track.id} label={track.name || tx(`Piste ${track.id}`, `Track ${track.id}`)} onPress={() => onSelect(track.id)} />)}
+      {ordered.map((track) => <TrackButton active={track.id === selectedId} key={track.id} label={track.name || tx(`Piste ${track.id}`, `Track ${track.id}`)} mark={preferred && trackInLanguage(track, preferred) ? mark : null} onPress={() => onSelect(track.id)} />)}
       {tracks.length === 0 && <Text style={styles.trackEmpty}>{emptyLabel}</Text>}
     </ScrollView>}
   </View>;
 }
 
-function TrackButton({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" onPress={onPress} style={[styles.trackButton, active && styles.trackButtonActive]}><Text style={styles.trackButtonText}>{active ? `✓ ${label}` : label}</Text></Pressable>;
+function TrackButton({ active, label, mark, onPress }: { active: boolean; label: string; mark?: string | null; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} style={({ focused }) => [styles.trackButton, active && styles.trackButtonActive, focused && styles.controlButtonFocused]}>
+    {mark && <Text style={styles.trackMark}>{mark}</Text>}<Text style={styles.trackButtonText}>{active ? `✓ ${label}` : label}</Text>
+  </Pressable>;
 }
 
 function ControlButton({ accessibilityLabel, compact = false, iconOnly = false, icon, label, onPress, primary = false, style }: { accessibilityLabel?: string; compact?: boolean; iconOnly?: boolean; icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; primary?: boolean; style?: StyleProp<ViewStyle> }) {
@@ -465,8 +473,9 @@ const styles = StyleSheet.create({
   trackPanel: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, marginTop: spacing.sm, padding: spacing.sm },
   trackTitle: { color: colors.text, fontSize: 15, fontWeight: '900', marginBottom: spacing.xs },
   trackList: { alignItems: 'center', gap: spacing.sm },
-  trackButton: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.pill, borderWidth: 1, minHeight: 42, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  trackButtonActive: { borderColor: colors.accentStrong },
+  trackMark: { backgroundColor: colors.accent, borderRadius: radii.sm, color: colors.onAccent, fontSize: 11, fontWeight: '700', overflow: 'hidden', paddingHorizontal: 5, paddingVertical: 1 },
+  trackButton: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.pill, borderWidth: 1, minHeight: 42, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  trackButtonActive: { backgroundColor: colors.accentSurface, borderColor: colors.accentStrong },
   trackButtonText: { color: colors.text, fontWeight: '700' },
   trackEmpty: { color: colors.textMuted, paddingVertical: spacing.sm },
   notice: { color: colors.warning, fontSize: 13, marginTop: spacing.xs, textAlign: 'center' },

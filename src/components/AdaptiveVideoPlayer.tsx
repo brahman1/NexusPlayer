@@ -56,9 +56,9 @@ export function AdaptiveVideoPlayer(props: TrackedVideoPlayerProps) {
     setAttempt(activeAttempt.current);
   }, []);
 
-  const progress = useCallback((seconds: number) => {
+  const progress = useCallback((seconds: number, duration?: number) => {
     if (activeAttempt.current !== attempt || failedEngines.current.has(engine) || !Number.isFinite(seconds) || seconds < 0) return;
-    latestPosition.current = seconds; props.onProgress?.(seconds);
+    latestPosition.current = seconds; props.onProgress?.(seconds, duration);
   }, [attempt, engine, props]);
 
   const ready = useCallback(() => {
