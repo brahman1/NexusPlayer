@@ -3,6 +3,8 @@ import { fetchXtreamSection, verifyXtreamAccount } from '../services/xtreamClien
 import { finishXtreamStagedImport, storeXtreamLiveSource, storeXtreamSection } from '../repositories/XtreamImportRepository';
 import { saveCredentials } from '../storage/credentialVault';
 import { invalidateCatalogData } from '../services/catalogInvalidation';
+import { subscriptions } from '../storage/subscriptions';
+import type { SubscriptionStatus } from '../services/subscriptionStatus';
 
 jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
 jest.mock('../services/xtreamClient', () => ({ ...jest.requireActual('../services/xtreamClient'), verifyXtreamAccount: jest.fn(), fetchXtreamSection: jest.fn() }));
@@ -12,12 +14,14 @@ jest.mock('../repositories/AggregationRepository', () => ({ aggregationRepositor
 jest.mock('../storage/credentialVault', () => ({ saveCredentials: jest.fn(), loadCredentials: jest.fn(), deleteCredentials: jest.fn() }));
 jest.mock('../storage/database', () => ({ getDatabase: jest.fn() }));
 jest.mock('../services/catalogInvalidation', () => ({ invalidateCatalogData: jest.fn() }));
+jest.mock('../storage/subscriptions', () => ({ subscriptions: { set: jest.fn(), get: jest.fn(), remove: jest.fn() } }));
 
 const credentials = { username: 'user', password: 'secret' };
 const events: string[] = [];
+const account: SubscriptionStatus = { state: 'active', expiresAt: Date.UTC(2027, 2, 12), maxConnections: 1, activeConnections: 0, trial: false, checkedAt: 1 };
 beforeEach(() => {
   jest.clearAllMocks(); events.length = 0;
-  jest.mocked(verifyXtreamAccount).mockImplementation(async () => { events.push('verify'); });
+  jest.mocked(verifyXtreamAccount).mockImplementation(async () => { events.push('verify'); return account; });
   jest.mocked(fetchXtreamSection).mockImplementation(async (_server, _credentials, section) => { events.push(`fetch:${section}`); return { categories: [], items: [] } as never; });
   jest.mocked(storeXtreamLiveSource).mockImplementation(async () => { events.push('store:live'); return 3; });
   jest.mocked(storeXtreamSection).mockImplementation(async (_id, section) => { events.push(`store:${section}`); return section === 'vod' ? 5 : 2; });
@@ -28,6 +32,8 @@ it('commits Live and makes it browsable before downloading movies, then series',
   const stages: string[] = [];
   const result = await importXtream('Source', 'https://iptv.example.test/', credentials, progress => stages.push(`${progress.stage}:${progress.channels}/${progress.movies}/${progress.series}`));
   expect(events).toEqual(['verify', 'fetch:live', 'store:live', 'credentials', 'fetch:vod', 'store:vod', 'fetch:series', 'store:series']);
+  // The account answer is kept for the source card: end date and screens.
+  expect(subscriptions.set).toHaveBeenCalledWith(result.playlistId, account);
   expect(stages).toEqual(['connecting:0/0/0', 'live:0/0/0', 'movies:3/0/0', 'series:3/5/0', 'done:3/5/2']);
   expect(result).toEqual(expect.objectContaining({ channels: 3, movies: 5, series: 2 }));
   expect(jest.mocked(storeXtreamLiveSource).mock.calls[0]![2]).toBe('https://iptv.example.test');

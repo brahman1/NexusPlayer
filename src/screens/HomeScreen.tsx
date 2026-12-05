@@ -26,6 +26,9 @@ import { bestLiveVariant, type LiveStation } from '../services/liveCatalog';
 import { perfMark, startupMark } from '../services/perfMarkers';
 import { localGreeting, rankLiveStations } from '../services/personalization';
 import { experience } from '../storage/experience';
+import { subscriptions } from '../storage/subscriptions';
+import { useSubscriptionsVersion } from '../hooks/useSubscriptions';
+import { describeSubscription, subscriptionNeedingAttention, type SubscriptionStatus } from '../services/subscriptionStatus';
 import { preferences } from '../storage/preferences';
 import { colors, layout, spacing, typography } from '../theme/tokens';
 import type { Channel, Movie, Playlist, Series } from '../types/domain';
@@ -43,6 +46,7 @@ const EMPTY_GUIDE: ReadonlyMap<string, StationGuide> = new Map();
  */
 export function HomeScreen() {
   const { language, tx } = useI18n();
+  useSubscriptionsVersion();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
@@ -193,6 +197,12 @@ export function HomeScreen() {
   // On TV the featured item stays at the top while the rows scroll under it: it follows the focus, so
   // it has to stay in sight. Touch screens scroll it away with the rest.
   const pinned = Platform.isTV && !loading && playlists.length > 0 && hero !== null;
+  // An expired subscription, or one ending within a week, is said on the home screen: the viewer rarely knows the date.
+  const ending = subscriptionNeedingAttention(playlists.filter((item) => item.sourceKind === 'xtream').flatMap((item) => {
+    const status = subscriptions.get(item.id);
+    return status ? [{ name: item.name, status }] : [];
+  }));
+  const endingNotice = ending ? subscriptionReminder(ending.name, ending.status, language === 'fr' ? 'fr' : 'en') : null;
   return <Screen navigation>
     {pinned && <HomeHero autoFocus feature={hero} inset={gutter} />}
     <ScrollView contentContainerStyle={[styles.container, { padding: gutter }, pinned && styles.pinnedRows]}>
@@ -201,6 +211,7 @@ export function HomeScreen() {
         <EmptyState icon="add-circle-outline" title={tx('Ajoutez votre première source', 'Add your first source')} detail={tx('Importez une playlist M3U ou connectez un abonnement Xtream Codes que vous êtes autorisé à utiliser.', 'Import an M3U playlist or connect an Xtream Codes subscription you are authorized to use.')} action={<ActionButton autoFocus icon="add" label={tx('Ajouter une source', 'Add a source')} onPress={() => router.push('/add-playlist')} />} /></>
       : <>
         {compact && <View style={styles.topBar}><Text accessibilityRole="header" style={styles.greeting}>{localGreeting(language)}</Text><SearchShortcut /></View>}
+        {endingNotice && <Text accessibilityRole="alert" style={[styles.reminder, ending?.status.state !== 'active' && styles.reminderOver]}>{endingNotice}</Text>}
         {error && <Text accessibilityRole="alert" style={styles.notice}>{tx('Actualisation impossible. Vos données locales restent conservées.', 'Unable to refresh. Your local data is preserved.')}</Text>}
         {hero && !pinned && <HomeHero autoFocus bleed={compact ? 0 : gutter} feature={hero} />}
         {liveRow(rows.onNow, tx('En direct maintenant', 'On now'), rows.onNow.some((item) => item.station.isFavorite) ? tx('Vos favoris d’abord', 'Your favorites first') : null)}
@@ -225,7 +236,17 @@ const styles = StyleSheet.create({
   topBar: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between' },
   greeting: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700', letterSpacing: -0.4 },
   notice: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 23, marginTop: spacing.sm },
+  reminder: { color: colors.warning, fontSize: textScale.body, fontWeight: '600', lineHeight: 26 },
+  reminderOver: { color: colors.danger },
   welcomePanel: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.accentDeep, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, justifyContent: 'space-between' },
   welcomeCopy: { flex: 1, minWidth: 220 },
   welcomeTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
 });
+
+function subscriptionReminder(name: string, status: SubscriptionStatus, language: 'fr' | 'en') {
+  // The date alone: screens and trial belong to the source card.
+  const plan = describeSubscription({ ...status, maxConnections: null, trial: false }, language).text;
+  return language === 'fr'
+    ? `« ${name} » : ${plan.charAt(0).toLowerCase()}${plan.slice(1)}. ${status.state === 'active' ? 'Pensez à le renouveler auprès de votre fournisseur.' : 'Renouvelez-le auprès de votre fournisseur pour continuer à regarder.'}`
+    : `“${name}”: ${plan.charAt(0).toLowerCase()}${plan.slice(1)}. ${status.state === 'active' ? 'Remember to renew it with your provider.' : 'Renew it with your provider to keep watching.'}`;
+}

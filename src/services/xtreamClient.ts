@@ -3,6 +3,7 @@ import { translate } from '../i18n';
 import { withHttpResponse } from './httpRequest';
 import { readResponseTextProgressively } from './progressiveText';
 import { readCatalogJson } from './streamingCatalogJson';
+import { readSubscription, type SubscriptionStatus } from './subscriptionStatus';
 
 export type XtreamLiveCategory = { category_id: string; category_name: string };
 export type XtreamVodCategory = XtreamLiveCategory;
@@ -109,11 +110,34 @@ async function apiRequest<T>(serverUrl: string, credentials: XtreamCredentials, 
   }, { headers: { Accept: 'application/json' },timeoutMs:largeCatalog?300000:30000,idleTimeoutMs:largeCatalog?60000:undefined,timeoutMessage:largeCatalog?translate(`${label} : import interrompu après une minute sans données ou cinq minutes au total. Réessayez.`,`${label}: import stopped after one minute without data or five minutes in total. Retry.`):undefined });
 }
 
-export async function verifyXtreamAccount(serverUrl: string, credentials: XtreamCredentials) {
-  const account = await apiRequest<{ user_info?: { auth?: number | string; status?: string }; server_info?: { url?: string } }>(serverUrl, credentials);
-  if (!account || Number(account.user_info?.auth) !== 1 || (account.user_info?.status !== undefined && (typeof account.user_info.status !== 'string' || account.user_info.status.toLowerCase() !== 'active'))) {
-    throw new Error(translate('Connexion Xtream refusée. Vérifiez l’adresse et les identifiants.', 'Xtream connection denied. Check the address and credentials.'));
+/** The provider refused the account; `status` says why, in terms the source card can show. */
+export class XtreamAccountError extends Error {
+  constructor(readonly status: SubscriptionStatus) {
+    super(accountRefusal(status));
+    this.name = 'XtreamAccountError';
   }
+}
+function accountRefusal(status: SubscriptionStatus) {
+  if (status.state === 'expired') {
+    const date = status.expiresAt === null ? null : new Date(status.expiresAt).toLocaleDateString(translate('fr-FR', 'en-GB'), { day: 'numeric', month: 'long', year: 'numeric' });
+    return date ? translate(`Cet abonnement a expiré le ${date}. Renouvelez-le auprès de votre fournisseur.`, `This subscription expired on ${date}. Renew it with your provider.`)
+      : translate('Cet abonnement a expiré. Renouvelez-le auprès de votre fournisseur.', 'This subscription has expired. Renew it with your provider.');
+  }
+  if (status.state === 'suspended') return translate('Cet abonnement est suspendu par le fournisseur. Contactez-le pour le réactiver.', 'This subscription is suspended by the provider. Contact them to reactivate it.');
+  return translate('Identifiant ou mot de passe refusé par le fournisseur. Vérifiez-les dans le message de votre revendeur.', 'Username or password refused by the provider. Check them in your reseller’s message.');
+}
+
+/** The account answer as it is, expired or not: dates and screen counts, never the credentials. */
+export async function readXtreamAccount(serverUrl: string, credentials: XtreamCredentials): Promise<SubscriptionStatus> {
+  const account = await apiRequest<{ user_info?: unknown } | null>(serverUrl, credentials);
+  return readSubscription(account?.user_info) ?? { state: 'refused', expiresAt: null, maxConnections: null, activeConnections: null, trial: false, checkedAt: Date.now() };
+}
+
+/** Reads the account and refuses, with the reason, one that cannot play. */
+export async function verifyXtreamAccount(serverUrl: string, credentials: XtreamCredentials): Promise<SubscriptionStatus> {
+  const status = await readXtreamAccount(serverUrl, credentials);
+  if (status.state !== 'active') throw new XtreamAccountError(status);
+  return status;
 }
 
 export type XtreamSection = 'live' | 'vod' | 'series';
@@ -128,8 +152,11 @@ export async function fetchXtreamSection<S extends XtreamSection>(serverUrl: str
   return { categories, items } as unknown as XtreamSectionCatalog<S>;
 }
 
-export async function fetchXtreamCatalog(serverUrl: string, credentials: XtreamCredentials): Promise<XtreamCatalog> {
-  await verifyXtreamAccount(serverUrl, credentials);
+/** `onAccount` receives the account answer read before the catalog. */
+export async function fetchXtreamCatalog(serverUrl: string, credentials: XtreamCredentials, onAccount?: (status: SubscriptionStatus) => void): Promise<XtreamCatalog> {
+  // Read first, then handed over: an optional call would skip reading the account when nobody listens.
+  const account = await verifyXtreamAccount(serverUrl, credentials);
+  onAccount?.(account);
   // Sequential on purpose: avoid downloading and parsing large catalogs simultaneously on TV.
   const live = await fetchXtreamSection(serverUrl, credentials, 'live');
   const vod = await fetchXtreamSection(serverUrl, credentials, 'vod');

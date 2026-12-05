@@ -4,7 +4,8 @@ import { Platform } from 'react-native';
 import { deleteCredentials, loadCredentials, saveCredentials } from '../storage/credentialVault';
 import { getDatabase } from '../storage/database';
 import { createId, stableId, xtreamId } from '../utils/ids';
-import { fetchXtreamCatalog, fetchXtreamSection, fetchXtreamSeriesEpisodes, fetchXtreamVodInfo, normalizeXtreamServer, verifyXtreamAccount, xtreamMediaUrl } from './xtreamClient';
+import { fetchXtreamCatalog, fetchXtreamSection, fetchXtreamSeriesEpisodes, fetchXtreamVodInfo, normalizeXtreamServer, readXtreamAccount, verifyXtreamAccount, XtreamAccountError, xtreamMediaUrl } from './xtreamClient';
+import { subscriptions } from '../storage/subscriptions';
 import { liveMarkerCandidates } from './playbackStrategy';
 import type { Channel, Playlist, XtreamCredentials } from '../types/domain';
 import { episodeDisplayName, naturalSortKey } from './channelPresentation';
@@ -62,13 +63,14 @@ export async function importXtream(name: string, serverUrl: string, credentials:
   const report = (stage: XtreamImportStage, id?: string) => onProgress?.({ stage, playlistId: id, ...counts });
   const startedAt = Date.now();
   report('connecting');
-  await verifyXtreamAccount(endpoint, credentials);
+  const account = await verifyXtreamAccount(endpoint, credentials);
   perfMark('account', startedAt);
   report('live');
   const live = await fetchXtreamSection(endpoint, credentials, 'live');
   perfMark('live-downloaded', startedAt);
   counts.channels = await storeXtreamLiveSource(playlistId, name, endpoint, stableId('xtream-source', `${endpoint}\0${credentials.username}`), live);
   perfMark('live-ready', startedAt, { channels: counts.channels });
+  subscriptions.set(playlistId, account);
   try { await saveCredentials(playlistId, credentials); cacheXtreamAccess(playlistId, endpoint, credentials); }
   catch (error) { await getDatabase().then((db) => db.runAsync('DELETE FROM playlists WHERE id = ?', playlistId)); throw error; }
   invalidateCatalogData();
@@ -103,7 +105,7 @@ export async function refreshXtreamPlaylist(playlist: Playlist) {
   const database = await getDatabase();
   await database.runAsync(`UPDATE playlists SET sync_status = 'syncing', last_error = NULL WHERE id = ?`, playlist.id);
   try {
-    const catalog = await fetchXtreamCatalog(playlist.endpoint, credentials);
+    const catalog = await fetchXtreamCatalog(playlist.endpoint, credentials, (status) => subscriptions.set(playlist.id, status));
     const cachedSeries = await database.getAllAsync<{ id: string; external_id: string | null }>(
       `SELECT DISTINCT s.id, s.external_id FROM series s JOIN episodes ep ON ep.series_id = s.id WHERE s.playlist_id = ?`,
       playlist.id,
@@ -118,6 +120,12 @@ export async function refreshXtreamPlaylist(playlist: Playlist) {
     invalidateCatalogData();
     return result;
   } catch (error) {
+    // A refused account says why on the source card (expired, suspended, wrong password).
+    if (error instanceof XtreamAccountError) {
+      subscriptions.set(playlist.id, error.status);
+      await database.runAsync(`UPDATE playlists SET sync_status = 'error', last_error = ? WHERE id = ?`, error.message, playlist.id);
+      throw error;
+    }
     await database.runAsync(`UPDATE playlists SET sync_status = 'error', last_error = ? WHERE id = ?`, translate('Synchronisation Xtream impossible. Le dernier catalogue valide a été conservé.', 'Unable to sync Xtream. The latest valid catalog was kept.'), playlist.id);
     throw error;
   }
@@ -209,6 +217,25 @@ export async function syncXtreamSeriesEpisodes(seriesId: string) {
 
 export async function removeXtreamCredentials(playlistId: string) {
   xtreamAccessCache.delete(playlistId);
+  subscriptions.remove(playlistId);
   for (const key of resolvedMediaCache.keys()) if (key.startsWith(`${playlistId}\0`)) resolvedMediaCache.delete(key);
   await deleteCredentials(playlistId);
+}
+
+const SUBSCRIPTION_CHECK_MS = 12 * 60 * 60 * 1000;
+/**
+ * Reads again, twice a day at most, the account of each Xtream source: the end date and screen count
+ * stay right between catalog refreshes, which may be days apart. One small request per source.
+ */
+export async function checkXtreamSubscriptions(now = Date.now()) {
+  const database = await getDatabase();
+  const sources = await database.getAllAsync<{ id: string }>(`SELECT id FROM playlists WHERE source_kind = 'xtream'`);
+  for (const { id } of sources) {
+    const known = subscriptions.get(id);
+    if (known && now - known.checkedAt < SUBSCRIPTION_CHECK_MS) continue;
+    try {
+      const { endpoint, credentials } = await loadXtreamAccess(id);
+      subscriptions.set(id, await readXtreamAccount(endpoint, credentials));
+    } catch { /* offline or provider down: the last answer stays */ }
+  }
 }

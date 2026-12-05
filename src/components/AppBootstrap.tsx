@@ -16,6 +16,7 @@ import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { catalogParental } from '../storage/catalogParental';
 import { finishSourceRemovals } from '../repositories/sourceRemoval';
 import { syncXtreamGuides } from '../services/xtreamGuide';
+import { checkXtreamSubscriptions } from '../services/xtreamImportService';
 
 type BootstrapStatus = 'loading' | 'ready' | 'error';
 
@@ -49,6 +50,8 @@ export function AppBootstrap({ children }: PropsWithChildren) {
     void finishSourceRemovals().catch(() => undefined);
     // Xtream guides older than six hours (or never downloaded) are read again.
     void syncXtreamGuides().catch(() => undefined);
+    // The end date and screens of each subscription, read again twice a day at most.
+    void checkXtreamSubscriptions().catch(() => undefined);
     // Preserve identities/state before an automatic refresh can remove old source rows.
     void aggregationRepository.ensure().then(() => {
       // Upgrades from a build without it: the live catalog's channel index is built once, in the background.

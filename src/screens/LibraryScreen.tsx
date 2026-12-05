@@ -16,6 +16,9 @@ import { refreshXtreamPlaylist, removeXtreamCredentials } from '../services/xtre
 import { sumXtreamSyncReport } from '../services/xtreamSync';
 import { useI18n } from '../i18n';
 import { describeSourceError } from '../services/sourceError';
+import { describeSubscription } from '../services/subscriptionStatus';
+import { subscriptions } from '../storage/subscriptions';
+import { useSubscriptionsVersion } from '../hooks/useSubscriptions';
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 const repository = new SQLitePlaylistRepository();
@@ -30,6 +33,7 @@ function ActionButton({ label, onPress, disabled = false }: { label: string; onP
 
 export function LibraryScreen() {
   const { language, tx } = useI18n();
+  useSubscriptionsVersion();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
@@ -148,6 +152,8 @@ export function LibraryScreen() {
           <ScrollView contentContainerStyle={styles.list} style={styles.listView}>
             {playlists.map((item, index) => {
               const busy = busyId === item.id;
+              const account = item.sourceKind === 'xtream' ? subscriptions.get(item.id) : null;
+              const plan = account ? describeSubscription(account, language === 'fr' ? 'fr' : 'en') : null;
               return (
                 <View key={item.id} style={styles.playlistGroup}>
                   <FocusableCard
@@ -162,6 +168,7 @@ export function LibraryScreen() {
                       {tx(`${item.channelCount} chaînes`, `${item.channelCount} channels`)} · {item.sourceKind === 'demo' ? tx('Démo légale', 'Legal demo') : item.sourceKind === 'm3u-file' ? tx('Fichier local', 'Local file') : item.sourceKind === 'xtream' ? 'Xtream Codes' : tx('Lien M3U', 'M3U link')}
                     </Text>
                     <Text numberOfLines={1} style={styles.endpoint}>{endpointForDisplay(item.endpoint)}</Text>
+                    {plan && <Text style={[styles.plan, plan.tone === 'warning' && styles.planWarning, plan.tone === 'danger' && styles.planDanger]}>{plan.text}</Text>}
                     {item.lastError && <Text style={styles.cardError}>{item.lastError}</Text>}
                   </FocusableCard>
                   <View style={styles.actions}><ActionButton disabled={busy} label={busy ? tx('Traitement…', 'Processing…') : tx('Gérer', 'Manage')} onPress={() => setManaging(item)} /></View>
@@ -226,6 +233,9 @@ const styles = StyleSheet.create({
   playlistName: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
   meta: { color: colors.accentStrong, fontSize: textScale.label, marginTop: spacing.sm },
   endpoint: { color: colors.textMuted, fontSize: textScale.meta, marginTop: spacing.sm },
+  plan: { color: colors.text, fontSize: textScale.meta, fontWeight: '600', marginTop: spacing.sm },
+  planWarning: { color: colors.warning },
+  planDanger: { color: colors.danger },
   cardError: { color: colors.warning, fontSize: textScale.meta, marginTop: spacing.sm },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   action: { minHeight: 48, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },

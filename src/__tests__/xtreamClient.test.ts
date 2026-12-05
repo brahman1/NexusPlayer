@@ -8,13 +8,22 @@ describe('Xtream client', () => {
     expect(() => normalizeXtreamServer('file:///private/source')).toThrow();
   });
 
-  it('rejects expired and malformed accounts before importing', async () => {
+  it('rejects expired, suspended and malformed accounts before importing, saying why', async () => {
     const fetchMock = jest.spyOn(globalThis, 'fetch');
-    for (const status of ['Expired', 123, {}]) {
+    const expected = [['Expired', /expiré|expired/], ['Banned', /suspendu|suspended/], [123, /refusé|refused/], [{}, /refusé|refused/]] as const;
+    for (const [status, reason] of expected) {
       fetchMock.mockResolvedValue(new Response(JSON.stringify({ user_info: { auth: 1, status } })));
-      await expect(fetchXtreamCatalog('https://example.test', credentials)).rejects.toThrow(/refusée|denied/);
+      await expect(fetchXtreamCatalog('https://example.test', credentials)).rejects.toThrow(reason);
     }
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('hands the account answer over before reading the catalog', async () => {
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(String(input).includes('action=') ? '[]'
+      : JSON.stringify({ user_info: { auth: 1, status: 'Active', exp_date: '1804809600', max_connections: '2', active_cons: '1', is_trial: '0' } })));
+    const onAccount = jest.fn();
+    await fetchXtreamCatalog('https://example.test', credentials, onAccount);
+    expect(onAccount).toHaveBeenCalledWith(expect.objectContaining({ state: 'active', expiresAt: 1804809600000, maxConnections: 2, activeConnections: 1 }));
   });
 
   it('rejects HTML and non-array catalogs instead of replacing local content', async () => {
@@ -76,7 +85,7 @@ describe('Xtream client', () => {
 
   it('refuse un compte non autorisé sans charger le catalogue', async () => {
     const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ user_info: { auth: 0 } }), { status: 200 }));
-    await expect(fetchXtreamCatalog('https://example.com', credentials)).rejects.toThrow('Connexion Xtream refusée');
+    await expect(fetchXtreamCatalog('https://example.com', credentials)).rejects.toThrow(/mot de passe refusé|password refused/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     fetchMock.mockRestore();
   });
