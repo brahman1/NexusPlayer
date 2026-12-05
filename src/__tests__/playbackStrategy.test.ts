@@ -1,4 +1,4 @@
-import { alternateEngine, engineOrder, liveMarkerCandidates, mediaExtension, playbackPreferenceKey, redactPlaybackUri } from '../services/playbackStrategy';
+import { alternateEngine, engineOrder, liveFormatOf, liveMarkerCandidates, mediaExtension, playbackPreferenceKey, redactPlaybackUri } from '../services/playbackStrategy';
 
 describe('playback strategy', () => {
   it('selects the native engine for standard adaptive and MP4 media', () => {
@@ -34,6 +34,17 @@ describe('playback strategy', () => {
   it('builds platform-specific live variants without exposing credentials', () => {
     expect(liveMarkerCandidates('xtream://live/42.ts', 'ios')).toEqual(['xtream://live/42.ts', 'xtream://live/42', 'xtream://live/42.m3u8']);
     expect(liveMarkerCandidates('xtream://live/42.m3u8', 'android')).toEqual(['xtream://live/42.ts', 'xtream://live/42.m3u8', 'xtream://live/42']);
+    // The format that played last with this provider goes first.
+    expect(liveMarkerCandidates('xtream://live/42.ts', 'android', 'none')).toEqual(['xtream://live/42', 'xtream://live/42.ts', 'xtream://live/42.m3u8']);
+    expect(liveMarkerCandidates('xtream://live/42.ts', 'ios', 'm3u8')).toEqual(['xtream://live/42.m3u8', 'xtream://live/42.ts', 'xtream://live/42']);
+  });
+
+  it('reads the format of an Xtream live address', () => {
+    expect(liveFormatOf('http://host:8080/live/user/pass/42.ts')).toBe('ts');
+    expect(liveFormatOf('http://host/live/user/pass/42.M3U8?token=1')).toBe('m3u8');
+    expect(liveFormatOf('http://host/live/user/pass/42')).toBe('none');
+    expect(liveFormatOf('http://host/movie/user/pass/42.mp4')).toBeNull();
+    expect(liveFormatOf('http://host/stream/channel.m3u8')).toBeNull();
     const uri = 'http://example.test/live/private-user/private-password/42.ts?token=secret';
     expect(redactPlaybackUri(uri)).toBe('http://example.test/…/42.ts');
     expect(playbackPreferenceKey(uri, 'live', 'ios')).toBe('ios:live:ts:example.test');

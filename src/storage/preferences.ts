@@ -10,6 +10,7 @@ const TEXT_SCALE_KEY = 'accessibility.textScale';
 const SUBTITLE_SIZE_KEY = 'subtitles.size';
 const VIDEO_CONTENT_FIT_KEY = 'playback.contentFit';
 const PLAYBACK_ENGINE_PREFIX = 'playback.engine.';
+const LIVE_FORMAT_PREFIX = 'playback.live-format.';
 const AUTO_SYNC_INTERVAL_KEY = 'sources.autoSyncIntervalHours';
 const CONTENT_COUNTRIES_KEY = 'content.preferredCountries';
 const CONTENT_LANGUAGES_KEY = 'content.preferredLanguages';
@@ -90,6 +91,14 @@ export const preferences = {
     return value === 'native' || value === 'vlc' ? value : null;
   },
   setPlaybackEngine: (key: string, value: 'native' | 'vlc') => getStorage().set(`${PLAYBACK_ENGINE_PREFIX}${key}`, value),
+  /** The live format (.ts, .m3u8 or none) that played last with this source: tried first next time. */
+  getLiveFormat: (playlistId: string): 'ts' | 'm3u8' | 'none' | null => {
+    const value = getStorage().getString(`${LIVE_FORMAT_PREFIX}${playlistId}`);
+    return value === 'ts' || value === 'm3u8' || value === 'none' ? value : null;
+  },
+  setLiveFormat: (playlistId: string, format: 'ts' | 'm3u8' | 'none') => {
+    if (getStorage().getString(`${LIVE_FORMAT_PREFIX}${playlistId}`) !== format) getStorage().set(`${LIVE_FORMAT_PREFIX}${playlistId}`, format);
+  },
   getAutoSyncIntervalHours: (): AutoSyncIntervalHours => {
     const value = getStorage().getNumber(AUTO_SYNC_INTERVAL_KEY);
     return AUTO_SYNC_INTERVALS.includes(value as AutoSyncIntervalHours)

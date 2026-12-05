@@ -21,6 +21,11 @@ describe('live tuner', () => {
     expect(orderLiveCandidates(hlsFirst, 'native')).toBe(hlsFirst);
   });
 
+  it('keeps the order of a format that played before, even with VLC', () => {
+    const hlsFirst = [addresses[1]!, addresses[0]!, addresses[2]!];
+    expect(tunedChannel(liveTuner(initialLiveTuner, { type: 'open', candidates: hlsFirst, engine: 'vlc', ordered: true }))?.streamUrl).toBe('http://x/live/1.m3u8');
+  });
+
   it('tries every address, then the other engine once, then gives up without looping', () => {
     let state = run([{ type: 'failure', canAlternate: true }], opened);
     expect(tunedChannel(state)?.streamUrl).toBe('http://x/live/1.m3u8');

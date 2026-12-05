@@ -6,6 +6,7 @@ import { getDatabase } from '../storage/database';
 import { createId, stableId, xtreamId } from '../utils/ids';
 import { fetchXtreamCatalog, fetchXtreamSection, fetchXtreamSeriesEpisodes, fetchXtreamVodInfo, normalizeXtreamServer, readXtreamAccount, verifyXtreamAccount, XtreamAccountError, xtreamMediaUrl } from './xtreamClient';
 import { subscriptions } from '../storage/subscriptions';
+import { preferences } from '../storage/preferences';
 import { liveMarkerCandidates } from './playbackStrategy';
 import type { Channel, Playlist, XtreamCredentials } from '../types/domain';
 import { episodeDisplayName, naturalSortKey } from './channelPresentation';
@@ -138,7 +139,7 @@ export async function resolveXtreamChannel(channel: Channel): Promise<Channel> {
 export async function resolveXtreamChannelCandidates(channel: Channel): Promise<Channel[]> {
   if (!channel.streamUrl.startsWith('xtream://')) return [channel];
   const { endpoint, credentials } = await loadXtreamAccess(channel.playlistId);
-  return liveMarkerCandidates(channel.streamUrl, Platform.OS).map((marker) => ({ ...channel, streamUrl: xtreamMediaUrl(endpoint, credentials, marker) }));
+  return liveMarkerCandidates(channel.streamUrl, Platform.OS, preferences.getLiveFormat(channel.playlistId)).map((marker) => ({ ...channel, streamUrl: xtreamMediaUrl(endpoint, credentials, marker) }));
 }
 
 export function compatibleLiveMarker(marker: string, platform: string) {

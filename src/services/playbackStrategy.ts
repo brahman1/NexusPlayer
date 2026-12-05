@@ -55,14 +55,24 @@ export function redactPlaybackUri(uri: string) {
   }
 }
 
-export function liveMarkerCandidates(marker: string, platform: string) {
+export type LiveFormat = 'ts' | 'm3u8' | 'none';
+/** The format of an Xtream live address (`/live/user/pass/42.ts`), or null for any other address. */
+export function liveFormatOf(url: string): LiveFormat | null {
+  const match = /\/live\/[^/]+\/[^/]+\/\d+(?:\.(ts|m3u8))?(?:[?#]|$)/i.exec(url);
+  return match ? (match[1]?.toLowerCase() as LiveFormat | undefined) ?? 'none' : null;
+}
+
+/** The addresses to try for an Xtream live channel; `preferred`, the format that played last time with this provider, first. */
+export function liveMarkerCandidates(marker: string, platform: string, preferred: LiveFormat | null = null) {
   const match = marker.match(/^xtream:\/\/live\/(\d+)(?:\.(ts|m3u8))?$/i);
   if (!match) return [marker];
   const base = `xtream://live/${match[1]}`;
   const transportStream = `${base}.ts`;
   const extensionless = base;
   const hls = `${base}.m3u8`;
-  return platform === 'ios' || platform === 'tvos'
+  const order = platform === 'ios' || platform === 'tvos'
     ? [transportStream, extensionless, hls]
     : [transportStream, hls, extensionless];
+  const first = preferred === 'ts' ? transportStream : preferred === 'm3u8' ? hls : preferred === 'none' ? extensionless : null;
+  return first ? [first, ...order.filter((item) => item !== first)] : order;
 }

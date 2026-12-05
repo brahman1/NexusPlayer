@@ -12,7 +12,7 @@ import { SQLiteChannelRepository } from '../repositories/SQLiteChannelRepository
 import { LiveCatalogRepository, staleLiveCatalog } from '../repositories/LiveCatalogRepository';
 import { EpgRepository } from '../repositories/EpgRepository';
 import { resolveXtreamChannelCandidates } from '../services/xtreamImportService';
-import { engineOrder, playbackPreferenceKey } from '../services/playbackStrategy';
+import { engineOrder, liveFormatOf, playbackPreferenceKey } from '../services/playbackStrategy';
 import { initialLiveTuner, liveTuner, liveVersionLabel, nextLiveVersion, tunedChannel } from '../services/liveTuner';
 import { playbackRuntimePlatform } from '../services/runtimeDevice';
 import { livePlayerTitle } from '../services/livePlayerPresentation';
@@ -29,12 +29,13 @@ import { aggregationRepository } from '../repositories/AggregationRepository';
 import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
 import { LiveChannelPanel, LiveZapBanner } from '../components/LiveZapping';
 import { zapNeighbour, zapScope } from '../services/liveSchedule';
+import { ZapBurst } from '../services/zapBurst';
 import { perfMark } from '../services/perfMarkers';
 
 const repository = new SQLiteChannelRepository();
 const epgRepository = new EpgRepository();
 const runtimePlatform = playbackRuntimePlatform();
-/** Zapping waits this long after the last key press before tuning, so the remote can skip channels. */
+/** A run of channel presses ends this long after the last one; its last channel is tuned then. */
 export const ZAP_SETTLE_MS = 700;
 /** How long the channel banner stays after a zap. */
 export const ZAP_BANNER_MS = 4_000;
@@ -68,8 +69,6 @@ export function PlayerScreen() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [banner, setBanner] = useState<LiveStation | null>(null);
   const [bannerFor, setBannerFor] = useState('');
-  const pendingZap = useRef<LiveStation | null>(null);
-  const zapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const zapRequest = useRef(0);
   // From asking for a channel to its first picture: `pressedAt` is the remote key that started a zap.
   const tuning = useRef<{ at: number; attempts: number; pressedAt: number } | null>(null);
@@ -142,14 +141,13 @@ export function PlayerScreen() {
     const timer = setTimeout(() => setBanner(null), ZAP_BANNER_MS);
     return () => clearTimeout(timer);
   }, [banner]);
-  useEffect(() => () => { if (zapTimer.current) clearTimeout(zapTimer.current); }, []);
 
-  const configureVariants = useCallback((variants: Channel[]) => {
+  const configureVariants = useCallback((variants: Channel[], remembered: boolean) => {
     if (!variants.length) throw new Error(translate('Aucun flux disponible.', 'No stream available.'));
     const initial = variants[0]!;
     const key = playbackPreferenceKey(initial.streamUrl, 'live', runtimePlatform);
     const engine = engineOrder(initial.streamUrl, 'live', preferences.getPlaybackEngine(key), runtimePlatform)[0]!;
-    tune({ type: 'open', candidates: variants, engine });
+    tune({ type: 'open', candidates: variants, engine, ordered: remembered });
     setPaused(false); setBehindLive(false); setPlaybackProblem(false);
     setAdjacent({ previous: null, next: null });
   }, []);
@@ -162,7 +160,7 @@ export function PlayerScreen() {
     if (!found) throw new Error(translate('Chaîne introuvable.', 'Channel not found.'));
     const resolved = await resolveXtreamChannelCandidates(found);
     if (request !== loadRequest.current) return;
-    configureVariants(resolved);
+    configureVariants(resolved, preferences.getLiveFormat(found.playlistId) !== null);
     preferences.setLastPlayingChannel(found.id);
     void repository.markWatched(found.id).catch(() => undefined);
   }, [configureVariants]);
@@ -220,6 +218,9 @@ export function PlayerScreen() {
     triedVersions.current = null;
     tune({ type: 'ready' });
     if (channel) preferences.setPlaybackEngine(playbackPreferenceKey(channel.streamUrl, 'live', runtimePlatform), tuner.engine);
+    // The format that played goes first next time with this provider: a wrong one costs up to ten seconds.
+    const format = channel ? liveFormatOf(channel.streamUrl) : null;
+    if (channel && format) preferences.setLiveFormat(channel.playlistId, format);
   }, [channel, tuner.engine]);
   const handleEngineFailure = useCallback(() => {
     if (tuning.current) tuning.current.attempts++;
@@ -269,22 +270,18 @@ export function PlayerScreen() {
       .catch(() => { if (request === zapRequest.current) setError(tx('Changement de chaîne impossible. Votre direct reste ouvert.', 'Unable to change channel. Your current stream remains open.')); })
       .finally(() => { if (request === zapRequest.current) { switchingRef.current = false; setSwitching(false); } });
   }, [connection.mode, openChannel, tx]);
+  // A single press tunes at once; a run of presses tunes its first channel, then the one the keys stop on.
+  const [burst] = useState(() => new ZapBurst<LiveStation>(ZAP_SETTLE_MS));
+  useEffect(() => () => burst.cancel(), [burst]);
   const zap = useCallback((step: number) => {
     if (!currentStation) return;
     if (zapStations.length < 2) { void changeChannel(step > 0 ? 'next' : 'previous'); return; }
-    const target = zapNeighbour(zapStations, pendingZap.current?.id ?? currentStation.id, step);
+    const target = zapNeighbour(zapStations, burst.target?.id ?? currentStation.id, step);
     if (!target) return;
-    // The banner names the channel at once; tuning waits until the keys stop.
-    pendingZap.current = target; setBanner(target);
+    setBanner(target);
     zapPressedAt.current ||= Date.now();
-    if (zapTimer.current) clearTimeout(zapTimer.current);
-    const from = currentStation.id;
-    zapTimer.current = setTimeout(() => {
-      zapTimer.current = null;
-      const station = pendingZap.current; pendingZap.current = null;
-      if (station && station.id !== from) playStation(station);
-    }, ZAP_SETTLE_MS);
-  }, [changeChannel, currentStation, playStation, zapStations]);
+    burst.press(target, playStation);
+  }, [burst, changeChannel, currentStation, playStation, zapStations]);
   const pickFromPanel = (station: LiveStation) => { setPanelOpen(false); if (station.id !== currentStation?.id) playStation(station); };
   const goLive = () => { setBehindLive(false); setPaused(false); tune({ type: 'retry' }); };
   const togglePause = () => { if (!paused) setBehindLive(true); setPaused(!paused); };

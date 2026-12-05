@@ -22,7 +22,8 @@ export type LiveTunerState = {
 };
 
 export type LiveTunerAction =
-  | { type: 'open'; candidates: Channel[]; engine: PlaybackEngine }
+  /** `ordered`: the addresses already come in the order that played before; keep it. */
+  | { type: 'open'; candidates: Channel[]; engine: PlaybackEngine; ordered?: boolean }
   /** The stream dropped and the player asks to reconnect on its own. */
   | { type: 'reconnect' }
   /** The viewer pressed "Try again". */
@@ -48,7 +49,7 @@ export function tunedChannel(state: LiveTunerState): Channel | null {
 export function liveTuner(state: LiveTunerState, action: LiveTunerAction): LiveTunerState {
   switch (action.type) {
     case 'open':
-      return { ...initialLiveTuner, candidates: orderLiveCandidates(action.candidates, action.engine), engine: action.engine };
+      return { ...initialLiveTuner, candidates: action.ordered ? action.candidates : orderLiveCandidates(action.candidates, action.engine), engine: action.engine };
     case 'reconnect': {
       const next = state.index + 1;
       return next < state.candidates.length
