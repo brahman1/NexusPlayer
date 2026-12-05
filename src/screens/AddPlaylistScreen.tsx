@@ -13,23 +13,40 @@ import { importM3uFromFile, importM3uFromUrl } from '../services/m3uImportServic
 import { describeSourceError } from '../services/sourceError';
 import { colors, radii, spacing, typography } from '../theme/tokens';
 import { m3uUrlInputSchema, xtreamInputSchema } from '../types/validation';
-import { importXtream, XtreamPartialImportError, type XtreamImportProgress } from '../services/xtreamImportService';
+import { importXtream, XtreamPartialImportError } from '../services/xtreamImportService';
 import { useI18n } from '../i18n';
 import { installDemoCatalog } from '../services/demoCatalog';
+import { isCompleteProviderLink, readProviderLink } from '../services/providerLink';
+import { describeImportActivity, importActivity } from '../services/importActivity';
+import { experience } from '../storage/experience';
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
-type Mode = 'chooser' | 'm3u-url' | 'xtream';
+type Mode = 'chooser' | 'xtream';
+type XtreamValues = { name: string; serverUrl: string; username: string; password: string };
 
-const sourceOptions = [
-  { id: 'demo', icon: 'sparkles-outline' as const, title: ['Mode démonstration', 'Demo mode'], description: ['Installe un catalogue légal avec Live, films et série pour découvrir et vérifier toutes les fonctions.', 'Installs a legal catalog with Live, movies, and a series to explore and review every feature.'], disabled: false },
-  { id: 'xtream', icon: 'server-outline' as const, title: ['Xtream Codes', 'Xtream Codes'], description: ['Adresse du serveur, identifiant et mot de passe.', 'Server address, username and password.'], disabled: false },
-  { id: 'm3u-url', icon: 'link-outline' as const, title: ['Lien M3U', 'M3U link'], description: ['Importez une playlist distante via HTTPS ou HTTP autorisé.', 'Import a remote playlist over HTTPS or authorized HTTP.'], disabled: false },
-  { id: 'm3u-file', icon: 'document-outline' as const, title: ['Fichier local', 'Local file'], description: ['Sélectionnez un fichier .m3u ou .m3u8 présent sur l’appareil.', 'Select an .m3u or .m3u8 file on the device.'], disabled: false },
-  { id: 'stalker', icon: 'time-outline' as const, title: ['Portail Stalker', 'Stalker portal'], description: ['Prévu pour une version ultérieure après stabilisation du MVP.', 'Planned for a later release after the MVP is stable.'], disabled: true },
+// The pasted link covers a subscription and an M3U address; these are the other ways in.
+const otherOptions = [
+  { id: 'xtream', icon: 'create-outline' as const, title: ['Saisir serveur, identifiant et mot de passe', 'Enter server, username and password'], description: ['Si votre fournisseur vous a donné trois informations séparées.', 'If your provider gave you three separate details.'], tv: true },
+  { id: 'm3u-file', icon: 'document-outline' as const, title: ['Fichier sur l’appareil', 'File on this device'], description: ['Un fichier .m3u ou .m3u8 enregistré sur l’appareil.', 'An .m3u or .m3u8 file saved on the device.'], tv: false },
+  { id: 'demo', icon: 'sparkles-outline' as const, title: ['Essayer sans abonnement', 'Try without a subscription'], description: ['Un petit catalogue légal pour découvrir l’application.', 'A small legal catalog to explore the app.'], tv: true },
 ] as const;
 
+/** A text field whose focus shows from across the room: on TV the remote moves through fields too. */
+function Field({ style, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ref?: React.Ref<TextInput> }) {
+  const [focused, setFocused] = useState(false);
+  return <TextInput {...props} onBlur={(event) => { setFocused(false); onBlur?.(event); }} onFocus={(event) => { setFocused(true); onFocus?.(event); }} style={[styles.input, style, focused && styles.inputFocused]} />;
+}
+
+/** Where the remote's typing can come from: the phone, rather than letter by letter on screen. */
+function phoneTypingHint(tx: (fr: string, en: string) => string) {
+  if (!Platform.isTV) return null;
+  return Platform.OS === 'ios'
+    ? tx('Astuce : sélectionnez le champ, votre iPhone propose alors de taper avec son clavier. Vous pouvez y coller le lien reçu par message.', 'Tip: select the field and your iPhone offers to type with its keyboard. You can paste the link you received there.')
+    : tx('Astuce : sélectionnez le champ, puis tapez ou collez le lien depuis votre téléphone avec l’app Google TV (télécommande, bouton clavier).', 'Tip: select the field, then type or paste the link from your phone with the Google TV app (remote, keyboard button).');
+}
+
 export function AddPlaylistScreen() {
-  const { tx } = useI18n();
+  const { language, tx } = useI18n();
   const validationMessage = (message?: string) => {
     if (!message) return tx('Vérifiez les informations saisies.', 'Check the information entered.');
     const messages: Record<string, string> = {
@@ -45,10 +62,11 @@ export function AddPlaylistScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
-  const cardWidth = width >= 1100 ? '47%' : width >= 680 ? '46%' : '100%';
+  const cardWidth = width >= 1100 ? '31%' : width >= 680 ? '46%' : '100%';
+  const defaultName = tx('Mon abonnement', 'My subscription');
   const [mode, setMode] = useState<Mode>('chooser');
-  const [name, setName] = useState('Ma playlist');
-  const [url, setUrl] = useState('');
+  const [pasted, setPasted] = useState('');
+  const [name, setName] = useState(defaultName);
   const [serverUrl, setServerUrl] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -57,10 +75,18 @@ export function AddPlaylistScreen() {
   const [liveReady, setLiveReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [canCancel, setCanCancel] = useState(false);
+  // A first source leads on to « Mon univers » as soon as live TV is ready, while the rest imports.
+  const [firstSource] = useState(() => !experience.get().completed);
   const downloadController = useRef<AbortController | null>(null);
   const submissionRef = useRef(false);
-  const urlInputRef = useRef<TextInput>(null);
+  const usernameRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
   const scrollRef = useRef<ScrollView>(null);
+  // The import goes on once the viewer has left this screen: it must not pull them back here.
+  const left = useRef(false);
+  useEffect(() => { left.current = false; return () => { left.current = true; }; }, []);
+  const leaveFor = (href: '/welcome' | '/(tabs)/library' | '/(tabs)/live' | '/(tabs)') => { if (!left.current) { left.current = true; router.replace(href); } };
+  const finish = () => setTimeout(() => leaveFor(firstSource ? '/welcome' : '/(tabs)/library'), 700);
 
   async function runImport(
     initialStatus: string,
@@ -75,7 +101,7 @@ export function AddPlaylistScreen() {
     try {
       const report = await action();
       setStatus(tx(`${report.channels.length} chaînes importées, ${report.duplicateCount} doublons et ${report.ignoredCount} lignes ignorées.`, `${report.channels.length} channels imported, ${report.duplicateCount} duplicates and ${report.ignoredCount} lines ignored.`));
-      setTimeout(() => router.replace('/(tabs)/library'), 700);
+      finish();
     } catch (caughtError) {
       setStatus(null);
       setError(describeSourceError(caughtError));
@@ -85,8 +111,8 @@ export function AddPlaylistScreen() {
     }
   }
 
-  async function submitUrl() {
-    const parsed = m3uUrlInputSchema.safeParse({ name, url });
+  async function importUrl(playlistName: string, address: string) {
+    const parsed = m3uUrlInputSchema.safeParse({ name: playlistName, url: address });
     if (!parsed.success) {
       setError(validationMessage(parsed.error.issues[0]?.message));
       return;
@@ -123,38 +149,50 @@ export function AddPlaylistScreen() {
     );
   }
 
-  async function submitXtream() {
-    const parsed = xtreamInputSchema.safeParse({ name, serverUrl, username, password });
+  async function connectXtream(values: XtreamValues) {
+    const parsed = xtreamInputSchema.safeParse(values);
     if (!parsed.success) { setError(validationMessage(parsed.error.issues[0]?.message)); return; }
     if (submissionRef.current) return;
     submissionRef.current = true;
     setBusy(true); setError(null); setLiveReady(false);
+    const host = (() => { try { return new URL(parsed.data.serverUrl).host; } catch { return parsed.data.serverUrl; } })();
+    setStatus(tx(`Connexion à ${host} avec l’identifiant ${parsed.data.username}…`, `Connecting to ${host} as ${parsed.data.username}…`));
     // Live is committed first: the viewer can start watching while movies and series import.
-    const describe = (progress: XtreamImportProgress) => {
-      const live = tx(`${progress.channels} chaînes prêtes`, `${progress.channels} channels ready`);
-      switch (progress.stage) {
-        case 'connecting': return tx('Étape 1/4 · Connexion au serveur…', 'Step 1/4 · Connecting to the server…');
-        case 'live': return tx('Étape 2/4 · Import des chaînes Live…', 'Step 2/4 · Importing Live channels…');
-        case 'movies': return tx(`Étape 3/4 · ${live}. Import des films…`, `Step 3/4 · ${live}. Importing movies…`);
-        case 'series': return tx(`Étape 4/4 · ${live}, ${progress.movies} films. Import des séries…`, `Step 4/4 · ${live}, ${progress.movies} movies. Importing series…`);
-        default: return null;
-      }
-    };
     try {
-      const report = await importXtream(parsed.data.name, parsed.data.serverUrl, { username: parsed.data.username, password: parsed.data.password }, progress => {
-        if (progress.stage === 'movies') setLiveReady(true);
-        const text = describe(progress);
+      const report = await importXtream(parsed.data.name, parsed.data.serverUrl, { username: parsed.data.username, password: parsed.data.password }, (progress) => {
+        importActivity.set(progress);
+        if (progress.stage === 'movies') {
+          setLiveReady(true);
+          if (firstSource) leaveFor('/welcome');
+        }
+        const text = progress.stage === 'connecting' ? null : describeImportActivity(progress, language, tx);
         if (text) setStatus(text);
       });
       setStatus(tx(`${report.channels} chaînes, ${report.movies} films et ${report.series} séries importés.`, `${report.channels} channels, ${report.movies} movies and ${report.series} series imported.`));
-      setTimeout(() => router.replace('/(tabs)/library'), 700);
+      finish();
     } catch (caught) {
       if (caught instanceof XtreamPartialImportError) {
         setStatus(tx(`${caught.counts.channels} chaînes Live disponibles.`, `${caught.counts.channels} Live channels available.`));
         setError(`${caught.message} ${describeSourceError(caught.cause)}`);
       } else { setStatus(null); setLiveReady(false); setError(describeSourceError(caught)); }
     }
-    finally { setBusy(false); submissionRef.current = false; }
+    finally { importActivity.set(null); setBusy(false); submissionRef.current = false; }
+  }
+
+  /** The pasted link or message: connects at once when it says everything, otherwise asks what is missing. */
+  function submitPasted() {
+    if (!pasted.trim()) { setError(tx('Collez d’abord dans le champ le lien ou le message reçu de votre fournisseur.', 'First paste the link or message from your provider into the field.')); return; }
+    const link = readProviderLink(pasted);
+    if (!link) {
+      setError(tx('Aucune adresse trouvée dans ce texte. Collez le lien complet reçu de votre fournisseur, ou saisissez le serveur, l’identifiant et le mot de passe.', 'No address found in this text. Paste the full link from your provider, or enter the server, username and password.'));
+      return;
+    }
+    if (link.kind === 'm3u') { void importUrl(defaultName, link.url); return; }
+    setServerUrl(link.serverUrl); setUsername(link.username); setPassword(link.password); setName(defaultName);
+    if (isCompleteProviderLink(link)) { void connectXtream({ name: defaultName, ...link }); return; }
+    setMode('xtream');
+    setError(tx('Serveur trouvé. Il manque l’identifiant ou le mot de passe : complétez ci-dessous.', 'Server found. The username or password is missing: fill it in below.'));
+    setTimeout(() => (link.username ? passwordRef : usernameRef).current?.focus(), 100);
   }
 
   async function installDemo() {
@@ -168,7 +206,7 @@ export function AddPlaylistScreen() {
       setStatus(report.installed
         ? tx('Mode démonstration installé : Live, films et série prêts à tester.', 'Demo mode installed: Live, movies, and series are ready to test.')
         : tx('Le mode démonstration est déjà installé.', 'Demo mode is already installed.'));
-      setTimeout(() => router.replace('/(tabs)'), 700);
+      setTimeout(() => leaveFor('/(tabs)'), 700);
     } catch (caught) {
       setStatus(null);
       setError(caught instanceof Error ? caught.message : tx('Installation du mode démonstration impossible.', 'Unable to install demo mode.'));
@@ -178,10 +216,10 @@ export function AddPlaylistScreen() {
     }
   }
 
-  function chooseSource(id: (typeof sourceOptions)[number]['id']) {
+  function chooseOption(id: (typeof otherOptions)[number]['id']) {
+    setError(null);
     if (id === 'demo') void installDemo();
     if (id === 'xtream') setMode('xtream');
-    if (id === 'm3u-url') setMode('m3u-url');
     if (id === 'm3u-file') void pickLocalFile();
   }
 
@@ -191,55 +229,51 @@ export function AddPlaylistScreen() {
     if (busy || status || error) scrollRef.current?.scrollToEnd({ animated: true });
   }, [busy, status, error]);
 
+  const hint = phoneTypingHint(tx);
   return (
     <Screen>
       <ScrollView ref={scrollRef} contentContainerStyle={[styles.container, compact && styles.containerCompact]} keyboardShouldPersistTaps="handled">
         <Text style={styles.eyebrow}>{tx('NOUVELLE SOURCE', 'NEW SOURCE')}</Text>
-        <Text style={[styles.title, compact && styles.titleCompact]}>{mode === 'chooser' ? tx('Comment souhaitez-vous importer vos contenus ?', 'How would you like to import your content?') : mode === 'xtream' ? tx('Connecter Xtream Codes', 'Connect Xtream Codes') : tx('Importer un lien M3U', 'Import an M3U link')}</Text>
-        <Text style={styles.subtitle}>{tx('Utilisez uniquement des playlists et abonnements que vous êtes autorisé à consulter.', 'Only use playlists and subscriptions you are authorized to access.')}</Text>
+        <Text style={[styles.title, compact && styles.titleCompact]}>{mode === 'chooser' ? tx('Ajoutez votre abonnement', 'Add your subscription') : tx('Serveur, identifiant et mot de passe', 'Server, username and password')}</Text>
+        <Text style={styles.subtitle}>{mode === 'chooser'
+          ? tx('Collez le lien ou le message reçu de votre fournisseur : l’application y trouve le serveur, l’identifiant et le mot de passe.', 'Paste the link or message from your provider: the app finds the server, username and password in it.')
+          : tx('Recopiez les trois informations données par votre fournisseur.', 'Copy the three details your provider gave you.')}</Text>
 
         {mode === 'chooser' ? (
-          <View style={styles.grid}>
-            {sourceOptions.map((option, index) => (
-              <FocusableCard
-                accessibilityRole="button"
-                autoFocus={index === 0}
-                disabled={option.disabled || busy}
-                key={option.id}
-                onPress={() => chooseSource(option.id)}
-                style={[styles.card, { width: cardWidth }, option.disabled && styles.disabled]}
-              >
-                <Ionicons color={option.disabled ? colors.textMuted : colors.accentStrong} name={option.icon} size={32} />
-                <Text style={styles.cardTitle}>{tx(option.title[0], option.title[1])}</Text>
-                <Text style={styles.cardDescription}>{tx(option.description[0], option.description[1])}</Text>
-                {option.disabled && <Text style={styles.soon}>{tx('BIENTÔT', 'COMING SOON')}</Text>}
-              </FocusableCard>
-            ))}
-          </View>
-        ) : mode === 'm3u-url' ? (
-          <View style={styles.form}>
-            <Text style={styles.label}>{tx('Nom de la playlist', 'Playlist name')}</Text>
-            <TextInput autoFocus editable={!busy} maxLength={80} onChangeText={setName} onSubmitEditing={() => urlInputRef.current?.focus()} placeholder={tx('Ma playlist', 'My playlist')} placeholderTextColor={colors.textMuted} returnKeyType="next" style={styles.input} value={name} />
-            <Text style={styles.label}>{tx('Adresse M3U', 'M3U address')}</Text>
-            <TextInput autoCapitalize="none" autoCorrect={false} editable={!busy} keyboardType="url" onChangeText={setUrl} onEndEditing={() => { if (url.trim()) void submitUrl(); }} onSubmitEditing={() => void submitUrl()} placeholder="https://exemple.com/playlist.m3u" placeholderTextColor={colors.textMuted} ref={urlInputRef} returnKeyType="go" style={styles.input} value={url} />
-            <View style={[styles.actions, compact && styles.actionsCompact]}>
-              <ActionButton disabled={busy} label={tx('Importer', 'Import')} onPress={() => void submitUrl()} style={compact && styles.buttonCompact} />
-              <ActionButton disabled={busy} label={tx('Retour', 'Back')} onPress={() => setMode('chooser')} style={compact && styles.buttonCompact} variant="secondary" />
+          <>
+            <View style={styles.form}>
+              <Field accessibilityLabel={tx('Lien ou message de votre fournisseur', 'Link or message from your provider')} autoCapitalize="none" autoCorrect={false} editable={!busy} keyboardType={Platform.isTV ? 'url' : 'default'} multiline={!Platform.isTV}
+                onChangeText={(value) => { setPasted(value); setError(null); }} onSubmitEditing={submitPasted} placeholder="http://… username=… password=…" returnKeyType="go" style={!Platform.isTV && styles.pasteArea} value={pasted} />
+              {hint && <Text style={styles.hint}>{hint}</Text>}
+              <View style={[styles.actions, compact && styles.actionsCompact]}>
+                <ActionButton disabled={busy} icon="arrow-forward" label={tx('Continuer', 'Continue')} onPress={submitPasted} style={compact && styles.buttonCompact} />
+              </View>
             </View>
-          </View>
+            <Text style={styles.section}>{tx('Autres façons d’ajouter', 'Other ways to add')}</Text>
+            <View style={styles.grid}>
+              {otherOptions.filter((option) => option.tv || !Platform.isTV).map((option) => (
+                <FocusableCard accessibilityRole="button" disabled={busy} key={option.id} onPress={() => chooseOption(option.id)} style={[styles.card, { width: cardWidth }]}>
+                  <Ionicons color={colors.accentStrong} name={option.icon} size={28} />
+                  <Text style={styles.cardTitle}>{tx(option.title[0], option.title[1])}</Text>
+                  <Text style={styles.cardDescription}>{tx(option.description[0], option.description[1])}</Text>
+                </FocusableCard>
+              ))}
+            </View>
+          </>
         ) : (
           <View style={styles.form}>
-            <Text style={styles.label}>{tx('Nom de la source', 'Source name')}</Text>
-            <TextInput autoFocus editable={!busy} maxLength={80} onChangeText={setName} placeholder={tx('Mon abonnement', 'My subscription')} placeholderTextColor={colors.textMuted} style={styles.input} value={name} />
             <Text style={styles.label}>{tx('Adresse du serveur', 'Server address')}</Text>
-            <TextInput autoCapitalize="none" autoCorrect={false} editable={!busy} keyboardType="url" onChangeText={setServerUrl} placeholder={tx('https://serveur.exemple:8080', 'https://server.example:8080')} placeholderTextColor={colors.textMuted} style={styles.input} value={serverUrl} />
+            <Field autoCapitalize="none" autoCorrect={false} editable={!busy} keyboardType="url" onChangeText={setServerUrl} onSubmitEditing={() => usernameRef.current?.focus()} placeholder={tx('http://serveur.exemple:8080', 'http://server.example:8080')} returnKeyType="next" value={serverUrl} />
             <Text style={styles.label}>{tx('Identifiant', 'Username')}</Text>
-            <TextInput autoCapitalize="none" autoCorrect={false} editable={!busy} onChangeText={setUsername} placeholder={tx('Identifiant', 'Username')} placeholderTextColor={colors.textMuted} style={styles.input} value={username} />
+            <Field autoCapitalize="none" autoCorrect={false} editable={!busy} onChangeText={setUsername} onSubmitEditing={() => passwordRef.current?.focus()} placeholder={tx('Identifiant', 'Username')} ref={usernameRef} returnKeyType="next" value={username} />
             <Text style={styles.label}>{tx('Mot de passe', 'Password')}</Text>
-            <TextInput autoCapitalize="none" autoCorrect={false} editable={!busy} onChangeText={setPassword} onEndEditing={() => { if (password) void submitXtream(); }} onSubmitEditing={() => void submitXtream()} placeholder={tx('Mot de passe', 'Password')} placeholderTextColor={colors.textMuted} secureTextEntry style={styles.input} value={password} />
+            <Field autoCapitalize="none" autoCorrect={false} editable={!busy} onChangeText={setPassword} onSubmitEditing={() => void connectXtream({ name, serverUrl, username, password })} placeholder={tx('Mot de passe', 'Password')} ref={passwordRef} returnKeyType="go" secureTextEntry value={password} />
+            <Text style={styles.label}>{tx('Nom affiché', 'Display name')}</Text>
+            <Field editable={!busy} maxLength={80} onChangeText={setName} placeholder={defaultName} value={name} />
+            {hint && <Text style={styles.hint}>{hint}</Text>}
             <View style={[styles.actions, compact && styles.actionsCompact]}>
-              <ActionButton disabled={busy} label={tx('Connecter', 'Connect')} onPress={() => void submitXtream()} style={compact && styles.buttonCompact} />
-              <ActionButton disabled={busy} label={tx('Retour', 'Back')} onPress={() => setMode('chooser')} style={compact && styles.buttonCompact} variant="secondary" />
+              <ActionButton disabled={busy} label={tx('Connecter', 'Connect')} onPress={() => void connectXtream({ name, serverUrl, username, password })} style={compact && styles.buttonCompact} />
+              <ActionButton disabled={busy} label={tx('Retour', 'Back')} onPress={() => { setMode('chooser'); setError(null); }} style={compact && styles.buttonCompact} variant="secondary" />
             </View>
           </View>
         )}
@@ -252,7 +286,7 @@ export function AddPlaylistScreen() {
               <PrimaryButton label={tx('Annuler', 'Cancel')} onPress={() => downloadController.current?.abort()} />
             )}
             {liveReady && (
-              <PrimaryButton autoFocus label={tx('Regarder le Live', 'Watch Live')} onPress={() => router.replace('/(tabs)/live')} />
+              <PrimaryButton autoFocus label={tx('Regarder le Live', 'Watch Live')} onPress={() => leaveFor('/(tabs)/live')} />
             )}
           </View>
         )}
@@ -268,17 +302,19 @@ const styles = StyleSheet.create({
   eyebrow: { color: colors.accentStrong, fontSize: textScale.meta, fontWeight: '700', letterSpacing: 2 },
   title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700', letterSpacing: -1, marginTop: spacing.sm, maxWidth: 780 },
   titleCompact: { fontSize: textScale.pageTitle, lineHeight: 30 },
-  subtitle: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 25, marginTop: spacing.md, maxWidth: 700 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.xl },
-  card: { minHeight: 190 },
-  disabled: { opacity: 0.45 },
-  cardTitle: { color: colors.text, fontSize: textScale.body, fontWeight: '700', marginTop: spacing.lg },
-  cardDescription: { color: colors.textMuted, fontSize: textScale.label, lineHeight: 22, marginTop: spacing.sm },
-  soon: { color: colors.warning, fontSize: textScale.meta, fontWeight: '700', letterSpacing: 1.5, marginTop: spacing.md },
+  subtitle: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 25, marginTop: spacing.md, maxWidth: 760 },
+  section: { color: colors.text, fontSize: textScale.label, fontWeight: '700', marginTop: spacing.xl },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.md },
+  card: { minHeight: 150 },
+  cardTitle: { color: colors.text, fontSize: textScale.label, fontWeight: '700', marginTop: spacing.md },
+  cardDescription: { color: colors.textMuted, fontSize: textScale.meta, lineHeight: 20, marginTop: spacing.xs },
   form: { gap: spacing.sm, marginTop: spacing.xl, maxWidth: 760 },
   label: { color: colors.text, fontSize: textScale.label, fontWeight: '700', marginTop: spacing.md },
   input: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.text, fontSize: textScale.body, minHeight: 56, paddingHorizontal: spacing.md },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.lg },
+  inputFocused: { borderColor: colors.focus, borderWidth: 2 },
+  pasteArea: { minHeight: 104, paddingVertical: spacing.sm, textAlignVertical: 'top' },
+  hint: { color: colors.textMuted, fontSize: textScale.meta, lineHeight: 20 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.md },
   actionsCompact: { flexDirection: 'column' },
   buttonCompact: { alignSelf: 'stretch', width: '100%' },
   feedback: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, marginTop: spacing.xl },
