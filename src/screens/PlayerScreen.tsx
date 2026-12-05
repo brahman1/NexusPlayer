@@ -9,11 +9,11 @@ import { LiveStationSheet } from '../components/LiveCatalogUI';
 import { Screen } from '../components/Screen';
 import { ActionButton } from '../components/NexusUI';
 import { SQLiteChannelRepository } from '../repositories/SQLiteChannelRepository';
-import { staleLiveCatalog } from '../repositories/LiveCatalogRepository';
+import { LiveCatalogRepository, staleLiveCatalog } from '../repositories/LiveCatalogRepository';
 import { EpgRepository } from '../repositories/EpgRepository';
 import { resolveXtreamChannelCandidates } from '../services/xtreamImportService';
 import { engineOrder, playbackPreferenceKey } from '../services/playbackStrategy';
-import { initialLiveTuner, liveTuner, tunedChannel } from '../services/liveTuner';
+import { initialLiveTuner, liveTuner, liveVersionLabel, nextLiveVersion, tunedChannel } from '../services/liveTuner';
 import { playbackRuntimePlatform } from '../services/runtimeDevice';
 import { livePlayerTitle } from '../services/livePlayerPresentation';
 import { bestLiveVariant, buildLiveCatalog, classificationEvidence, type LiveStation, type LiveVariant } from '../services/liveCatalog';
@@ -38,6 +38,9 @@ const runtimePlatform = playbackRuntimePlatform();
 export const ZAP_SETTLE_MS = 700;
 /** How long the channel banner stays after a zap. */
 export const ZAP_BANNER_MS = 4_000;
+/** Pause before a dead version hands over to the next one, so a flapping stream does not race through them. */
+const LIVE_FAILOVER_DELAY_MS = 1_000;
+const LIVE_CATALOG_DELAY_MS = 2_500;
 type AdjacentChannels = { previous: Channel | null; next: Channel | null };
 
 function stationFromChannel(channel: Channel) {
@@ -71,6 +74,9 @@ export function PlayerScreen() {
   // From asking for a channel to its first picture: `pressedAt` is the remote key that started a zap.
   const tuning = useRef<{ at: number; attempts: number; pressedAt: number } | null>(null);
   const zapPressedAt = useRef(0);
+  // Versions of the channel tried since one last played: a dead version hands over to the next one.
+  const triedVersions = useRef<{ station: string; ids: Set<string> } | null>(null);
+  const [failover, setFailover] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
@@ -81,7 +87,18 @@ export function PlayerScreen() {
   const [trackOptions, setTrackOptions] = useState<PlaybackTrackOptions | null>(null);
   const viewing = useRef({ id: '', last: -1, seconds: 0 });
   const connection = useViewingConnection(experience.get().dataMode);
-  const viewingStationId = useMemo(() => channel ? staleLiveCatalog()?.stations.find((station) => station.variants.some((variant) => variant.id === channel.id))?.id ?? stationFromChannel(channel).id : '', [channel]);
+  // The live catalog groups the versions of each channel and orders zapping. Opened from search or the
+  // home screen, the player may not have it yet: it is read once the picture had time to start.
+  const [liveStations, setLiveStations] = useState(() => staleLiveCatalog()?.stations ?? null);
+  useEffect(() => {
+    if (liveStations) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void new LiveCatalogRepository().load().then((catalog) => { if (active) setLiveStations(catalog.stations); }).catch(() => undefined);
+    }, LIVE_CATALOG_DELAY_MS);
+    return () => { active = false; clearTimeout(timer); };
+  }, [liveStations]);
+  const viewingStationId = useMemo(() => channel ? liveStations?.find((station) => station.variants.some((variant) => variant.id === channel.id))?.id ?? stationFromChannel(channel).id : '', [channel, liveStations]);
   const onViewed = useCallback((seconds: number) => {
     if (!viewingStationId) return;
     const id = viewingStationId;
@@ -192,7 +209,7 @@ export function PlayerScreen() {
     catch { setError(tx('Changement de chaîne impossible.', 'Unable to change channel.')); }
   }, [adjacent, channel, switchTo, tx]);
   const retryAutomatically = useCallback(() => tune({ type: 'reconnect' }), []);
-  const retryManually = useCallback(() => { setPlaybackProblem(false); tune({ type: 'retry' }); }, []);
+  const retryManually = useCallback(() => { triedVersions.current = null; setPlaybackProblem(false); tune({ type: 'retry' }); }, []);
   const markRecovered = useCallback(() => {
     const tuned = tuning.current;
     if (tuned) {
@@ -200,6 +217,7 @@ export function PlayerScreen() {
       perfMark('first-frame', tuned.at, { attempts: tuned.attempts, ...(tuned.pressedAt ? { sincePress: Date.now() - tuned.pressedAt } : {}) }, 'live');
     }
     if (channel) liveCatalogPreferences.recordPlayback(channel.id, true);
+    triedVersions.current = null;
     tune({ type: 'ready' });
     if (channel) preferences.setPlaybackEngine(playbackPreferenceKey(channel.streamUrl, 'live', runtimePlatform), tuner.engine);
   }, [channel, tuner.engine]);
@@ -210,18 +228,38 @@ export function PlayerScreen() {
   }, [channel]);
   const currentStation = useMemo(() => {
     if (!channel) return null;
-    const station = staleLiveCatalog()?.stations.find((item) => item.variants.some((variant) => variant.id === channel.id)) ?? stationFromChannel(channel);
+    const station = liveStations?.find((item) => item.variants.some((variant) => variant.id === channel.id)) ?? stationFromChannel(channel);
     const variants = station.variants.map((variant) => ({ ...variant, isFavorite: favoriteOverrides.get(variant.id) ?? (variant.id === channel.id ? channel.isFavorite : variant.isFavorite) }));
     const current = station.variants.find(variant => variant.id === channel.id) ?? station.variants[0]!;
     const name = classificationEvidence(current, 'name').origin === 'personal' ? station.name : livePlayerTitle(channel, language);
     return { ...station, name, variants, isFavorite: variants.some((variant) => variant.isFavorite) };
-  }, [channel, favoriteOverrides, language]);
+  }, [channel, favoriteOverrides, language, liveStations]);
+  // Every address and engine of this version failed: after a second, the next version of the channel opens.
+  useEffect(() => {
+    if (!tuner.exhausted || !channel || !currentStation) return;
+    const tried = triedVersions.current?.station === currentStation.id ? triedVersions.current.ids : new Set<string>();
+    tried.add(channel.id);
+    triedVersions.current = { station: currentStation.id, ids: tried };
+    const next = nextLiveVersion(currentStation, tried, (station) => bestLiveVariant(station, preferences.getPreferredLanguages(), connection.mode, liveCatalogPreferences.health()));
+    if (!next) return;
+    const failed = currentStation.variants.find((variant) => variant.id === channel.id);
+    const timer = setTimeout(() => {
+      const from = [currentStation.name, failed ? liveVersionLabel(currentStation, failed) : null].filter(Boolean).join(' ');
+      const to = liveVersionLabel(currentStation, next);
+      setFailover(tx(`${from} indisponible, passage en ${to}`, `${from} unavailable, switching to ${to}`));
+      void openChannel(next.id).catch(() => undefined);
+    }, LIVE_FAILOVER_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [channel, connection.mode, currentStation, openChannel, tuner.exhausted, tx]);
+  useEffect(() => {
+    if (!failover) return;
+    const timer = setTimeout(() => setFailover(null), 6000);
+    return () => clearTimeout(timer);
+  }, [failover]);
   // Show the banner each time the channel changes (and when the player opens).
-  if (currentStation && currentStation.id !== bannerFor) { setBannerFor(currentStation.id); setBanner(currentStation); }
-  const zapping = useMemo(() => {
-    const stations = staleLiveCatalog()?.stations;
-    return currentStation && stations?.length ? zapScope(stations, currentStation) : null;
-  }, [currentStation]);
+  // Keyed on the version, not the station: the catalog arriving late regroups the station without a new banner.
+  if (currentStation && channel && channel.id !== bannerFor) { setBannerFor(channel.id); setBanner(currentStation); }
+  const zapping = useMemo(() => currentStation && liveStations?.length ? zapScope(liveStations, currentStation) : null, [currentStation, liveStations]);
   const zapStations = useMemo(() => zapping?.stations ?? [], [zapping]);
   const playStation = useCallback((station: LiveStation) => {
     const id = bestLiveVariant(station, preferences.getPreferredLanguages(), connection.mode, liveCatalogPreferences.health()).id;
@@ -276,14 +314,20 @@ export function PlayerScreen() {
       programmes={epg.id === channel.id ? epg.items : []} related={relatedState.id === channel.id ? relatedState.items : []}
       onBack={goBack} onFullscreen={() => { setShowVersions(false); setFullscreen((value) => !value); }} onPause={togglePause} onMute={() => setMuted((value) => !value)} onFavorite={() => void toggleFavorite()} onVersions={() => setShowVersions(true)} onRelated={playRelated} onPrevious={() => zap(-1)} onNext={() => zap(1)}
       behindLive={behindLive} onLive={goLive} onZap={zap} onChannels={zapStations.length > 1 ? () => setPanelOpen(true) : undefined} chromeSuppressed={panelOpen}
-      overlay={fullscreen ? <>
-        {banner && !panelOpen && <LiveZapBanner position={bannerPosition} station={banner} total={zapStations.length} />}
-        {panelOpen && currentStation && <LiveChannelPanel currentId={currentStation.id} onPlay={pickFromPanel} stations={zapStations} title={panelTitle} />}
-      </> : null}>
+      overlay={<>
+        {failover && <View pointerEvents="none" style={styles.failover}><Text accessibilityLiveRegion="polite" style={styles.failoverText}>{failover}</Text></View>}
+        {fullscreen && <>
+          {banner && !panelOpen && <LiveZapBanner position={bannerPosition} station={banner} total={zapStations.length} />}
+          {panelOpen && currentStation && <LiveChannelPanel currentId={currentStation.id} onPlay={pickFromPanel} stations={zapStations} title={panelTitle} />}
+        </>}
+      </>}>
       {tuner.engine === 'native' ? <NativeLiveSurface key={`native:${channel.id}:${tuner.generation}`} {...surfaceProps} /> : <VlcLiveSurface key={`vlc:${channel.id}:${tuner.generation}`} {...surfaceProps} />}
     </LiveWatchLayout>
     {showVersions && currentStation && <LiveStationSheet station={currentStation} preferredLanguages={preferences.getPreferredLanguages()} qualityMode={connection.mode} onClose={() => setShowVersions(false)} onPlay={playVersion} onFavorite={toggleFavorite} trackOptions={<PlaybackTrackPanel options={trackOptions} />} />}
   </>;
 }
 
-const styles = StyleSheet.create({ loading: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 18 }, loadingText: { color: colors.textMuted, fontSize: 16, textAlign: 'center' } });
+const styles = StyleSheet.create({
+  failover: { position: 'absolute', top: 28, alignSelf: 'center', backgroundColor: 'rgba(8,10,16,0.82)', borderRadius: 999, paddingHorizontal: 22, paddingVertical: 10 },
+  failoverText: { color: colors.text, fontSize: Platform.isTV ? 22 : 15, fontWeight: '600' },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 18 }, loadingText: { color: colors.textMuted, fontSize: 16, textAlign: 'center' } });

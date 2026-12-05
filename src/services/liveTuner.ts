@@ -1,6 +1,7 @@
 import { MAX_LIVE_RECONNECT_ATTEMPTS } from './liveReconnect';
 import { alternateEngine, type PlaybackEngine } from './playbackStrategy';
 import type { Channel } from '../types/domain';
+import type { LiveStation, LiveVariant } from './liveCatalog';
 
 /**
  * What the live player is tuned to: the stream addresses of one channel (the same channel as .ts, .m3u8
@@ -69,4 +70,25 @@ export function liveTuner(state: LiveTunerState, action: LiveTunerAction): LiveT
       return { ...state, candidates: state.candidates.map((item) => ids.has(item.id) ? { ...item, isFavorite: action.favorite } : item) };
     }
   }
+}
+
+/**
+ * When every address of a version failed, the next version of the same channel to open: the best one
+ * `pick` chooses among those not tried yet, three versions at most per channel so a dead channel never
+ * loops. IPTV channels come in several versions (FHD, HD, SD, backup, another subscription).
+ */
+export const MAX_LIVE_VERSIONS = 3;
+export function nextLiveVersion(station: LiveStation, tried: ReadonlySet<string>, pick: (station: LiveStation) => LiveVariant): LiveVariant | null {
+  if (tried.size >= MAX_LIVE_VERSIONS) return null;
+  const left = station.variants.filter((variant) => !tried.has(variant.id));
+  return left.length ? pick({ ...station, variants: left }) : null;
+}
+
+/** How the viewer tells two versions apart: the quality, numbered when two share it. */
+export function liveVersionLabel(station: LiveStation, variant: LiveVariant) {
+  const quality = variant.quality ? variant.quality.toUpperCase() : null;
+  const twins = station.variants.filter((item) => item.quality === variant.quality);
+  if (quality && twins.length === 1) return quality;
+  const number = twins.indexOf(variant) + 1;
+  return quality ? `${quality} ${number}` : `version ${number}`;
 }

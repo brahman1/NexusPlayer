@@ -1,4 +1,5 @@
-import { initialLiveTuner, liveTuner, orderLiveCandidates, tunedChannel, type LiveTunerAction, type LiveTunerState } from '../services/liveTuner';
+import { initialLiveTuner, liveTuner, liveVersionLabel, MAX_LIVE_VERSIONS, nextLiveVersion, orderLiveCandidates, tunedChannel, type LiveTunerAction, type LiveTunerState } from '../services/liveTuner';
+import type { LiveStation, LiveVariant } from '../services/liveCatalog';
 import { MAX_LIVE_RECONNECT_ATTEMPTS } from '../services/liveReconnect';
 import type { Channel } from '../types/domain';
 
@@ -60,5 +61,29 @@ describe('live tuner', () => {
     const state = liveTuner(opened, { type: 'favorite', ids: ['one'], favorite: true });
     expect(state.candidates.every((item) => item.isFavorite)).toBe(true);
     expect(state.generation).toBe(opened.generation);
+  });
+});
+
+describe('live versions', () => {
+  const variant = (id: string, quality: LiveVariant['quality']) => ({ id, quality }) as LiveVariant;
+  const station = { id: 'tf1', name: 'TF1', variants: [variant('fhd', 'fhd'), variant('hd', 'hd'), variant('sd', 'sd'), variant('backup', 'hd')] } as LiveStation;
+  const first = (item: LiveStation) => item.variants[0]!;
+
+  it('moves to the best version not tried yet', () => {
+    expect(nextLiveVersion(station, new Set(['fhd']), first)?.id).toBe('hd');
+    expect(nextLiveVersion(station, new Set(['fhd', 'hd']), first)?.id).toBe('sd');
+  });
+
+  it('stops after three versions, or when none is left', () => {
+    expect(MAX_LIVE_VERSIONS).toBe(3);
+    expect(nextLiveVersion(station, new Set(['fhd', 'hd', 'sd']), first)).toBeNull();
+    expect(nextLiveVersion({ ...station, variants: [variant('only', 'hd')] }, new Set(['only']), first)).toBeNull();
+  });
+
+  it('names a version by its quality, numbered when two share it', () => {
+    expect(liveVersionLabel(station, station.variants[0]!)).toBe('FHD');
+    expect(liveVersionLabel(station, station.variants[3]!)).toBe('HD 2');
+    const unnamed = [variant('a', null), variant('b', null)];
+    expect(liveVersionLabel({ ...station, variants: unnamed }, unnamed[1]!)).toBe('version 2');
   });
 });

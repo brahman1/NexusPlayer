@@ -5,7 +5,8 @@
 // without the provider's account.
 // Pictures: with the files of scripts/make-test-media.cjs, every live, movie and series address plays a
 // test card (live as .ts, .m3u8 or without extension). Failures and the account are set while it runs:
-//   /__test/fail?live=12,13&formats=ts&mode=hang   these channels (or `all`) fail: 404, or never answer
+//   /__test/fail?live=12,13&formats=ts&mode=hang   these channels (or `all`) fail: 404, or never answer;
+//                                                   what they were sending is cut
 //   /__test/account?exp_days=5&max=1&status=Expired  what the account call answers
 //   /__test/stats   media connections opened, and the most open at once      /__test/reset
 const http = require('node:http');
@@ -54,8 +55,10 @@ function accountBody() {
   return { user_info: { auth: 1, status, username: 'bench', exp_date: exp_days === 'null' ? null : String(now + Number(exp_days) * 86400), is_trial: '0', active_cons: String(test.open), max_connections: max, created_at: String(now - 30 * 86400) },
     server_info: { url: 'localhost', port, timezone: 'Europe/Paris', timestamp_now: now, time_now: new Date().toISOString().slice(0, 19).replace('T', ' ') } };
 }
+// Live responses being sent, by channel id: a channel put out of order also loses its open streams.
+const liveOpen = new Map();
 /** Sends a file, whole or the range asked for, and counts it as a media connection while it is open. */
-function sendFile(request, response, file, type) {
+function sendFile(request, response, file, type, liveId) {
   if (!fsx.existsSync(file)) { response.writeHead(404); return response.end(); }
   const size = fsx.statSync(file).size;
   const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
@@ -67,6 +70,11 @@ function sendFile(request, response, file, type) {
   let closed = false;
   const close = () => { if (!closed) { closed = true; test.open--; } };
   response.on('close', close);
+  if (liveId) {
+    if (!liveOpen.has(liveId)) liveOpen.set(liveId, new Set());
+    liveOpen.get(liveId).add(response);
+    response.on('close', () => liveOpen.get(liveId)?.delete(response));
+  }
   if (request.method === 'HEAD') return response.end();
   fsx.createReadStream(file, { start, end }).pipe(response);
 }
@@ -80,8 +88,8 @@ function serveMedia(request, response, url) {
       response.writeHead(404); response.end(); return true;
     }
     console.log(`${new Date().toISOString()} live ${live[1]} ${format}`);
-    if (format === 'm3u8') sendFile(request, response, `${media}/hls/live.m3u8`, 'application/vnd.apple.mpegurl');
-    else sendFile(request, response, `${media}/live.ts`, 'video/mp2t');
+    if (format === 'm3u8') sendFile(request, response, `${media}/hls/live.m3u8`, 'application/vnd.apple.mpegurl', live[1]);
+    else sendFile(request, response, `${media}/live.ts`, 'video/mp2t', live[1]);
     return true;
   }
   const part = /^\/live\/bench\/bench-local\/(part\d+\.ts)$/.exec(url.pathname);
@@ -97,6 +105,8 @@ function control(response, url) {
   if (url.pathname === '/__test/fail') {
     const list = (name) => new Set((url.searchParams.get(name) ?? '').split(',').filter(Boolean));
     test.live = list('live'); test.formats = list('formats'); test.mode = url.searchParams.get('mode') === 'hang' ? 'hang' : '404';
+    // Cut what is playing on those channels, like a provider whose stream drops mid-match.
+    for (const [id, responses] of liveOpen) if (test.live.has('all') || test.live.has(id)) for (const open of responses) open.destroy();
     return answer({ live: [...test.live], formats: [...test.formats], mode: test.mode });
   }
   response.writeHead(404); response.end();
