@@ -89,6 +89,15 @@ export function GuideScreen() {
   // Opening the guide to its first programmes, measured once.
   const [openedAt] = useState(() => Date.now());
   const measured = useRef(false);
+  // Android TV moves the focus to a row below the screen without scrolling the list to it: the list
+  // follows the focused row itself, a third of the way down, so the rows around it stay in sight.
+  const list = useRef<FlatList<LiveStation>>(null);
+  const focusedRow = useRef(-1);
+  const revealRow = useCallback((index: number) => {
+    if (!Platform.isTV || focusedRow.current === index) return;
+    focusedRow.current = index;
+    list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: true });
+  }, []);
   const read = useCallback((stations: LiveStation[]) => {
     const key = `${windowStart.getTime()}`;
     const missing = stations.filter((station) => !asked.current.has(`${key}|${station.id}`));
@@ -149,10 +158,10 @@ export function GuideScreen() {
     </View>}
     {!catalog || !stations ? <View style={styles.loading}><ActivityIndicator color={colors.accent} /><Text style={styles.muted}>{tx('Lecture du guide…', 'Reading the guide…')}</Text></View>
       : stations.length === 0 ? <EmptyState icon="calendar-outline" title={tx('Aucun programme sur ce créneau', 'No programme in this time slot')} detail={tx('Le guide vient de vos sources. Essayez un autre créneau, un autre jour ou Toutes les chaînes.', 'The guide comes from your sources. Try another time, another day or All channels.')} action={<ActionButton label={tx('Revenir à maintenant', 'Back to now')} onPress={() => { toNow(); setFilters({}); }} />} />
-        : width > 0 && <FlatList data={stations} extraData={rows} getItemLayout={(_, index) => ({ index, length: ROW_HEIGHT, offset: ROW_HEIGHT * index })}
+        : width > 0 && <FlatList ref={list} removeClippedSubviews={!Platform.isTV} data={stations} extraData={rows} getItemLayout={(_, index) => ({ index, length: ROW_HEIGHT, offset: ROW_HEIGHT * index })}
           initialNumToRender={10} keyExtractor={(item) => item.id} maxToRenderPerBatch={8} onViewableItemsChanged={onViewable} viewabilityConfig={VIEWABILITY} windowSize={5}
           contentContainerStyle={styles.rows}
-          renderItem={({ item, index }) => <GuideRow channelWidth={channelWidth} first={index === 0} laneWidth={laneWidth} now={now} nowLeft={nowLeft} perMinute={perMinute}
+          renderItem={({ item, index }) => <GuideRow channelWidth={channelWidth} first={index === 0} laneWidth={laneWidth} onFocusRow={() => revealRow(index)} now={now} nowLeft={nowLeft} perMinute={perMinute}
             slots={rows?.get(item.id) ?? null} station={item} windowEnd={windowEnd.getTime()} windowStart={windowStart.getTime()}
             onSelect={(slot) => Date.parse(slot.startsAt) <= now && Date.parse(slot.endsAt) > now ? play(item) : setSelected({ station: item, slot })} />} />}
     {filterSheet && <LiveFilterSheet stations={catalog?.stations ?? []} facets={facets} filters={filters} initialSection={filterSheet} sourceNames={sourceNames} onChange={(value) => { const next = { ...value }; delete next.query; setFilters(next); }} onClose={() => setFilterSheet(null)} />}
@@ -166,9 +175,9 @@ export function GuideScreen() {
   </View></Screen>;
 }
 
-function GuideRow({ station, slots, first, channelWidth, laneWidth, perMinute, windowStart, windowEnd, now, nowLeft, onSelect }: {
+function GuideRow({ station, slots, first, channelWidth, laneWidth, perMinute, windowStart, windowEnd, now, nowLeft, onSelect, onFocusRow }: {
   station: LiveStation; slots: GuideSlot[] | null; first: boolean; channelWidth: number; laneWidth: number; perMinute: number;
-  windowStart: number; windowEnd: number; now: number; nowLeft: number | null; onSelect: (slot: GuideSlot) => void;
+  windowStart: number; windowEnd: number; now: number; nowLeft: number | null; onSelect: (slot: GuideSlot) => void; onFocusRow: () => void;
 }) {
   const { language, tx } = useI18n();
   const [failed, setFailed] = useState(false);
@@ -186,7 +195,7 @@ function GuideRow({ station, slots, first, channelWidth, laneWidth, perMinute, w
           if (width <= 0) return null;
           const live = index === onAirIndex;
           return <FocusableCard accessibilityLabel={`${station.name}, ${time(slot.startsAt)}, ${slot.title}${live ? `, ${tx('en cours', 'on now')}` : ''}`} accessibilityRole="button"
-            autoFocus={first && (live || onAirIndex < 0 && index === 0)} focusedStyle={styles.cellFocused} key={`${slot.startsAt}:${index}`} onPress={() => onSelect(slot)} still
+            autoFocus={first && (live || onAirIndex < 0 && index === 0)} focusedStyle={styles.cellFocused} key={`${slot.startsAt}:${index}`} onFocus={onFocusRow} onPress={() => onSelect(slot)} still
             style={[styles.cell, live && styles.cellLive, { left, width: Math.max(4, width - 3) }]}>
             {width > 44 && <Text numberOfLines={1} style={[styles.cellTitle, live && styles.cellTitleLive]}>{slot.title}</Text>}
             {width > 90 && <Text numberOfLines={1} style={styles.cellTime}>{time(slot.startsAt)} – {time(slot.endsAt)}</Text>}

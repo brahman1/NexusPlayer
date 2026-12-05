@@ -181,7 +181,7 @@ export function MediaDetailScreen() {
   </View>;
 
   return <><Stack.Screen options={{ title: headerTitle }} /><Screen>
-    <RevealProvider value={reveal}><FlatList ref={list} data={kind === 'series' ? visibleEpisodes : []} contentContainerStyle={styles.container} ListHeaderComponent={header} keyExtractor={(episode) => episode.id} initialNumToRender={8} windowSize={5} maxToRenderPerBatch={8}
+    <RevealProvider value={reveal}><FlatList removeClippedSubviews={!Platform.isTV} ref={list} data={kind === 'series' ? visibleEpisodes : []} contentContainerStyle={styles.container} ListHeaderComponent={header} keyExtractor={(episode) => episode.id} initialNumToRender={8} windowSize={5} maxToRenderPerBatch={8}
       ListFooterComponent={similar.length > 0 ? <View style={{ paddingHorizontal: gutter }}><ContentRail data={similar} keyExtractor={(media) => media.id} title={tx('Titres similaires', 'More like this')}
         renderItem={({ item: media }) => <MediaPoster focusKey={`similar:${media.id}`} imageUrl={media.posterUrl} meta={[plausibleYear(media.releaseYear), media.genre?.split(/[,/]/)[0]?.trim()].filter(Boolean).join(' · ') || undefined} title={media.name} width={Platform.isTV ? 140 : 132} onPress={() => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: media.id } })} />} /></View> : null}
       ListEmptyComponent={kind === 'series' ? <View style={{ paddingHorizontal: gutter }}><EmptyState title={tx('Épisodes indisponibles', 'Episodes unavailable')} detail={tx('La source n’a pas fourni de détail pour ces épisodes.', 'The source has not supplied details for these episodes.')} /></View> : null}

@@ -190,7 +190,7 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
     {/* A catalog without channels kept while it reloads (a source just imported) is not an empty TV. */}
     {!catalog || (refreshing && stations.length === 0) ? <View style={styles.loading}><ActivityIndicator color={colors.accent} /><Text style={styles.subtitle}>{loadingStage === 'sources' ? tx('Lecture de vos sources…', 'Reading your sources…') : loadingStage === 'channels' ? tx('Chargement de vos chaînes…', 'Loading your channels…') : loadingStage === 'activity' ? tx('Préparation de vos favoris…', 'Preparing your favorites…') : tx('Organisation de votre télévision…', 'Organizing your television…')}</Text></View>
       : stations.length === 0 ? <EmptyState title={tx('Votre télévision commence ici', 'Your television starts here')} detail={tx('Ajoutez une source contenant des chaînes ou essayez le mode démonstration.', 'Add a source with channels or try demo mode.')} action={<ActionButton label={tx('Ajouter une source', 'Add a source')} onPress={() => router.push('/add-playlist')} />} />
-        : mode === 'now' ? <FlatList key={`now:${columns}`} data={results} numColumns={columns} keyExtractor={(item) => item.id}
+        : mode === 'now' ? <FlatList removeClippedSubviews={!Platform.isTV} key={`now:${columns}`} data={results} numColumns={columns} keyExtractor={(item) => item.id}
           keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[styles.grid, { gap, paddingHorizontal: padding }]} columnWrapperStyle={columns > 1 ? { gap } : undefined}
           initialNumToRender={columns * 3} maxToRenderPerBatch={columns * 2} windowSize={5} extraData={guide}
           onViewableItemsChanged={onViewable} viewabilityConfig={VIEWABILITY}
@@ -200,7 +200,7 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
             return <LiveNowCard autoFocus={index === 0} loading={!known} now={clock} onLongPress={() => setSelectedId(item.id)} onPress={() => playStation(item)} showNext
               tile={{ station: item, now: known?.now ?? null, next: known?.next ?? null }} width={cardWidth} />;
           }} />
-          : <FlatList key={`tonight:${columns}`} data={tonightItems} numColumns={columns} keyExtractor={(item) => `${item.station.id}:${item.slot.startsAt}`}
+          : <FlatList removeClippedSubviews={!Platform.isTV} key={`tonight:${columns}`} data={tonightItems} numColumns={columns} keyExtractor={(item) => `${item.station.id}:${item.slot.startsAt}`}
             contentContainerStyle={[styles.grid, { gap, paddingHorizontal: padding }]} columnWrapperStyle={columns > 1 ? { gap } : undefined}
             initialNumToRender={columns * 3} maxToRenderPerBatch={columns * 2} windowSize={5}
             ListHeaderComponent={header}

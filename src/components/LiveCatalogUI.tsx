@@ -53,7 +53,7 @@ const FILTER_KEYS = { themes: 'theme', networks: 'network', countries: 'country'
 // height rather than relying on flex propagation through that native wrapper.
 function SheetList<T>({ style, ...props }: FlatListProps<T>) {
   const [height, setHeight] = useState(240);
-  return <View style={styles.listViewport} onLayout={(event) => setHeight(event.nativeEvent.layout.height)}><FlatList {...props} style={[style, { height }]} /></View>;
+  return <View style={styles.listViewport} onLayout={(event) => setHeight(event.nativeEvent.layout.height)}><FlatList removeClippedSubviews={!Platform.isTV} {...props} style={[style, { height }]} /></View>;
 }
 
 export function LiveFilterSheet({ facets, filters, initialSection, sourceNames, onChange, onClose, stations }: {

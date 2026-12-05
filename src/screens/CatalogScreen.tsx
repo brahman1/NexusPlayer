@@ -81,7 +81,7 @@ function CatalogGrid({ kind, filter, columns, width }: { kind: CatalogKind; filt
     const timer = setTimeout(() => { void fetchPage(0); }, filter.query ? 220 : 0);
     return () => clearTimeout(timer);
   }, [fetchPage, filter.query]);
-  return <FlatList key={columns} data={items} numColumns={columns} keyExtractor={(item) => item.id} renderItem={({ item }) => <Poster item={item} kind={kind} width={width} />} columnWrapperStyle={styles.horizontal} contentContainerStyle={styles.grid} initialNumToRender={12} maxToRenderPerBatch={8} windowSize={5}
+  return <FlatList removeClippedSubviews={!Platform.isTV} key={columns} data={items} numColumns={columns} keyExtractor={(item) => item.id} renderItem={({ item }) => <Poster item={item} kind={kind} width={width} />} columnWrapperStyle={styles.horizontal} contentContainerStyle={styles.grid} initialNumToRender={12} maxToRenderPerBatch={8} windowSize={5}
     ListHeaderComponent={<Text style={styles.muted}>{tx(`${total} titres · ${items.length} affichés`, `${total} titles · ${items.length} shown`)}</Text>}
     ListEmptyComponent={!loading && !error ? <EmptyState title={tx('Aucun résultat', 'No results')} detail={tx('Essayez un autre titre ou une autre catégorie.', 'Try another title or category.')} /> : null}
     onEndReached={() => { if (!error && items.length < total) void fetchPage(items.length); }} onEndReachedThreshold={0.5}
@@ -219,7 +219,7 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
       {pinned && <HomeHero autoFocus feature={hero} inset={gutter} />}
       {!overview ? <View style={[styles.container, { paddingHorizontal: gutter }]}>{toolbar}{error ? <Text accessibilityRole="alert" style={styles.error}>{tx('Chargement impossible. Revenez sur cet onglet pour réessayer.', 'Unable to load. Return to this tab to try again.')}</Text> : <LoadingSkeleton />}</View>
         : overview.total === 0 ? <View style={[styles.container, { paddingHorizontal: gutter }]}>{toolbar}<EmptyState title={tx('Aucun titre importé', 'No titles imported')} detail={tx('Ajoutez ou actualisez une source contenant des films et séries.', 'Add or refresh a source containing movies and series.')} /></View>
-        : <RevealProvider value={reveal}><FlatList data={editorialGroups} ref={list} key={`${kind}:${revision}:${preferences.getShowRawCategories()}`} keyExtractor={(group) => group.id} ListHeaderComponent={header} ListFooterComponent={footer}
+        : <RevealProvider value={reveal}><FlatList removeClippedSubviews={!Platform.isTV} data={editorialGroups} ref={list} key={`${kind}:${revision}:${preferences.getShowRawCategories()}`} keyExtractor={(group) => group.id} ListHeaderComponent={header} ListFooterComponent={footer}
           contentContainerStyle={[styles.editorial, { paddingHorizontal: gutter }, pinned && styles.pinnedRows]} initialNumToRender={3} maxToRenderPerBatch={2} windowSize={5}
           renderItem={({ item }) => <CategoryRail group={item} kind={kind} onBrowse={selectBrowse} onFocusCard={follow} width={railWidth} />} /></RevealProvider>}
     </>}
