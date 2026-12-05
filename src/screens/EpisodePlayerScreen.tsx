@@ -23,7 +23,8 @@ const textScale = Platform.isTV ? typography.tv : typography.mobile;
 const discovery = new DiscoveryRepository();
 const progressRepository = new WatchProgressRepository();
 
-type EpisodeMedia = { headerTitle: string; id: string; name: string; next: { id: string; name: string } | null; resumeSeconds: number; uri: string };
+// `series`: the same series in every source, so the tracks chosen follow it from copy to copy.
+type EpisodeMedia = { headerTitle: string; id: string; name: string; next: { id: string; name: string } | null; resumeSeconds: number; series: string; uri: string };
 
 export function EpisodePlayerScreen() {
   const { tx } = useI18n();
@@ -65,7 +66,7 @@ export function EpisodePlayerScreen() {
         setFinished(false);
         setRemaining(null);
         setDismissed(false);
-        setMedia({ headerTitle: episode.season_number>=0 && episode.episode_number>0 ? `${episode.series_name} · S${episode.season_number} E${episode.episode_number}` : episode.series_name, id: episode.id, name: episode.name, next, resumeSeconds: progress?.positionSeconds ?? 0, uri });
+        setMedia({ headerTitle: episode.season_number>=0 && episode.episode_number>0 ? `${episode.series_name} · S${episode.season_number} E${episode.episode_number}` : episode.series_name, id: episode.id, name: episode.name, next, resumeSeconds: progress?.positionSeconds ?? 0, series: episode.series_key, uri });
       })
       .catch((caught) => { if (active) setError(safeErrorMessage(caught)); });
     return () => { active = false; if (launchTrace.current === trace) launchTrace.current = null; };
@@ -109,7 +110,7 @@ export function EpisodePlayerScreen() {
   if(parentalBlocked)return <Screen><Text style={styles.error}>{tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.','Protected content. Unlock parental controls in Settings.')}</Text></Screen>;
   return <Screen fullscreen={fullscreen}><View style={styles.screen}>
     <Stack.Screen options={{ headerShown: !fullscreen && !Platform.isTV, title: media?.headerTitle ?? tx('Épisode', 'Episode') }} />
-    {media?.id === id ? <AdaptiveVideoPlayer key={`${media.id}:${copies.copy?.generation ?? 0}`} mediaId={media.id} mediaKind="episode" onFatalError={onFatalError} name={media.name} nextEpisode={media.next ? { name: media.next.name, onPress: playNext } : undefined} onEnded={onEnded} onFullscreenChange={setFullscreen} onProgress={onProgress} onReady={onReady} resumeSeconds={copies.copy?.resumeSeconds ?? media.resumeSeconds} uri={copies.copy?.uri ?? media.uri} /> : error ? <View style={styles.failure}><Text style={styles.error}>{error}</Text><ActionButton label={tx('Réessayer', 'Try again')} onPress={() => { setError(null); setAttempt((value) => value + 1); }} /></View> : <ActivityIndicator color={colors.accentStrong} size="large" />}
+    {media?.id === id ? <AdaptiveVideoPlayer key={`${media.id}:${copies.copy?.generation ?? 0}`} mediaId={media.id} mediaKind="episode" onFatalError={onFatalError} name={media.name} nextEpisode={media.next ? { name: media.next.name, onPress: playNext } : undefined} onEnded={onEnded} onFullscreenChange={setFullscreen} onProgress={onProgress} onReady={onReady} resumeSeconds={copies.copy?.resumeSeconds ?? media.resumeSeconds} tracksFor={media.series} uri={copies.copy?.uri ?? media.uri} /> : error ? <View style={styles.failure}><Text style={styles.error}>{error}</Text><ActionButton label={tx('Réessayer', 'Try again')} onPress={() => { setError(null); setAttempt((value) => value + 1); }} /></View> : <ActivityIndicator color={colors.accentStrong} size="large" />}
     {upcoming && <View accessibilityLiveRegion="polite" style={[styles.upcoming, compact && styles.upcomingCompact]} testID="next-episode-card">
       <Text style={styles.upcomingEyebrow}>{tx(`Épisode suivant dans ${remaining} s`, `Next episode in ${remaining}s`)}</Text>
       <Text numberOfLines={2} style={styles.upcomingName}>{upcoming.name}</Text>

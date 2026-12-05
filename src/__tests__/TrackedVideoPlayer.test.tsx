@@ -9,7 +9,9 @@ const mockPlay = jest.fn();
 const mockSave = jest.fn().mockResolvedValue(undefined);
 const mockFinish = jest.fn().mockResolvedValue(undefined);
 jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: () => null }));
-jest.mock('../storage/experience', () => ({ experience: { get: () => ({ audioLanguages: ['en'], subtitleLanguage: 'fr' }) } }));
+const mockSeriesTracks = jest.fn();
+const mockRemember = jest.fn();
+jest.mock('../storage/experience', () => ({ experience: { get: () => ({ audioLanguages: ['en'], subtitleLanguage: 'fr' }), seriesTracks: (...args: unknown[]) => mockSeriesTracks(...args), rememberSeriesTrack: (...args: unknown[]) => mockRemember(...args) } }));
 jest.mock('expo-screen-orientation', () => ({ unlockAsync: jest.fn().mockResolvedValue(undefined), lockAsync: jest.fn(), OrientationLock: { LANDSCAPE: 1 } }));
 jest.mock('@react-native-community/slider', () => 'Slider');
 jest.mock('../repositories/WatchProgressRepository', () => ({ WatchProgressRepository: jest.fn().mockImplementation(() => ({ save: (...args: unknown[]) => mockSave(...args), finish: (...args: unknown[]) => mockFinish(...args) })) }));
@@ -48,6 +50,20 @@ describe('VLC seek coordination', () => {
     await act(async () => { jest.advanceTimersByTime(150); });
     await act(async () => { events().onPlaying?.(); events().onBuffering?.({ value: 100 }); jest.advanceTimersByTime(8000); });
     expect(view.getByText(/position demandée n’a pas été confirmée/)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('starts an episode with the tracks chosen in its series, and keeps what the viewer picks', async () => {
+    initializeAppLanguage('fr');
+    mockSeriesTracks.mockReturnValue({ audio: { language: 'fr' }, subtitle: 'off', at: 1 });
+    const view = await render(<TrackedVideoPlayer mediaId="e2" mediaKind="episode" name="Épisode 2" resumeSeconds={0} uri="https://example.test/e2.mkv" tracksFor="show" />);
+    await act(async () => { events().onESAdded?.({ audio: [{ id: 1, name: 'English' }, { id: 2, name: 'Français' }], subtitle: [{ id: 3, name: 'Français' }], video: [] } as never); });
+    // The series' choice wins over the viewer's settings (English audio, French subtitles).
+    expect(events().tracks).toMatchObject({ audio: 2, subtitle: -1 });
+    expect(mockRemember).not.toHaveBeenCalled();
+    await fireEvent.press(view.getByLabelText('Audio'));
+    await fireEvent.press(view.getByText('English'));
+    expect(mockRemember).toHaveBeenLastCalledWith('show', 'audio', { language: 'en' });
     await view.unmount();
   });
 

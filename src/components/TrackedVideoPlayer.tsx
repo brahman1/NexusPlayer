@@ -14,7 +14,7 @@ import { reachedSeekTarget } from '../services/playbackActivity';
 import { vlcDecoderOptions } from '../services/runtimeDevice';
 import { useI18n } from '../i18n';
 import { experience } from '../storage/experience';
-import { preferredTrack, trackInLanguage, tracksInLanguageOrder } from '../services/trackPreferences';
+import { preferredTrack, rememberedTrack, trackChoice, trackInLanguage, tracksInLanguageOrder } from '../services/trackPreferences';
 import { preferences } from '../storage/preferences';
 
 const progressRepository = new WatchProgressRepository();
@@ -33,6 +33,8 @@ export type TrackedVideoPlayerProps = {
   onProgress?: (seconds: number, duration?: number) => void;
   resumeSeconds: number;
   uri: string;
+  /** The series of the episode: the audio and subtitles chosen in it are kept for its next episodes. */
+  tracksFor?: string;
 };
 
 type TrackPanel = 'audio' | 'subtitle' | null;
@@ -41,7 +43,7 @@ function playableTracks(items: MediaTrack[]) {
   return items.filter((item, index) => item.id >= 0 && items.findIndex((candidate) => candidate.id === item.id) === index);
 }
 
-export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, resumeSeconds, uri }: TrackedVideoPlayerProps) {
+export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, resumeSeconds, tracksFor, uri }: TrackedVideoPlayerProps) {
   const { tx } = useI18n();
   const { width, height } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
@@ -247,19 +249,21 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
     trackPreferencesApplied.current.audio = true;
     setTracks((current) => ({ ...current, audio: id }));
     const selected = audioTracks.find((track) => track.id === id);
+    if (tracksFor && selected) experience.rememberSeriesTrack(tracksFor, 'audio', trackChoice(selected));
     setNotice(selected ? tx(`Langue audio : ${selected.name}`, `Audio language: ${selected.name}`) : null);
     if (trackResumeTimer.current) clearTimeout(trackResumeTimer.current);
     if (playing) trackResumeTimer.current = setTimeout(() => command(() => playerRef.current?.play()), 50);
-  }, [audioTracks, command, playing, tx]);
+  }, [audioTracks, command, playing, tracksFor, tx]);
 
   const selectSubtitleTrack = useCallback((id: number) => {
     trackPreferencesApplied.current.subtitle = true;
     setTracks((current) => ({ ...current, subtitle: id }));
     const selected = subtitleTracks.find((track) => track.id === id);
+    if (tracksFor && (id === -1 || selected)) experience.rememberSeriesTrack(tracksFor, 'subtitle', id === -1 ? 'off' : trackChoice(selected!));
     setNotice(id === -1 ? tx('Sous-titres désactivés.', 'Subtitles disabled.') : selected ? tx(`Sous-titres : ${selected.name}`, `Subtitles: ${selected.name}`) : tx('Piste de sous-titres sélectionnée.', 'Subtitle track selected.'));
     if (trackResumeTimer.current) clearTimeout(trackResumeTimer.current);
     if (playing) trackResumeTimer.current = setTimeout(() => command(() => playerRef.current?.play()), 50);
-  }, [command, playing, subtitleTracks, tx]);
+  }, [command, playing, subtitleTracks, tracksFor, tx]);
 
   const displayedPosition = seeking ? scrubPosition : position;
   const buttons = <>
@@ -305,15 +309,18 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
           setAudioTracks(playableTracks(audio));
           setSubtitleTracks(playableTracks(subtitle));
           const choices = experience.get();
-          const preferredAudio = preferredTrack(playableTracks(audio), choices.audioLanguages);
-          const preferredSubtitle = preferredTrack(playableTracks(subtitle), [choices.subtitleLanguage]);
+          // What was chosen in this series first, then the viewer's languages.
+          const series = tracksFor ? experience.seriesTracks(tracksFor) : null;
+          const preferredAudio = rememberedTrack(playableTracks(audio), series?.audio) ?? preferredTrack(playableTracks(audio), choices.audioLanguages);
+          const subtitleOff = series?.subtitle === 'off';
+          const preferredSubtitle = series?.subtitle === 'off' ? undefined : rememberedTrack(playableTracks(subtitle), series?.subtitle) ?? preferredTrack(playableTracks(subtitle), [choices.subtitleLanguage]);
           if (preferredAudio && !trackPreferencesApplied.current.audio) {
             trackPreferencesApplied.current.audio = true;
             setTracks((value) => ({ ...value, audio: preferredAudio.id }));
           }
-          if (preferredSubtitle && !trackPreferencesApplied.current.subtitle) {
+          if ((preferredSubtitle || subtitleOff) && !trackPreferencesApplied.current.subtitle) {
             trackPreferencesApplied.current.subtitle = true;
-            setTracks((value) => ({ ...value, subtitle: preferredSubtitle.id }));
+            setTracks((value) => ({ ...value, subtitle: preferredSubtitle ? preferredSubtitle.id : -1 }));
           }
         }}
         onFirstPlay={({ media }) => {

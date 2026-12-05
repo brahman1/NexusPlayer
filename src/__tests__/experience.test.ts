@@ -24,3 +24,24 @@ it('supports pausing learning, clearing recommendations separately from resume a
   experience.lessOften('station'); expect(experience.less()).toEqual(['station']);
   experience.clearLearning(); expect(experience.history()).toEqual({}); expect(experience.less()).toEqual([]);
 });
+
+it('keeps the tracks chosen per series, for the series watched lately, and forgets them with the rest', () => {
+  experience.rememberSeriesTrack('show', 'audio', { language: 'en' });
+  experience.rememberSeriesTrack('show', 'subtitle', 'off');
+  expect(experience.seriesTracks('show')).toMatchObject({ audio: { language: 'en' }, subtitle: 'off' });
+  expect(experience.seriesTracks('other')).toBeNull();
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now');
+  try {
+    for (let index = 0; index < 200; index++) { clock.mockReturnValue(now + 1000 + index); experience.rememberSeriesTrack(`series-${index}`, 'audio', { language: 'fr' }); }
+  } finally { clock.mockRestore(); }
+  // Two hundred series at most: the oldest choice goes first.
+  expect(experience.seriesTracks('show')).toBeNull();
+  expect(experience.seriesTracks('series-0')).not.toBeNull();
+  experience.clearLearning();
+  expect(experience.seriesTracks('series-199')).toBeNull();
+  // Learning paused: nothing new is kept.
+  experience.set({ learnFromHistory: false });
+  experience.rememberSeriesTrack('show', 'audio', { language: 'en' });
+  expect(experience.seriesTracks('show')).toBeNull();
+});

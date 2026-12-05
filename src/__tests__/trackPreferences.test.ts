@@ -1,4 +1,4 @@
-import { preferredTrack, trackInLanguage, tracksInLanguageOrder } from '../services/trackPreferences';
+import { preferredTrack, rememberedTrack, trackChoice, trackInLanguage, tracksInLanguageOrder } from '../services/trackPreferences';
 
 it('matches actual native language tags and VLC track names without inventing tracks', () => {
   const french = { id: 2, language: 'fr-CA', label: 'Français' };
@@ -15,4 +15,16 @@ it('lists the tracks in the user languages first, keeping the stream order other
   expect(tracksInLanguageOrder(tracks, ['original']).map((track) => track.id)).toEqual([1, 2, 3, 4]);
   expect(trackInLanguage({ name: 'VFF 5.1' }, 'fr')).toBe(true);
   expect(trackInLanguage({ name: 'Off' }, 'off')).toBe(false);
+});
+
+it('remembers a chosen track by its language, or by its name when it says none, and finds it in the next episode', () => {
+  expect(trackChoice({ language: 'fre', label: 'Français' })).toEqual({ language: 'fr' });
+  expect(trackChoice({ name: 'Track 2 - [VFF]' })).toEqual({ language: 'fr' });
+  expect(trackChoice({ language: 'pl', label: 'Polski' })).toEqual({ language: 'pl' });
+  expect(trackChoice({ language: 'und', name: 'Piste 2' })).toEqual({ name: 'Piste 2' });
+  const next = [{ id: 1, name: 'Piste 1' }, { id: 2, name: 'Piste 2' }, { id: 3, language: 'fr-FR' }];
+  expect(rememberedTrack(next, { language: 'fr' })?.id).toBe(3);
+  expect(rememberedTrack(next, { name: 'Piste 2' })?.id).toBe(2);
+  expect(rememberedTrack(next, { language: 'ar' })).toBeUndefined();
+  expect(rememberedTrack(next, undefined)).toBeUndefined();
 });

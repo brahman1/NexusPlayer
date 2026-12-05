@@ -11,7 +11,7 @@ import { colors, spacing } from '../theme/tokens';
 import type { TrackedVideoPlayerProps } from './TrackedVideoPlayer';
 import { useI18n } from '../i18n';
 import { experience } from '../storage/experience';
-import { preferredTrack } from '../services/trackPreferences';
+import { preferredTrack, rememberedTrack, trackChoice } from '../services/trackPreferences';
 import { preferences } from '../storage/preferences';
 import { setNativeAudio, setNativeSubtitle } from '../services/nativeTrackSelection';
 
@@ -22,7 +22,10 @@ function sourceFor(uri: string): VideoSource {
   return extension === 'm3u8' ? { uri, contentType: 'hls' } : { uri, contentType: 'progressive' };
 }
 
-export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, resumeSeconds, uri }: TrackedVideoPlayerProps) {
+/** Tells a track set by the app from one the viewer picks in the system controls. */
+const trackKey = (track: { language?: string | null; label?: string | null } | null) => track ? `${track.language ?? ''}|${track.label ?? ''}` : 'off';
+
+export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, resumeSeconds, tracksFor, uri }: TrackedVideoPlayerProps) {
   const { tx } = useI18n();
   const lastSaved = useRef(resumeSeconds);
   const latestPosition = useRef(resumeSeconds);
@@ -31,6 +34,7 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [detailsHeight, setDetailsHeight] = useState(56);
   const writes = useRef(Promise.resolve());
+  const tracksSet = useRef<{ loaded: boolean; audio?: string; subtitle?: string }>({ loaded: false });
   const source = useMemo(() => sourceFor(uri), [uri]);
   const player = useVideoPlayer(source, (instance) => {
     instance.timeUpdateEventInterval = 1;
@@ -54,10 +58,25 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
   useEventListener(player, 'sourceLoad', ({ duration, availableAudioTracks, availableSubtitleTracks }) => {
     latestDuration.current = duration;
     const choices = experience.get();
-    const audio = preferredTrack(availableAudioTracks, choices.audioLanguages);
-    const subtitle = preferredTrack(availableSubtitleTracks, [choices.subtitleLanguage]);
-    if (audio) setNativeAudio(player, audio);
-    setNativeSubtitle(player, choices.subtitleLanguage === 'off' ? null : subtitle ?? null);
+    // What was chosen in this series first, then the viewer's languages.
+    const series = tracksFor ? experience.seriesTracks(tracksFor) : null;
+    const audio = rememberedTrack(availableAudioTracks, series?.audio) ?? preferredTrack(availableAudioTracks, choices.audioLanguages);
+    const subtitle = series?.subtitle === 'off' || (!series?.subtitle && choices.subtitleLanguage === 'off') ? null : rememberedTrack(availableSubtitleTracks, series?.subtitle) ?? preferredTrack(availableSubtitleTracks, [choices.subtitleLanguage]) ?? null;
+    if (audio) { tracksSet.current.audio = trackKey(audio); setNativeAudio(player, audio); }
+    tracksSet.current.subtitle = trackKey(subtitle);
+    setNativeSubtitle(player, subtitle);
+    tracksSet.current.loaded = true;
+  });
+  // A track picked in the system controls is kept for the next episodes of the series.
+  useEventListener(player, 'audioTrackChange', ({ audioTrack }) => {
+    if (!tracksFor || !tracksSet.current.loaded || !audioTrack || trackKey(audioTrack) === tracksSet.current.audio) return;
+    tracksSet.current.audio = trackKey(audioTrack);
+    experience.rememberSeriesTrack(tracksFor, 'audio', trackChoice(audioTrack));
+  });
+  useEventListener(player, 'subtitleTrackChange', ({ subtitleTrack }) => {
+    if (!tracksFor || !tracksSet.current.loaded || trackKey(subtitleTrack) === tracksSet.current.subtitle) return;
+    tracksSet.current.subtitle = trackKey(subtitleTrack);
+    experience.rememberSeriesTrack(tracksFor, 'subtitle', subtitleTrack ? trackChoice(subtitleTrack) : 'off');
   });
   useEventListener(player, 'timeUpdate', ({ currentTime }) => {
     if (resumeSeconds >= 10 && latestPosition.current === resumeSeconds && currentTime < 1) return;

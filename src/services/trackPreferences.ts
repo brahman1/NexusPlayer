@@ -1,3 +1,5 @@
+import type { TrackChoice } from '../storage/experience';
+
 type LanguageTrack = { language?: string; name?: string; label?: string };
 const ALIASES: Record<string, string[]> = {
   fr: ['fr', 'fra', 'fre', 'french', 'français', 'francais', 'vf', 'vff', 'vfq'], en: ['en', 'eng', 'english', 'anglais'],
@@ -37,4 +39,21 @@ export function preferredTrack<T extends LanguageTrack>(tracks: T[], languages: 
     if (found) return found;
   }
   return undefined;
+}
+
+/** What to remember of a track the viewer chose: its language when it says one, else its name. */
+export function trackChoice(track: LanguageTrack): TrackChoice {
+  const explicit = track.language?.toLowerCase().split(/[-_]/)[0];
+  const known = Object.keys(ALIASES);
+  const language = known.find((code) => explicit && ALIASES[code]!.includes(explicit))
+    ?? known.find((code) => trackInLanguage({ name: track.name, label: track.label }, code))
+    ?? (explicit && explicit !== 'und' ? explicit : undefined);
+  const name = track.name || track.label;
+  return language ? { language } : name ? { name } : {};
+}
+
+/** The track matching a choice remembered for the series, if this episode has one. */
+export function rememberedTrack<T extends LanguageTrack>(tracks: T[], choice: TrackChoice | undefined): T | undefined {
+  if (choice?.language) return tracks.find((track) => trackInLanguage(track, choice.language!));
+  return choice?.name ? tracks.find((track) => (track.name || track.label) === choice.name) : undefined;
 }
