@@ -32,6 +32,9 @@ let file: string;
 let main: Sqlite;
 let mockDatabase: unknown;
 let mockBatchWriter: () => Promise<unknown>;
+// Statements the batch writer ran, and a hook after each of its deletes.
+let executed: string[];
+let afterDelete: (sql: string, writer: Sqlite) => void;
 jest.mock('../storage/database', () => ({ getDatabase: async () => mockDatabase, openBatchWriter: () => mockBatchWriter() }));
 
 const count = (sql: string) => Number((main.prepare(`SELECT COUNT(*) AS n FROM ${sql}`).get() as { n: number }).n);
@@ -54,11 +57,21 @@ beforeEach(() => {
   mockDatabase = coordinateDatabaseWrites(connection(main) as never, async () => connection(openWithoutForeignKeys()) as never);
   // Like the app's batch writer: its own connection, with the main connection's PRAGMAs.
   mockBatchWriter = async () => {
-    const writer = connection(openWithoutForeignKeys());
+    const raw = openWithoutForeignKeys();
+    const writer = connection(raw);
     await writer.execAsync('PRAGMA foreign_keys = ON');
+    const { execAsync, runAsync } = writer;
+    writer.execAsync = async (sql) => { executed.push(sql); return execAsync(sql); };
+    writer.runAsync = async (sql, ...params) => { const result = await runAsync(sql, ...params); if (sql.startsWith('DELETE FROM')) afterDelete(sql, raw); return result; };
     return { transaction: (task: (db: unknown) => Promise<void>) => writer.withTransactionAsync(() => task(writer)), close: writer.closeAsync };
   };
 });
+beforeEach(() => { executed = []; afterDelete = () => undefined; });
+const schema = () => JSON.stringify(main.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").all());
+const manyMovies = (playlist: string) => {
+  const insert = main.prepare("INSERT INTO movies(id, playlist_id, name, stream_url) VALUES (?, ?, 'Film', 'http://x')");
+  for (let index = 0; index < 2500; index++) insert.run(`${playlist}:mv${index}`, playlist);
+};
 afterEach(() => { main.close(); rmSync(directory, { recursive: true, force: true }); });
 
 describe('removing a source', () => {
@@ -84,6 +97,52 @@ describe('removing a source', () => {
       expect(count(`${table} WHERE id LIKE 'kept:%'`)).toBe(1);
     }
     expect(main.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    // Other sources keep reading these tables: their indexes stay.
+    expect(executed.filter((sql) => sql.startsWith('DROP INDEX'))).toEqual([]);
+  });
+
+  it('empties the tables of the last source without their indexes, then builds them again', async () => {
+    seed(main, 'gone');
+    manyMovies('gone');
+    const before = schema();
+    await new SQLitePlaylistRepository().remove('gone');
+    await finishSourceRemovals();
+    expect(executed).toContain('DROP INDEX "idx_movies_name"');
+    expect(executed.some((sql) => sql.startsWith('DROP INDEX "sqlite_autoindex') || sql.includes('aggregation_'))).toBe(false);
+    expect(schema()).toBe(before);
+    expect(count('movies')).toBe(0);
+    expect(count('pending_cleanups')).toBe(0);
+  });
+
+  it('builds the indexes again as soon as a source is added during the removal', async () => {
+    seed(main, 'gone');
+    manyMovies('gone');
+    const before = schema();
+    await new SQLitePlaylistRepository().remove('gone');
+    // Written while the removal's transaction is open, as an import queued behind it would be.
+    const indexed: boolean[] = [];
+    afterDelete = (sql, writer) => {
+      if (!sql.startsWith('DELETE FROM movies')) return;
+      indexed.push(Boolean(writer.prepare("SELECT 1 FROM sqlite_master WHERE name = 'idx_movies_name'").get()));
+      if (indexed.length === 1) seed(writer, 'new');
+    };
+    await finishSourceRemovals();
+    // Dropped for the first batch, built again at the next one.
+    expect(indexed.slice(0, 2)).toEqual([false, true]);
+    expect(count("playlists WHERE id = 'new'")).toBe(1);
+    expect(schema()).toBe(before);
+    expect(main.prepare("SELECT id FROM movies INDEXED BY idx_movies_name WHERE name = 'Film'").all()).toEqual([{ id: 'new:mv' }]);
+    expect(main.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
+  });
+
+  it('builds the indexes an interrupted removal left out', async () => {
+    const before = schema();
+    const sql = (main.prepare("SELECT sql FROM sqlite_master WHERE name = 'idx_movies_name'").get() as { sql: string }).sql;
+    main.prepare('INSERT INTO pending_cleanups(task) VALUES (?)').run(`index:${sql.replace('CREATE INDEX', 'CREATE INDEX IF NOT EXISTS')}`);
+    main.exec('DROP INDEX idx_movies_name');
+    await finishSourceRemovals();
+    expect(schema()).toBe(before);
+    expect(count('pending_cleanups')).toBe(0);
   });
 
   it('deletes the catalog identities only the removed source used, and keeps what the user marked', async () => {

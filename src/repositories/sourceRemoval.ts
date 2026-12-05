@@ -23,6 +23,15 @@ const OWNED_ROWS: [table: string, rows: string][] = [
   ['epg_sources', 'SELECT rowid FROM epg_sources WHERE playlist_id = ?'],
   ['categories', 'SELECT rowid FROM categories WHERE playlist_id = ?'],
 ];
+// Tables a removal may empty without their secondary indexes. Deleting rows in rowid order touches
+// index pages all over each index, and every commit rewrites them: with the 500-row batches of a TV,
+// 1.5 GB were written for a 200,000-title source, 0.6 GB without these indexes (on the TV emulator,
+// these tables took 77 s instead of 95-121 s).
+// Only when the source is the last one: nothing else reads these rows meanwhile. Unique indexes and
+// the aggregation's indexes (queried by name) always stay.
+const UNINDEXED_REMOVAL = new Set(['movies', 'episodes', 'series', 'channels', 'epg_programmes']);
+// A dropped index is kept here until it is built again, so an interrupted removal restores it.
+const INDEX_TASK = 'index:';
 
 let removalRequested = false;
 let removalJob: Promise<void> | null = null;
@@ -40,11 +49,13 @@ export function finishSourceRemovals(): Promise<void> {
         const database = await getDatabase();
         const sources = await database.getAllAsync<{ id: string }>("SELECT id FROM playlists WHERE sync_status = 'deleting'");
         const cleanup = await database.getFirstAsync("SELECT 1 FROM pending_cleanups WHERE task = 'orphan-identities'");
-        if (!sources.length && !cleanup) continue;
+        const unindexed = await database.getFirstAsync(`SELECT 1 FROM pending_cleanups WHERE task LIKE '${INDEX_TASK}%'`);
+        if (!sources.length && !cleanup && !unindexed) continue;
         const writer = await openBatchWriter();
         try {
+          if (unindexed) await writer.transaction(async (connection) => { await restoreIndexes(connection); });
           for (const { id } of sources) await deleteSourceRows(writer, id);
-          await deleteOrphanIdentities(writer);
+          if (sources.length || cleanup) await deleteOrphanIdentities(writer);
         } finally {
           await writer.close();
         }
@@ -60,8 +71,21 @@ async function deleteSourceRows(writer: Writer, id: string) {
   const startedAt = Date.now();
   const stats = { rows: 0, transactions: 0, longestMs: 0 };
   for (const [table, rows] of OWNED_ROWS) {
-    await inBatches(writer, stats, { first: 1000, min: 500, max: 64_000 }, async (database, size) =>
-      (await database.runAsync(`DELETE FROM ${table} WHERE rowid IN (${rows} LIMIT ${size})`, id)).changes);
+    let unindexed = false;
+    if (UNINDEXED_REMOVAL.has(table)) {
+      await writer.transaction(async (database) => {
+        if (!await otherSource(database, id)) unindexed = await dropIndexes(database, table);
+      });
+    }
+    await inBatches(writer, stats, { first: 1000, min: 500, max: 64_000 }, async (database, size) => {
+      // A source added meanwhile: its import and its screens need the indexes.
+      if (unindexed && await otherSource(database, id)) {
+        await restoreIndexes(database);
+        unindexed = false;
+      }
+      return (await database.runAsync(`DELETE FROM ${table} WHERE rowid IN (${rows} LIMIT ${size})`, id)).changes;
+    });
+    if (unindexed) await writer.transaction(async (database) => { await restoreIndexes(database); });
     if (table === 'aggregation_sources') perfMark('removal-catalog', startedAt, stats);
   }
   await writer.transaction(async (database) => {
@@ -70,6 +94,30 @@ async function deleteSourceRows(writer: Writer, id: string) {
     await database.runAsync("INSERT OR IGNORE INTO pending_cleanups(task) VALUES ('orphan-identities')");
   });
   perfMark('removal-done', startedAt, stats);
+}
+
+async function otherSource(database: Connection, id: string) {
+  return Boolean(await database.getFirstAsync('SELECT 1 AS found FROM playlists WHERE id <> ? LIMIT 1', id));
+}
+
+/** Drops the secondary indexes of `table`, each recorded first so it is built again. */
+async function dropIndexes(database: Connection, table: string) {
+  // sqlite_master keeps each statement without its IF NOT EXISTS.
+  const indexes = await database.getAllAsync<{ name: string; sql: string }>("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql LIKE 'CREATE INDEX %'", table);
+  for (const { name, sql } of indexes) {
+    await database.runAsync('INSERT OR IGNORE INTO pending_cleanups(task) VALUES (?)', INDEX_TASK + sql.replace(/^CREATE INDEX /, 'CREATE INDEX IF NOT EXISTS '));
+    await database.execAsync(`DROP INDEX "${name}"`);
+  }
+  return indexes.length > 0;
+}
+
+/** Builds the indexes a removal dropped: on the rows left, none when the removal is complete. */
+async function restoreIndexes(database: Connection) {
+  const pending = await database.getAllAsync<{ task: string }>(`SELECT task FROM pending_cleanups WHERE task LIKE '${INDEX_TASK}%'`);
+  for (const { task } of pending) {
+    await database.execAsync(task.slice(INDEX_TASK.length));
+    await database.runAsync('DELETE FROM pending_cleanups WHERE task = ?', task);
+  }
 }
 
 /**
