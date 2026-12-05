@@ -1,3 +1,4 @@
+import { perfMark } from '../services/perfMarkers';
 import { getDatabase } from '../storage/database';
 import { CHANNEL_IDENTITY_INDEX } from '../storage/migrations';
 import { createLiveCatalogIndex, type LiveCatalogMemo, type LiveRecord, type LiveStation } from '../services/liveCatalog';
@@ -176,7 +177,7 @@ export class LiveCatalogRepository {
           theme: custom?.theme ?? identity?.genres.filter(isContentThemeId).find(genre => genre !== 'other') ?? station.theme });
       }
       const stations = [...grouped.values()];
-      if (__DEV__) console.info('[NexusPlayer live catalog]', { stage: 'index-ready', channels: stations.length, elapsedMs: Date.now() - started });
+      perfMark('catalog-built', started, { stations: stations.length, streams: streamCount }, 'live');
       return { stations, streamCount,
         sources: sources.map((source) => ({ id: source.id, name: source.name,
           expected: source.channel_count, imported: counts.get(source.id) ?? 0 })) };

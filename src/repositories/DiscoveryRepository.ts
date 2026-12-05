@@ -73,6 +73,23 @@ export class DiscoveryRepository {
   async recentChannels(limit = 12) { if(await aggregationRepository.ready())return(await aggregationRepository.channelRows<ChannelRow>({recent:true},limit)).map(channel);return(await legacyList<ChannelRow>('channels','channel','m.last_watched_at DESC',limit,'m.last_watched_at IS NOT NULL')).map(channel); }
   async favoriteChannels(limit = 24) { if(await aggregationRepository.ready())return(await aggregationRepository.channelRows<ChannelRow>({favorites:true},limit)).map(channel);return(await legacyList<ChannelRow>('channels','channel','m.sort_name COLLATE NOCASE',limit,'m.is_favorite=1')).map(channel); }
   async liveNow(limit = 16) { if(await aggregationRepository.ready())return(await aggregationRepository.channelRows<ChannelRow>({},limit)).map(channel);return(await legacyList<ChannelRow>('channels','channel',"COALESCE(m.last_watched_at,'') DESC,m.sort_name COLLATE NOCASE",limit)).map(channel); }
+  /**
+   * Channels in the viewer's languages or countries straight from the imported table, otherwise in the
+   * provider's order: what the home screen shows right after a first import, while the channels are
+   * still being grouped and ranked (that takes several seconds on a TV with a large catalog).
+   */
+  async channelsInProviderOrder(countries: string[], languages: string[], limit = 16) {
+    const db = await getDatabase();
+    const clauses: string[] = [];
+    const params: (string | number)[] = [];
+    if (countries.length) { clauses.push(`ch.country IN (${countries.map(() => '?').join(', ')})`); params.push(...countries); }
+    if (languages.length) { clauses.push(`ch.language IN (${languages.map(() => '?').join(', ')})`); params.push(...languages); }
+    if (!clauses.length) return [];
+    // The chosen countries first: a language alone also matches channels from abroad. Then channels with
+    // a guide id: broadcast channels have one, one-off event feeds seldom do.
+    const countryFirst = countries.length ? `(ch.country IN (${countries.map(() => '?').join(', ')})) DESC, ` : '';
+    return (await db.getAllAsync<ChannelRow>(`SELECT ch.* FROM channels ch JOIN playlists p ON p.id = ch.playlist_id AND p.sync_status <> 'deleting' WHERE (${clauses.join(' OR ')}) AND ${legacyCatalogVisibility('ch', 'channel')} ORDER BY ${countryFirst}(COALESCE(ch.tvg_id, '') <> '') DESC, ch.rowid LIMIT ?`, ...params, ...countries, limit)).map(channel);
+  }
   async personalizedChannels(countries: string[], languages: string[], themes: ContentThemeId[], limit = 16) {
     if(await aggregationRepository.ready())return(await aggregationRepository.channelRows<ChannelRow>({countries,languages,themes},limit)).map(channel);
     const db = await getDatabase();

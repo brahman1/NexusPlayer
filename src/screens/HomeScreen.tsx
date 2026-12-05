@@ -30,6 +30,7 @@ import { subscriptions } from '../storage/subscriptions';
 import { useSubscriptionsVersion } from '../hooks/useSubscriptions';
 import { describeSubscription, subscriptionNeedingAttention, type SubscriptionStatus } from '../services/subscriptionStatus';
 import { preferences } from '../storage/preferences';
+import { describeImportActivity, useImportActivity } from '../services/importActivity';
 import { colors, layout, spacing, typography } from '../theme/tokens';
 import type { Channel, Movie, Playlist, Series } from '../types/domain';
 
@@ -47,6 +48,7 @@ const EMPTY_GUIDE: ReadonlyMap<string, StationGuide> = new Map();
 export function HomeScreen() {
   const { language, tx } = useI18n();
   useSubscriptionsVersion();
+  const importRunning = useImportActivity();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
@@ -119,7 +121,8 @@ export function HomeScreen() {
     // The screen shows as soon as the sources and titles to resume are read; films and series fill
     // their rows when ready (database reads run one after the other, behind the channel catalog).
     const startedAt = Date.now();
-    Promise.all([playlistsRepository.list(), discovery.liveNow(), progressRepository.continueWatching()])
+    // Until the channel catalog is built, the channels in the viewer's languages and countries.
+    Promise.all([playlistsRepository.list(), discovery.channelsInProviderOrder(countries, languages).then((found) => found.length ? found : discovery.liveNow()), progressRepository.continueWatching()])
       .then(([sources, channels, unfinished]) => {
         perfMark('home-ready', startedAt, undefined, 'app');
         startupMark('home-usable');
@@ -202,20 +205,22 @@ export function HomeScreen() {
     const status = subscriptions.get(item.id);
     return status ? [{ name: item.name, status }] : [];
   }));
+  const importing = describeImportActivity(importRunning, language, tx);
   const endingNotice = ending ? subscriptionReminder(ending.name, ending.status, language === 'fr' ? 'fr' : 'en') : null;
   return <Screen navigation>
     {pinned && <HomeHero autoFocus feature={hero} inset={gutter} />}
     <ScrollView contentContainerStyle={[styles.container, { padding: gutter }, pinned && styles.pinnedRows]}>
     {loading ? <><PageHeader title={localGreeting(language)} action={<SearchShortcut />} /><LoadingSkeleton rows={5} /></>
       : playlists.length === 0 ? <><PageHeader eyebrow="NEXUSPLAYER" title={localGreeting(language)} subtitle={tx('Vos programmes. Vos langues. Votre moment.', 'Your shows. Your languages. Your moment.')} action={<SearchShortcut />} />
-        <EmptyState icon="add-circle-outline" title={tx('Ajoutez votre première source', 'Add your first source')} detail={tx('Importez une playlist M3U ou connectez un abonnement Xtream Codes que vous êtes autorisé à utiliser.', 'Import an M3U playlist or connect an Xtream Codes subscription you are authorized to use.')} action={<ActionButton autoFocus icon="add" label={tx('Ajouter une source', 'Add a source')} onPress={() => router.push('/add-playlist')} />} /></>
+        <EmptyState icon="add-circle-outline" title={tx('Ajoutez votre abonnement', 'Add your subscription')} detail={tx('Collez le lien ou le message reçu de votre fournisseur : vos chaînes sont prêtes en quelques secondes, les films et séries suivent.', 'Paste the link or message from your provider: your channels are ready in seconds, movies and series follow.')} action={<ActionButton autoFocus icon="add" label={tx('Ajouter mon abonnement', 'Add my subscription')} onPress={() => router.push('/add-playlist')} />} /></>
       : <>
         {compact && <View style={styles.topBar}><Text accessibilityRole="header" style={styles.greeting}>{localGreeting(language)}</Text><SearchShortcut /></View>}
+        {importing && <Text accessibilityLiveRegion="polite" style={styles.importing}>{importing}</Text>}
         {endingNotice && <Text accessibilityRole="alert" style={[styles.reminder, ending?.status.state !== 'active' && styles.reminderOver]}>{endingNotice}</Text>}
         {error && <Text accessibilityRole="alert" style={styles.notice}>{tx('Actualisation impossible. Vos données locales restent conservées.', 'Unable to refresh. Your local data is preserved.')}</Text>}
         {hero && !pinned && <HomeHero autoFocus bleed={compact ? 0 : gutter} feature={hero} />}
         {liveRow(rows.onNow, tx('En direct maintenant', 'On now'), rows.onNow.some((item) => item.station.isFavorite) ? tx('Vos favoris d’abord', 'Your favorites first') : null)}
-        {stations.length === 0 && fallbackChannels.length > 0 && <ContentRail data={fallbackChannels} keyExtractor={(item) => item.id} renderItem={({ item }) => <ChannelTile channel={item} onPress={() => play(item)} />} title={tx('Vos chaînes', 'Your channels')} />}
+        {stations.length === 0 && fallbackChannels.length > 0 && <ContentRail data={fallbackChannels} keyExtractor={(item) => item.id} renderItem={({ item, index }) => <ChannelTile autoFocus={Platform.isTV && index === 0} channel={item} onPress={() => play(item)} />} title={tx('Vos chaînes', 'Your channels')} />}
         {continueWatching.length > 0 && <ContentRail data={continueWatching} keyExtractor={(item) => `${item.mediaKind}:${item.mediaId}`} renderItem={({ item }) => <WideCard badge={item.upNext ? tx('Épisode suivant', 'Next episode') : null} imageUrl={item.imageUrl} onFocus={feature(resumeFeature(item))} onPress={() => resume(item)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined} subtitle={item.upNext ? item.subtitle : `${item.subtitle ? `${item.subtitle} · ` : ''}${tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}`} title={item.title} />} title={tx('Reprendre', 'Continue watching')} />}
         {!hasPersonalization && <Panel style={styles.welcomePanel}><View style={styles.welcomeCopy}><Text style={styles.welcomeTitle}>{tx('Créez votre univers en moins d’une minute', 'Build your world in under a minute')}</Text><Text style={styles.notice}>{tx('Choisissez vos sports, genres, langues et pays : l’accueil met en avant leurs chaînes et leurs programmes.', 'Choose your sports, genres, languages and countries: home puts their channels and programmes first.')}</Text></View><ActionButton icon="sparkles-outline" label={tx('Personnaliser', 'Personalize')} onPress={() => router.push('/(tabs)/content-preferences' as Href)} /></Panel>}
         {liveRow(rows.sport, tx('Sport en direct', 'Live sport'))}
@@ -236,6 +241,7 @@ const styles = StyleSheet.create({
   topBar: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between' },
   greeting: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700', letterSpacing: -0.4 },
   notice: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 23, marginTop: spacing.sm },
+  importing: { color: colors.textMuted, fontSize: textScale.label },
   reminder: { color: colors.warning, fontSize: textScale.body, fontWeight: '600', lineHeight: 26 },
   reminderOver: { color: colors.danger },
   welcomePanel: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.accentDeep, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, justifyContent: 'space-between' },
