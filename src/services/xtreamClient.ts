@@ -171,8 +171,17 @@ export function xtreamMediaUrl(serverUrl: string, credentials: XtreamCredentials
   return `${normalizeXtreamServer(serverUrl)}/${match[1]}/${encodeURIComponent(credentials.username)}/${encodeURIComponent(credentials.password)}/${match[2]}${extension}`;
 }
 
-export type XtreamVodInfo = { genre: string | null; plot: string | null; rating: number | null; year: number | null; backdropUrl: string | null };
-/** Details the movie list lacks (genre, plot...), read once when a movie is opened. */
+export type XtreamVodInfo = { genre: string | null; plot: string | null; rating: number | null; year: number | null; backdropUrl: string | null; cast: string | null; director: string | null; durationSeconds: number | null };
+/** Length of a movie: `duration_secs`, else `duration` written `01:52:00` or `112 min`. */
+function vodDuration(seconds: unknown, written: unknown) {
+  const direct = Number(seconds);
+  if (Number.isFinite(direct) && direct >= 60 && direct <= 12 * 3600) return Math.round(direct);
+  const text = typeof written === 'string' ? written.trim() : '';
+  const clock = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text);
+  const value = clock ? Number(clock[1]) * 3600 + Number(clock[2]) * 60 + Number(clock[3] ?? 0) : Number(/^(\d{2,3})\s*min/i.exec(text)?.[1]) * 60;
+  return Number.isFinite(value) && value >= 60 && value <= 12 * 3600 ? value : null;
+}
+/** Details the movie list lacks (genre, plot, cast...), read once per movie. */
 export async function fetchXtreamVodInfo(serverUrl: string, credentials: XtreamCredentials, vodId: string): Promise<XtreamVodInfo | null> {
   const payload = await apiRequest<unknown>(serverUrl, credentials, 'get_vod_info', { vod_id: vodId });
   const info = isRecord(payload) && isRecord(payload.info) ? payload.info : null;
@@ -182,8 +191,11 @@ export async function fetchXtreamVodInfo(serverUrl: string, credentials: XtreamC
   const year = Number(String(text(info.releasedate) ?? text(info.release_date) ?? text(info.year) ?? '').slice(0, 4));
   const backdrop = Array.isArray(info.backdrop_path) ? info.backdrop_path[0] : info.backdrop_path;
   const backdropUrl = text(backdrop);
+  // Names only, a few at most: some providers send a whole credits list.
+  const names = (value: unknown) => text(value)?.split(/\s*,\s*/).filter(Boolean).slice(0, 6).join(', ').slice(0, 300) || null;
   return { genre: text(info.genre), plot: text(info.plot) ?? text(info.description), rating: Number.isFinite(rating) && rating > 0 && rating <= 10 ? rating : null,
-    year: Number.isInteger(year) && year >= 1800 && year <= 2199 ? year : null, backdropUrl: backdropUrl && /^https?:\/\//i.test(backdropUrl) ? backdropUrl : null };
+    year: Number.isInteger(year) && year >= 1800 && year <= 2199 ? year : null, backdropUrl: backdropUrl && /^https?:\/\//i.test(backdropUrl) ? backdropUrl : null,
+    cast: names(info.cast) ?? names(info.actors), director: names(info.director), durationSeconds: vodDuration(info.duration_secs, info.duration) };
 }
 
 export type XtreamEpisode = { id: string; season: number; episode: number; name: string; extension: string; durationSeconds: number | null; rawPayload?: Record<string, unknown> };

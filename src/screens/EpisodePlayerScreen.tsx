@@ -17,6 +17,7 @@ import { aggregationRepository } from '../repositories/AggregationRepository';
 import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
 import { useCopyFailover } from '../hooks/useCopyFailover';
 import { CopyNotice } from '../components/CopyNotice';
+import { playbackPresence } from '../services/playbackPresence';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 const discovery = new DiscoveryRepository();
@@ -26,6 +27,7 @@ type EpisodeMedia = { headerTitle: string; id: string; name: string; next: { id:
 
 export function EpisodePlayerScreen() {
   const { tx } = useI18n();
+  useEffect(() => playbackPresence.begin(), []);
   const { id } = useLocalSearchParams<{ id: string }>();
   const parentalBlocked=useCatalogPlaybackAccess('episode',id);
   const router = useRouter();

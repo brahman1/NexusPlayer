@@ -1,0 +1,126 @@
+import * as migrations from '../storage/migrations';
+import { coordinateDatabaseWrites } from '../storage/databaseWrites';
+import { movieDetails } from '../repositories/movieDetails';
+import { syncXtreamCatalog } from '../repositories/XtreamSyncRepository';
+import type { XtreamVodInfo } from '../services/xtreamClient';
+import { xtreamId } from '../utils/ids';
+
+type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): { changes: number | bigint } } };
+/* eslint-disable @typescript-eslint/no-require-imports */
+const { mkdtempSync, rmSync } = require('node:fs') as { mkdtempSync(prefix: string): string; rmSync(path: string, options: { recursive: boolean; force: boolean }): void };
+const { tmpdir } = require('node:os') as { tmpdir(): string };
+const { join } = require('node:path') as { join(...parts: string[]): string };
+const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: new (path: string, options?: { enableForeignKeyConstraints?: boolean }) => Sqlite };
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+// The app's connections on a real SQLite file, with prepared statements for the sync.
+const connection = (db: Sqlite) => ({
+  execAsync: async (sql: string) => db.exec(sql),
+  runAsync: async (sql: string, ...params: unknown[]) => ({ changes: Number(db.prepare(sql).run(...params).changes) }),
+  getAllAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).all(...params),
+  getFirstAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).get(...params) ?? null,
+  prepareAsync: async (sql: string) => { const statement = db.prepare(sql); return { executeAsync: async (...params: unknown[]) => statement.run(...params), finalizeAsync: async () => undefined }; },
+  withTransactionAsync: async (task: () => Promise<void>) => {
+    db.exec('BEGIN');
+    try { await task(); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }
+  },
+  closeAsync: async () => db.close(),
+});
+
+let directory: string;
+let main: Sqlite;
+let mockDatabase: unknown;
+jest.mock('../storage/database', () => ({ getDatabase: async () => mockDatabase }));
+
+const clock = (table: string) => Number((main.prepare(`SELECT value FROM ${table} WHERE id = 1`).get() as { value: number }).value);
+const clocks = () => ({ aggregation: clock('catalog_revision'), rows: clock('vod_catalog_revision'), presentation: clock('aggregation_presentation_clock') });
+const movie = (id: string) => main.prepare('SELECT genre, plot, cast_names AS cast, director, duration_seconds AS duration, rating FROM movies WHERE id = ?').get(id) as Record<string, unknown>;
+const info = (extra: Partial<XtreamVodInfo> = {}): XtreamVodInfo => ({ genre: 'Drame', plot: 'Résumé', rating: 7.5, year: 2020, backdropUrl: null, cast: 'A, B', director: 'C', durationSeconds: 6000, ...extra });
+
+function addMovie(id: string, extra: { playlist?: string; category?: string; addedAt?: string; genre?: string | null; plot?: string | null } = {}) {
+  main.prepare('INSERT INTO movies(id, playlist_id, category_id, name, stream_url, added_at, genre, plot) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, extra.playlist ?? 'p', extra.category ?? 'p:films', id, `xtream://movie/${id.replace(/\D/g, '') || '1'}.mkv`, extra.addedAt ?? '1700000000', extra.genre ?? null, extra.plot ?? null);
+}
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), 'nexus-details-'));
+  const file = join(directory, 'nexus.db');
+  const open = () => new DatabaseSync(file, { enableForeignKeyConstraints: false });
+  main = open();
+  main.exec('PRAGMA journal_mode = WAL;');
+  for (let version = 1; version <= migrations.DATABASE_VERSION; version++) main.exec((migrations as unknown as Record<string, string>)[`migrationV${version}`]!);
+  mockDatabase = coordinateDatabaseWrites(connection(main) as never, async () => connection(open()) as never);
+  for (const [id, status] of [['p', 'ready'], ['gone', 'deleting']]) {
+    main.prepare("INSERT INTO playlists(id, name, source_kind, sync_status, created_at, updated_at) VALUES (?, ?, 'xtream', ?, 'now', 'now')").run(id, id, status);
+  }
+  main.prepare("INSERT INTO categories(id, playlist_id, name, kind) VALUES ('p:films', 'p', 'Films', 'movie'), ('p:adult', 'p', 'XXX Adult', 'movie'), ('gone:films', 'gone', 'Films', 'movie')").run();
+});
+afterEach(() => { main.close(); rmSync(directory, { recursive: true, force: true }); });
+
+describe('movie details read in the background', () => {
+  it('are saved for many movies without moving the catalog revisions, then published once', async () => {
+    addMovie('m1'); addMovie('m2'); addMovie('m3');
+    const before = clocks();
+    const saved = await movieDetails.save([{ movieId: 'm1', info: info() }, { movieId: 'm2', info: null }]);
+    expect(saved.map((entry) => entry.movieId)).toEqual(['m1', 'm2']);
+    // Saving started no aggregation pass and rebuilt no catalog rows.
+    expect(clocks()).toEqual(before);
+    expect(movie('m1')).toEqual({ genre: 'Drame', plot: 'Résumé', cast: 'A, B', director: 'C', duration: 6000, rating: 7.5 });
+    // Read, the provider had nothing: never asked again.
+    expect(movie('m2')).toMatchObject({ genre: '', plot: null });
+    expect(main.prepare('SELECT (SELECT active FROM vod_enrichment) + (SELECT active FROM aggregation_bulk) AS active').get()).toEqual({ active: 0 });
+
+    await expect(movieDetails.publish(true)).resolves.toBe(true);
+    expect(clocks()).toEqual({ aggregation: before.aggregation, rows: before.rows + 1, presentation: before.presentation + 1 });
+    await expect(movieDetails.publish(true)).resolves.toBe(false);
+  });
+
+  it('publishes on its own every ten minutes at most', async () => {
+    addMovie('m1');
+    await movieDetails.save([{ movieId: 'm1', info: info() }]);
+    await expect(movieDetails.publish()).resolves.toBe(false);
+    const now = Date.now();
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(now + 11 * 60_000);
+    try { await expect(movieDetails.publish()).resolves.toBe(true); } finally { spy.mockRestore(); }
+  });
+
+  it('writes a movie once and keeps a plot the list already gave', async () => {
+    addMovie('m1', { plot: 'Plot of the list' });
+    const heard: string[] = [];
+    const unsubscribe = movieDetails.subscribe((saved) => heard.push(...saved.map((entry) => entry.movieId)));
+    await movieDetails.save([{ movieId: 'm1', info: info() }]);
+    expect(movie('m1')).toMatchObject({ genre: 'Drame', plot: 'Plot of the list' });
+    await expect(movieDetails.save([{ movieId: 'm1', info: info({ genre: 'Comédie' }) }])).resolves.toEqual([]);
+    expect(movie('m1')).toMatchObject({ genre: 'Drame' });
+    unsubscribe();
+    expect(heard).toEqual(['m1']);
+    await movieDetails.publish(true);
+  });
+
+  it('lists the movies never read, newest first, without removed sources or adult folders', async () => {
+    addMovie('m1', { addedAt: '1700000000' });
+    addMovie('m2', { addedAt: '1800000000' });
+    addMovie('m3', { addedAt: '1750000000', genre: '' });
+    addMovie('m4', { category: 'p:adult', addedAt: '1900000000' });
+    addMovie('m5', { playlist: 'gone', category: 'gone:films', addedAt: '1900000000' });
+    main.prepare("INSERT INTO movies(id, playlist_id, category_id, name, stream_url, added_at) VALUES ('m6', 'p', 'p:films', 'M3U', 'http://x/m6.mkv', '1900000000')").run();
+    await expect(movieDetails.pending(10)).resolves.toEqual(['m2', 'm1']);
+    await expect(movieDetails.pending(10, ['m2'])).resolves.toEqual(['m1']);
+  });
+
+  it('survive the next sync when the provider list leaves them out', async () => {
+    const catalog = { liveCategories: [], liveStreams: [], seriesCategories: [], series: [], vodCategories: [{ category_id: '1', category_name: 'Films' }],
+      vodStreams: [{ stream_id: 7, name: 'Film', category_id: '1', container_extension: 'mkv', added: '1700000000' }] };
+    await syncXtreamCatalog('p', catalog, new Map());
+    const id = xtreamId('movie', 'p:7');
+    await movieDetails.save([{ movieId: id, info: info() }]);
+    await movieDetails.publish(true);
+    const report = await syncXtreamCatalog('p', catalog, new Map());
+    expect(report.movies).toMatchObject({ modified: 0, unchanged: 1 });
+    expect(movie(id)).toMatchObject({ genre: 'Drame', plot: 'Résumé' });
+    // A real change of the list is still written, and the details stay.
+    const renamed = await syncXtreamCatalog('p', { ...catalog, vodStreams: [{ ...catalog.vodStreams[0]!, name: 'Film (2020)' }] }, new Map());
+    expect(renamed.movies).toMatchObject({ modified: 1 });
+    expect(movie(id)).toMatchObject({ genre: 'Drame', plot: 'Résumé' });
+  });
+});

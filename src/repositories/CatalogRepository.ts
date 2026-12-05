@@ -3,22 +3,27 @@ import { getAppLanguage } from '../i18n';
 import { applyCategoryLabelOverride, countryCodeFromCategoryLabel, localizedCountryName, localizedLanguageName, localizeCategoryDisplayName, localizePresentationName } from '../services/channelPresentation';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { categorySearchTerms, classifyContentText, contentThemeLabel, contentTopicLabel, parseContentSearchIntent, type ContentThemeId, type ContentTopicId } from '../services/contentTaxonomy';
-import { aggregationRepository,legacyCatalogVisibility } from './AggregationRepository';
+import { aggregationRepository,legacyCatalogVisibility,subscribeOverviewRebuilt,type CatalogSort } from './AggregationRepository';
+import { preferences } from '../storage/preferences';
+import { perfMark } from '../services/perfMarkers';
 import { aggregationRules } from '../aggregation/rules';
 
 export type CatalogKind = 'movie' | 'series';
 export type CatalogCard = { id: string; canonicalId?: string; sourceCount?: number; available?: number; identificationStatus?: string; name: string; posterUrl: string | null; backdropUrl: string | null; year: number | null; plot: string | null; genre: string | null; rating: number | null };
 export type CatalogGroup = { id: string; name: string; count: number; categoryIds: string[]; preview: CatalogCard[]; preferred?: boolean; themeId?: ContentThemeId; topicId?: ContentTopicId | null; countryCode?: string | null };
 export type CatalogFacet = { id: string; name: string; count: number; categoryIds: string[] };
-export type CatalogFilter = { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; availability?: 'available' | 'unavailable' | 'all' };
+export type CatalogFilter = { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; availability?: 'available' | 'unavailable' | 'all'; sort?: CatalogSort; addedSince?: string; minRating?: number; minYear?: number };
+export type { CatalogSort };
 function localizedCard(card: CatalogCard): CatalogCard {
   return { ...card,name:localizePresentationName(card.name,getAppLanguage()), genre: card.genre?.split(',').flatMap(id => { const category = aggregationRules.categories.find(c => c.id === id);
-    // Platforms are collections, not genres; system categories never reach cards.
-    if (category?.axis === 'platform' || category?.axis === 'system') return [];
+    // Platforms are collections, not genres; system categories never reach cards, nor does "unclassified".
+    if (category?.axis === 'platform' || category?.axis === 'system' || id === 'other') return [];
     return [category ? getAppLanguage() === 'fr' ? category.fr : category.en : id]; }).join(', ') || null };
 }
 export type CatalogPage = { items: CatalogCard[]; total: number };
-export type CatalogOverview = { total: number; groups: CatalogGroup[]; collections: CatalogGroup[]; platforms?: CatalogGroup[]; recent: CatalogCard[]; themes?: CatalogFacet[]; countries?: CatalogFacet[] };
+export type CatalogOverview = { total: number; groups: CatalogGroup[]; collections: CatalogGroup[]; platforms?: CatalogGroup[]; recent: CatalogCard[]; themes?: CatalogFacet[]; countries?: CatalogFacet[];
+  /** Added by the provider in the last `days` days; the best rated; the latest in the viewer's language. */
+  added?: { days: number; items: CatalogCard[] }; topRated?: CatalogCard[]; inLanguage?: { language: string; items: CatalogCard[] } | null };
 export type CatalogPresentationOptions = { categoryLabelOverrides?: Record<string, string>; preferredCountries?: string[]; preferredThemes?: string[]; showRawCategories?: boolean };
 
 export function buildEditorialCollections(groups: CatalogGroup[]) {
@@ -76,12 +81,17 @@ export class CatalogRepository {
   }
 
   async page(kind: CatalogKind, filter: CatalogFilter = {}, offset = 0, limit = 48): Promise<CatalogPage> {
-    if (await aggregationRepository.ready()) { const page = await aggregationRepository.catalogPage(kind, filter, offset, limit); return { ...page, items: page.items.map(localizedCard) }; }
+    if (await aggregationRepository.ready()) {
+      const startedAt = Date.now();
+      const page = await aggregationRepository.catalogPage(kind, filter, offset, limit);
+      perfMark('page', startedAt, { items: page.items.length, offset, sorted: filter.sort ? 1 : 0 }, 'vod');
+      return { ...page, items: page.items.map(localizedCard) };
+    }
     const db = await getDatabase();
     const table = kind === 'movie' ? 'movies' : 'series';
     const rawFilter = catalogWhere(filter);
     const sql=`${rawFilter.sql||'WHERE 1=1'} AND ${legacyCatalogVisibility('m',kind)}`,params=rawFilter.params;
-    const order = filter.recent ? (kind === 'movie' ? 'm.release_year DESC, COALESCE(m.added_at, \'\') DESC, m.rowid DESC' : 'COALESCE(m.added_at, \'\') DESC, m.rowid DESC') : 'm.sort_name COLLATE NOCASE, m.id';
+    const order = filter.sort === 'rating' ? 'm.rating IS NULL, m.rating DESC, m.sort_name COLLATE NOCASE' : filter.sort === 'added' ? 'm.added_at IS NULL, m.added_at DESC, m.rowid DESC' : filter.recent || filter.sort === 'recent' ? (kind === 'movie' ? 'm.release_year DESC, COALESCE(m.added_at, \'\') DESC, m.rowid DESC' : 'COALESCE(m.added_at, \'\') DESC, m.rowid DESC') : 'm.sort_name COLLATE NOCASE, m.id';
     const [items, count] = await Promise.all([
       db.getAllAsync<CatalogCard>(`SELECT m.id, COALESCE(NULLIF(m.display_name, ''), m.name) AS name, m.poster_url AS posterUrl, m.backdrop_url AS backdropUrl, m.release_year AS year, m.plot, m.genre, m.rating FROM ${table} m ${sql} ORDER BY ${order} LIMIT ? OFFSET ?`, ...params, limit, offset),
       db.getFirstAsync<{ total: number }>(`SELECT COUNT(*) AS total FROM ${table} m ${sql}`, ...params),
@@ -90,7 +100,11 @@ export class CatalogRepository {
   }
 
   async overview(kind: CatalogKind, options: CatalogPresentationOptions = {}): Promise<CatalogOverview> {
-    if (await aggregationRepository.ready()) { const overview = await aggregationRepository.catalogOverview(kind, getAppLanguage()); return { ...overview, recent: overview.recent.map(localizedCard), groups: overview.groups.map(g => ({ ...g, preview: g.preview.map(localizedCard) })), collections: overview.collections.map(g => ({ ...g, preview: g.preview.map(localizedCard) })) }; }
+    if (await aggregationRepository.ready()) {
+      // The viewer's first language, else the app's: "In French" is the row an IPTV viewer looks for first.
+      const overview = await aggregationRepository.catalogOverview(kind, getAppLanguage(), preferences.getPreferredLanguages()[0] ?? getAppLanguage());
+      return { ...overview, recent: overview.recent.map(localizedCard), added: overview.added && { ...overview.added, items: overview.added.items.map(localizedCard) },
+        topRated: overview.topRated?.map(localizedCard), inLanguage: overview.inLanguage && { ...overview.inLanguage, items: overview.inLanguage.items.map(localizedCard) }, groups: overview.groups.map(g => ({ ...g, preview: g.preview.map(localizedCard) })), collections: overview.collections.map(g => ({ ...g, preview: g.preview.map(localizedCard) })) }; }
     const db = await getDatabase();
     const metadataRevision = await this.revision();
     const revision = `3:${metadataRevision}:${getAppLanguage()}:${JSON.stringify(options)}`;
@@ -186,3 +200,6 @@ export function clearCatalogOverviewCache() {
 }
 
 subscribeCatalogInvalidation(clearCatalogOverviewCache);
+// Rows rebuilt after an older snapshot was shown: the next read takes the new ones.
+subscribeOverviewRebuilt(clearCatalogOverviewCache);
+export { subscribeOverviewRebuilt };

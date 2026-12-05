@@ -14,11 +14,27 @@ import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import type { CatalogOverview } from './CatalogRepository';
 import { parseContentSearchIntent } from '../services/contentTaxonomy';
 import { perfMark } from '../services/perfMarkers';
+import { ensureCatalogIndexes } from '../storage/catalogIndexes';
 import { NORMALIZE_PAYLOAD_FIELDS } from '../aggregation/normalize';
 import { getAppLanguage } from '../i18n';
 import { buildProgrammeIndex, buildSearchIndex, facetTerm, refreshSearchTerms, SEARCH_FACETS, searchIndexReady, termRanges } from './searchIndex';
 
 type DB = Awaited<ReturnType<typeof getDatabase>>;
+const STALE_REBUILD_DELAY_MS = 1500;
+type CanonicalCard = { id: string; canonicalId: string; name: string; posterUrl: string | null; backdropUrl: string | null; year: number | null; plot: string | null; genre: string | null; rating: number | null; sourceCount: number; available: number; identificationStatus: string };
+/** Catalog rows being built, one build per screen and language at a time. */
+const overviewBuilds = new Map<string, Promise<CatalogOverview>>();
+const overviewListeners = new Set<() => void>();
+/** The rows of a screen were shown from an older snapshot and are now built again. */
+export function subscribeOverviewRebuilt(listener: () => void) {
+  overviewListeners.add(listener);
+  return () => void overviewListeners.delete(listener);
+}
+/** Order of a catalog page: A to Z (default), latest releases, best rated, latest added by the provider. */
+export type CatalogSort = 'title' | 'recent' | 'rating' | 'added';
+/** Ratings of 9.5 and more are almost always a handful of votes, not a masterpiece. */
+const MAX_PLAUSIBLE_RATING = 9.5;
+const DAY_MS = 86_400_000;
 type Row = { id: string; playlist_id: string; name: string; kind: RawContent['legacyKind']; category: string; source_kind: string;
   url: string | null; provider_id: string | null; language: string | null; country: string | null; year: number | null;
   genre: string | null; season: number | null; episode: number | null; parent_id: string | null; parent_name: string | null;
@@ -400,8 +416,17 @@ export class AggregationRepository {
     const job = await db.getFirstAsync<{ status: string; has_index?: number }>('SELECT status,has_index FROM aggregation_jobs WHERE id=1');
     return Boolean(job?.has_index || job?.status === 'ready');
   }
-  async catalogPage(kind: 'movie' | 'series', filter: { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; preferredThemes?:string[]; preferredCountries?:string[]; canonicalIds?: string[]; availability?: 'available' | 'unavailable' | 'all' } = {}, offset = 0, limit = 48, withTotal = true) {
+  async catalogPage(kind: 'movie' | 'series', filter: { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; preferredThemes?:string[]; preferredCountries?:string[]; canonicalIds?: string[]; availability?: 'available' | 'unavailable' | 'all'; sort?: CatalogSort; addedSince?: string; minRating?: number; minYear?: number } = {}, offset = 0, limit = 48, withTotal = true): Promise<{ items: CanonicalCard[]; total: number }> {
     const db = await getDatabase();
+    // Best rated: a ranking read down the rating index (the 200 best), never a sort of the whole
+    // catalog (112 s on a TV emulator). The other filters then apply to that ranking.
+    if (filter.sort === 'rating' && !filter.canonicalIds) {
+      await ensureCatalogIndexes();
+      const own = kind === 'movie' ? 'movies' : 'series';
+      const rows = await db.getAllAsync<{ id: string }>(`SELECT rated.canonical_id AS id FROM ${own} m2 CROSS JOIN aggregation_sources rated ON rated.legacy_kind=? AND rated.legacy_id=m2.id AND rated.available=1
+        WHERE m2.rating>=? AND m2.rating<${MAX_PLAUSIBLE_RATING}${filter.minYear ? ' AND m2.release_year>=?' : ''} ORDER BY m2.rating DESC LIMIT 600`, kind, filter.minRating ?? 1, ...filter.minYear ? [filter.minYear] : []);
+      return this.catalogPage(kind, { ...filter, sort: undefined, minRating: undefined, minYear: undefined, canonicalIds: [...new Set(rows.map(row => row.id))].slice(0, 200) }, offset, limit, withTotal);
+    }
     const clauses = ['c.kind=?', catalogParental.allowed() ? '1=1' : 'c.adult=0', `${filter.hidden?'':'NOT '}EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)`];
     const params: (string | number)[] = [kind];
     if (filter.query?.trim() && await searchIndexReady(db)) {
@@ -425,7 +450,13 @@ export class AggregationRepository {
     if (filter.year) { clauses.push('c.release_year=?'); params.push(filter.year); }
     // Latest first: a year still to come is a title (`Death Race 2050`), not a release. Filtering keeps
     // the `canonical_kind_recent` index usable, where an expression in ORDER BY would sort every identity.
-    if (filter.recent) clauses.push(`(c.release_year IS NULL OR c.release_year<=${new Date().getFullYear() + 1})`);
+    const recent = filter.recent || filter.sort === 'recent';
+    if (recent) clauses.push(`(c.release_year IS NULL OR c.release_year<=${new Date().getFullYear() + 1})`);
+    // Added lately, or well rated, by the provider: read from the titles' own rows through their indexes
+    // (`CROSS JOIN` keeps that order: from the sources, it read every title of the catalog).
+    const own = kind === 'movie' ? 'movies' : 'series';
+    if (filter.addedSince) { clauses.push(`c.id IN(SELECT added.canonical_id FROM ${own} m2 CROSS JOIN aggregation_sources added ON added.legacy_kind=? AND added.legacy_id=m2.id WHERE m2.added_at>=?)`); params.push(kind, filter.addedSince); }
+    if (filter.minRating) { clauses.push(`c.id IN(SELECT rated.canonical_id FROM ${own} m2 CROSS JOIN aggregation_sources rated ON rated.legacy_kind=? AND rated.legacy_id=m2.id WHERE m2.rating>=? AND m2.rating<${MAX_PLAUSIBLE_RATING})`); params.push(kind, filter.minRating); }
     if (filter.unclassified) clauses.push(`EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id='other')`);
     const sourceConditions = [filter.availability === 'all' ? '1=1' : filter.availability === 'unavailable' ? `s.available=0 AND NOT EXISTS(SELECT 1 FROM aggregation_sources online WHERE online.canonical_id=s.canonical_id AND online.available=1)` : 's.available=1'];
     if (filter.sourceId) { sourceConditions.push('s.playlist_id=?'); params.push(filter.sourceId); }
@@ -442,21 +473,42 @@ export class AggregationRepository {
     const prefer=filter.preferredThemes?.slice(0,30)??[],countries=filter.preferredCountries?.slice(0,30)??[];
     const separator=String.fromCharCode(31),orderParams=[...ranked?.length?[`${separator}${ranked.join(separator)}${separator}`]:[],...prefer,...countries];
     const order=prefer.length||countries.length?`(COALESCE(u.is_favorite,0)*100 + ${prefer.length?`CASE WHEN EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id IN(${prefer.map(()=>'?').join(',')})) THEN 35 ELSE 0 END`:'0'} + ${countries.length?`CASE WHEN json_extract(s.normalized_json,'$.country') IN(${countries.map(()=>'?').join(',')}) THEN 5 ELSE 0 END`:'0'}) DESC,`:'';
+    // The copy shown may carry no rating where another copy of the title does (the rankings read them all).
     const [items, count] = await Promise.all([
-      db.getAllAsync<{ id: string; canonicalId: string; name: string; posterUrl: string | null; backdropUrl: string | null; year: number | null; plot: string | null; genre: string | null; rating: number | null; sourceCount: number; available: number; identificationStatus: string }>(`SELECT s.legacy_id AS id,c.id AS canonicalId,c.title AS name,m.poster_url AS posterUrl,m.backdrop_url AS backdropUrl,c.release_year AS year,m.plot,s.available,
-        (SELECT GROUP_CONCAT(DISTINCT a.category_id) FROM canonical_assignments a WHERE a.canonical_id=c.id) AS genre,m.rating,(SELECT COUNT(*) FROM aggregation_sources variants WHERE variants.canonical_id=c.id AND variants.available=1) AS sourceCount,c.status AS identificationStatus ${base}
-        ORDER BY ${ranked?.length?'instr(?,char(31)||c.id||char(31)),':''}${order}${filter.recent ? 'c.release_year DESC,c.updated_at DESC,' : ''}c.search_key,c.id LIMIT ? OFFSET ?`, ...bindings,...orderParams, Math.min(200, Math.max(1, limit)), Math.max(0, offset)),
+      db.getAllAsync<CanonicalCard>(`SELECT s.legacy_id AS id,c.id AS canonicalId,c.title AS name,m.poster_url AS posterUrl,m.backdrop_url AS backdropUrl,c.release_year AS year,m.plot,s.available,
+        (SELECT GROUP_CONCAT(DISTINCT a.category_id) FROM canonical_assignments a WHERE a.canonical_id=c.id) AS genre,COALESCE(NULLIF(m.rating,0),(SELECT MAX(other.rating) FROM aggregation_sources copy JOIN ${table} other ON other.id=copy.legacy_id WHERE copy.canonical_id=c.id AND copy.legacy_kind='${kind}' AND other.rating>0 AND other.rating<${MAX_PLAUSIBLE_RATING}),m.rating) AS rating,(SELECT COUNT(*) FROM aggregation_sources variants WHERE variants.canonical_id=c.id AND variants.available=1) AS sourceCount,c.status AS identificationStatus ${base}
+        ORDER BY ${ranked?.length?'instr(?,char(31)||c.id||char(31)),':''}${order}${filter.sort === 'rating' ? 'm.rating IS NULL,m.rating DESC,c.release_year DESC,' : filter.sort === 'added' ? 'm.added_at IS NULL,m.added_at DESC,' : recent ? 'c.release_year DESC,c.updated_at DESC,' : ''}c.search_key,c.id LIMIT ? OFFSET ?`, ...bindings,...orderParams, Math.min(200, Math.max(1, limit)), Math.max(0, offset)),
       // Counting a whole catalog reads every identity: only pages that show the total pay for it.
       !withTotal ? null : db.getFirstAsync<{ total: number }>(`SELECT COUNT(*) AS total FROM canonical_contents c LEFT JOIN canonical_user_state u ON u.canonical_id=c.id ${where} AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND ${sourceConditions.join(' AND ')})`, ...params,...sourceParams),
     ]);
     return { items, total: count?.total ?? 0 };
   }
-  async catalogOverview(kind: 'movie' | 'series', language: 'fr' | 'en'): Promise<CatalogOverview> {
+  /**
+   * Rows of the Movies or Series screen. A snapshot of another revision is shown at once while the rows
+   * are built again (seconds on a large catalog): the screen hears `subscribeOverviewRebuilt` when they are.
+   */
+  async catalogOverview(kind: 'movie' | 'series', language: 'fr' | 'en', contentLanguage: string | null = null): Promise<CatalogOverview> {
     const db = await getDatabase();
     const clock=await db.getFirstAsync<{value:number}>('SELECT value FROM aggregation_presentation_clock WHERE id=1');
-    const cacheKey=`canonical-overview:${kind}:${language}:${catalogParental.allowed()}`;
-    const version=`${aggregationRules.version}:${clock?.value??0}`;
-    try{const cached=await db.getFirstAsync<{payload:string}>('SELECT payload FROM catalog_snapshots WHERE cache_key=? AND revision=?',cacheKey,version);if(cached){const parsed=JSON.parse(cached.payload) as CatalogOverview;if(Array.isArray(parsed.groups)&&Array.isArray(parsed.platforms)&&Array.isArray(parsed.recent)&&Number.isFinite(parsed.total))return parsed;}}catch{/* Disposable cache only. */}
+    const cacheKey=`canonical-overview:2:${kind}:${language}:${contentLanguage ?? ''}:${catalogParental.allowed()}`;
+    // "Added this week" moves with the days, not only with the catalog.
+    const version=`${aggregationRules.version}:${clock?.value??0}:${new Date().toISOString().slice(0, 10)}`;
+    let stale: CatalogOverview | null = null;
+    try{const cached=await db.getFirstAsync<{payload:string;revision:string}>('SELECT payload,revision FROM catalog_snapshots WHERE cache_key=?',cacheKey);if(cached){const parsed=JSON.parse(cached.payload) as CatalogOverview;if(Array.isArray(parsed.groups)&&Array.isArray(parsed.platforms)&&Array.isArray(parsed.recent)&&Number.isFinite(parsed.total)){if(cached.revision===version)return parsed;stale=parsed;}}}catch{/* Disposable cache only. */}
+    let build = overviewBuilds.get(cacheKey);
+    if (!build) {
+      // Behind rows already shown, the rebuild lets the screen's own reads go first: started at once,
+      // it held them about 2 s on a TV emulator (the same disk).
+      const start = stale ? new Promise<void>((resolve) => setTimeout(resolve, STALE_REBUILD_DELAY_MS)) : Promise.resolve();
+      build = start.then(() => this.buildCatalogOverview(kind, language, contentLanguage, cacheKey, version, clock?.value ?? 0)).finally(() => overviewBuilds.delete(cacheKey));
+      overviewBuilds.set(cacheKey, build);
+      if (stale) void build.then(() => { for (const listener of overviewListeners) listener(); }, () => undefined);
+    }
+    return stale ?? build;
+  }
+  private async buildCatalogOverview(kind: 'movie' | 'series', language: 'fr' | 'en', contentLanguage: string | null, cacheKey: string, version: string, clock: number): Promise<CatalogOverview> {
+    const db = await getDatabase();
+    const startedAt = Date.now();
     const all = await db.getAllAsync<{ id: string; name: string; count: number; axis: string }>(`SELECT COALESCE(category.merged_into,category.id) AS id,
       CASE ? WHEN 'fr' THEN target.label_fr ELSE target.label_en END AS name,COUNT(DISTINCT c.id) AS count,target.axis AS axis
       FROM canonical_assignments a JOIN canonical_contents c ON c.id=a.canonical_id
@@ -470,11 +522,42 @@ export class AggregationRepository {
     const platforms = all.filter(category => category.axis === 'platform' && category.count >= 3).slice(0, 12).map(({ axis: _axis, ...category }) => ({ ...category, categoryIds: [category.id], preview: [] }));
     const groups = [];
     for (const category of categories) groups.push({ ...category, categoryIds: [category.id], preview: (await this.catalogPage(kind, { categoryId: category.id }, 0, 12, false)).items });
+    perfMark('overview-groups', startedAt, { groups: groups.length }, 'vod');
     const recent = await this.catalogPage(kind, { recent: true }, 0, 18);
-    const result={ total: recent.total, groups, collections: groups, platforms, recent: recent.items, themes: categories.map(c => ({ ...c, categoryIds: [c.id] })), countries: [] };
+    const highlights = await this.highlights(kind, contentLanguage);
+    const result={ total: recent.total, groups, collections: groups, platforms, recent: recent.items, ...highlights, themes: categories.map(c => ({ ...c, categoryIds: [c.id] })), countries: [] };
+    perfMark('overview', startedAt, { groups: groups.length, added: highlights.added.items.length, rated: highlights.topRated.length, language: highlights.inLanguage?.items.length ?? 0 }, 'vod');
     const after=await db.getFirstAsync<{value:number}>('SELECT value FROM aggregation_presentation_clock WHERE id=1');
-    if(after?.value===clock?.value)await db.runAsync('INSERT INTO catalog_snapshots(cache_key,revision,payload) VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET revision=excluded.revision,payload=excluded.payload',cacheKey,version,JSON.stringify(result)).catch(()=>undefined);
+    if((after?.value??0)===clock)await db.runAsync('INSERT INTO catalog_snapshots(cache_key,revision,payload) VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET revision=excluded.revision,payload=excluded.payload',cacheKey,version,JSON.stringify(result)).catch(()=>undefined);
     return result;
+  }
+  /**
+   * The rows a viewer looks for first: what the provider added lately (this week, else this month),
+   * the best rated of the last ten years, and the latest in the viewer's language.
+   */
+  private async highlights(kind: 'movie' | 'series', contentLanguage: string | null) {
+    await ensureCatalogIndexes();
+    const db = await getDatabase();
+    const own = kind === 'movie' ? 'movies' : 'series';
+    const now = Date.now();
+    const pick = async (where: string, order: string, ...params: (string | number)[]) => {
+      // From the titles' indexes (date added, rating) to their sources, never the other way round.
+      const rows = await db.getAllAsync<{ id: string }>(`SELECT s.canonical_id AS id FROM ${own} m CROSS JOIN aggregation_sources s ON s.legacy_kind=? AND s.legacy_id=m.id AND s.available=1
+        WHERE ${where} ORDER BY ${order} LIMIT 120`, kind, ...params);
+      const ids = [...new Set(rows.map(row => row.id))].slice(0, 40);
+      return ids.length ? (await this.catalogPage(kind, { canonicalIds: ids }, 0, 18, false)).items : [];
+    };
+    // A date to come is a provider's mistake, not the latest addition.
+    const added = (days: number) => pick('m.added_at>=? AND m.added_at<=?', 'm.added_at DESC', new Date(now - days * DAY_MS).toISOString(), new Date(now + DAY_MS).toISOString());
+    let mark = Date.now();
+    let addedDays = 7, addedItems = await added(7);
+    if (addedItems.length < 6) { addedDays = 30; addedItems = await added(30); }
+    perfMark('overview-added', mark, { items: addedItems.length }, 'vod'); mark = Date.now();
+    const topRated = (await this.catalogPage(kind, { sort: 'rating', minRating: 7.5, minYear: new Date(now).getFullYear() - 10 }, 0, 18, false)).items;
+    perfMark('overview-rated', mark, { items: topRated.length }, 'vod'); mark = Date.now();
+    const inLanguage = contentLanguage ? { language: contentLanguage, items: (await this.catalogPage(kind, { language: contentLanguage, recent: true }, 0, 18, false)).items } : null;
+    perfMark('overview-language', mark, { items: inLanguage?.items.length ?? 0 }, 'vod');
+    return { added: { days: addedDays, items: addedItems }, topRated, inLanguage };
   }
   async ensure(): Promise<AggregationMetrics> {
     if (pending) return pending;
@@ -879,11 +962,12 @@ export class AggregationRepository {
    * Provider genre read after indexing (`get_vod_info` when a movie is opened): classifies its
    * identity now; the next indexing derives the same categories from the stored row.
    */
-  async applyProviderGenre(kind: 'movie' | 'series', legacyId: string, genre: string) {
+  async applyProviderGenre(kind: 'movie' | 'series', legacyId: string, genre: string, connection?: DB) {
     const raw: RawContent = { sourceId: '', playlistId: '', legacyKind: kind, legacyId, providerId: null, sourceKind: 'xtream', name: legacyId, category: '', genre, payload: {} };
     const ids = processBatch([raw], aggregationRules).contents[0]!.genres.filter(id => id !== 'other' && !id.startsWith('platform:'));
     if (!ids.length) return;
-    const db = await getDatabase();
+    // Inside a write transaction, its own connection (the main one would wait for it to end).
+    const db = connection ?? await getDatabase();
     const source = await db.getFirstAsync<{ canonical_id: string; personal: string | null }>(`SELECT s.canonical_id,o.value_json AS personal FROM aggregation_sources s
       LEFT JOIN canonical_overrides o ON o.canonical_id=s.canonical_id WHERE s.legacy_kind=? AND s.legacy_id=? LIMIT 1`, kind, legacyId);
     // Categories chosen by the user stay as they are.

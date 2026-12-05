@@ -36,6 +36,7 @@ import { CopyNotice } from '../components/CopyNotice';
 import { LiveFailurePanel } from '../components/LiveFailurePanel';
 import { accountBlocksPlayback, liveFailureReason, type PlaybackProblem } from '../services/playerDiagnostics';
 import { perfMark } from '../services/perfMarkers';
+import { playbackPresence } from '../services/playbackPresence';
 
 const repository = new SQLiteChannelRepository();
 const epgRepository = new EpgRepository();
@@ -55,6 +56,8 @@ function stationFromChannel(channel: Channel) {
 
 export function PlayerScreen() {
   const { language, tx } = useI18n();
+  // Background reads of movie details wait while a channel plays.
+  useEffect(() => playbackPresence.begin(), []);
   const router = useRouter();
   const { channelId } = useLocalSearchParams<{ channelId: string }>();
   // The addresses of the channel being watched, the one playing and how far recovery went.

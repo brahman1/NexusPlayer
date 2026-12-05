@@ -58,6 +58,10 @@ export interface Movie {
   backdropUrl: string | null;
   addedAt: string | null;
   isFavorite: boolean;
+  /** From the movie's own page at the provider, once read: a few names, the director, the length. */
+  cast?: string | null;
+  director?: string | null;
+  durationSeconds?: number | null;
 }
 
 export interface Series {

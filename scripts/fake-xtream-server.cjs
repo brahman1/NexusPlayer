@@ -9,7 +9,9 @@
 //                                                   what they were sending is cut
 //   /__test/fail?vod=2252956                        these movies or episodes (or `all`) answer 404
 //   /__test/account?exp_days=5&max=1&status=Expired&active=1  what the account call answers
-//   /__test/stats   media connections opened, and the most open at once      /__test/reset
+//   /__test/stats   media connections opened, the most open at once, movie details asked and the
+//                   shortest gap between two of them                         /__test/reset
+// Movie details (`get_vod_info`) are made up from the movie list: test data, not the provider's.
 const http = require('node:http');
 const { catalog } = require('./synthetic-xtream-catalog.cjs');
 const [scale = '1', port = '8099'] = process.argv.slice(2);
@@ -48,8 +50,27 @@ async function sendGuide(response) {
 }
 const media = require('node:path').resolve(__dirname, '..', '.tmp-tests', 'media');
 const fsx = require('node:fs');
-const test = { live: new Set(), vod: new Set(), formats: new Set(), mode: '404', account: {}, opened: 0, open: 0, mostOpen: 0 };
-const resetTest = () => Object.assign(test, { live: new Set(), vod: new Set(), formats: new Set(), mode: '404', account: {}, opened: 0, open: 0, mostOpen: 0 });
+const test = { live: new Set(), vod: new Set(), formats: new Set(), mode: '404', account: {}, opened: 0, open: 0, mostOpen: 0, details: 0, lastDetailsAt: 0, shortestGap: null };
+const resetTest = () => Object.assign(test, { live: new Set(), vod: new Set(), formats: new Set(), mode: '404', account: {}, opened: 0, open: 0, mostOpen: 0, details: 0, lastDetailsAt: 0, shortestGap: null });
+const movies = new Map(data.vodStreams.map((item) => [String(item.stream_id), item]));
+const GENRES = ['Action', 'Comédie', 'Drame', 'Thriller', 'Animation', 'Documentaire', 'Science-Fiction', 'Horreur', 'Romance', 'Aventure'];
+/** Details like a provider's `get_vod_info`, made up from the movie list. */
+function vodInfo(id) {
+  const movie = movies.get(String(id));
+  if (!movie) return { info: [], movie_data: {} };
+  const seed = Number(movie.stream_id) || 0;
+  const minutes = 80 + (seed % 70);
+  const year = /\((\d{4})\)/.exec(movie.name)?.[1];
+  return {
+    info: {
+      name: movie.name, plot: `Synopsis de test pour « ${movie.name} ».`, genre: `${GENRES[seed % GENRES.length]}, ${GENRES[(seed >> 3) % GENRES.length]}`,
+      cast: `Acteur ${seed % 97}, Actrice ${seed % 89}, Acteur ${seed % 83}`, director: `Réalisatrice ${seed % 61}`,
+      duration_secs: minutes * 60, duration: `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}:00`,
+      releasedate: year ? `${year}-06-01` : '', rating: movie.rating ?? '', backdrop_path: [], country: 'France',
+    },
+    movie_data: { stream_id: movie.stream_id, name: movie.name, container_extension: movie.container_extension },
+  };
+}
 function accountBody() {
   const { exp_days = '300', max = '1', status = 'Active', active } = test.account;
   const now = Math.floor(Date.now() / 1000);
@@ -107,7 +128,7 @@ function serveMedia(request, response, url) {
 function control(response, url) {
   const answer = (body) => { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify(body)); };
   if (url.pathname === '/__test/reset') { resetTest(); return answer({ ok: true }); }
-  if (url.pathname === '/__test/stats') return answer({ opened: test.opened, open: test.open, mostOpen: test.mostOpen });
+  if (url.pathname === '/__test/stats') return answer({ opened: test.opened, open: test.open, mostOpen: test.mostOpen, details: test.details, shortestGap: test.shortestGap });
   if (url.pathname === '/__test/account') { test.account = Object.fromEntries(url.searchParams); return answer(accountBody()); }
   if (url.pathname === '/__test/fail') {
     const list = (name) => new Set((url.searchParams.get(name) ?? '').split(',').filter(Boolean));
@@ -132,6 +153,12 @@ http.createServer((request, response) => {
   const action = url.searchParams.get('action');
   console.log(`${new Date().toISOString()} ${action ?? 'account'}`);
   if (!action) return send(200, Buffer.from(JSON.stringify(accountBody())));
+  if (action === 'get_vod_info') {
+    const now = Date.now();
+    if (test.lastDetailsAt) test.shortestGap = Math.min(test.shortestGap ?? Infinity, now - test.lastDetailsAt);
+    test.details++; test.lastDetailsAt = now;
+    return send(200, Buffer.from(JSON.stringify(vodInfo(url.searchParams.get('vod_id')))));
+  }
   const body = cache.get(action);
   return body ? send(200, body) : send(200, Buffer.from('[]'));
 }).listen(Number(port), '127.0.0.1', () => console.log(`Fake Xtream on http://127.0.0.1:${port} (scale ${scale}; ${[...cache.values()].reduce((n, b) => n + b.length, 0) >> 20} MB)`));

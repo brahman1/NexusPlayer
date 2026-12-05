@@ -16,6 +16,7 @@ import { invalidateCatalogData } from './catalogInvalidation';
 import { perfMark } from './perfMarkers';
 import { syncXtreamGuides } from './xtreamGuide';
 import { aggregationRepository, retainProviderPayload } from '../repositories/AggregationRepository';
+import { movieDetails, type MovieDetails } from '../repositories/movieDetails';
 
 type XtreamAccess = { endpoint: string; credentials: XtreamCredentials };
 const xtreamAccessCache = new Map<string, Promise<XtreamAccess>>();
@@ -168,25 +169,30 @@ export function prefetchXtreamMedia(playlistId: string, marker: string) {
 }
 
 /**
- * Genre, plot, rating and backdrop of an Xtream movie, read from `get_vod_info` the first time it is
- * opened (the movie list has none). One request per movie: `genre` NULL means "never fetched".
- * The genre classifies the movie at once; the next indexing derives the same from the stored row.
+ * Genre, plot, rating, cast and length of an Xtream movie, read from `get_vod_info` (the movie list has
+ * none). One request per movie: `genre` NULL means "never read". Null when there is nothing to read:
+ * not an Xtream movie, already read, or no credentials on this device. Network failures throw.
+ */
+export async function fetchXtreamMovieDetails(movieId: string): Promise<MovieDetails | null> {
+  const database = await getDatabase();
+  const movie = await database.getFirstAsync<{ playlist_id: string; stream_url: string; genre: string | null }>('SELECT playlist_id, stream_url, genre FROM movies WHERE id = ?', movieId);
+  const vodId = movie?.stream_url.match(/^xtream:\/\/movie\/(\d+)/)?.[1];
+  if (!movie || movie.genre !== null || !vodId) return null;
+  const access = await loadXtreamAccess(movie.playlist_id).catch(() => null);
+  if (!access) return null;
+  return { movieId, info: await fetchXtreamVodInfo(access.endpoint, access.credentials, vodId) };
+}
+
+/**
+ * The details of a movie opened by the viewer. The genre classifies it at once; the catalog rows
+ * show it after the next revision (`movieDetails.publish`), the page itself reads it again.
  */
 export async function syncXtreamMovieDetails(movieId: string) {
-  const database = await getDatabase();
-  const movie = await database.getFirstAsync<{ playlist_id: string; stream_url: string; genre: string | null; endpoint: string }>(
-    'SELECT m.playlist_id, m.stream_url, m.genre, p.endpoint FROM movies m JOIN playlists p ON p.id = m.playlist_id WHERE m.id = ?', movieId);
-  const vodId = movie?.stream_url.match(/^xtream:\/\/movie\/(\d+)/)?.[1];
-  if (!movie || movie.genre !== null || !vodId) return false;
-  const credentials = await loadCredentials(movie.playlist_id);
-  if (!credentials || !('username' in credentials)) return false;
-  const info = await fetchXtreamVodInfo(movie.endpoint, credentials, vodId);
-  await database.runAsync(`UPDATE movies SET genre = ?, plot = COALESCE(NULLIF(plot, ''), ?), rating = COALESCE(rating, ?),
-    backdrop_url = COALESCE(backdrop_url, ?), release_year = COALESCE(release_year, ?) WHERE id = ?`,
-    info?.genre ?? '', info?.plot ?? null, info?.rating ?? null, info?.backdropUrl ?? null, info?.year ?? null, movieId);
-  if (info?.genre) await aggregationRepository.applyProviderGenre('movie', movieId, info.genre);
-  invalidateCatalogData();
-  return Boolean(info);
+  const details = await fetchXtreamMovieDetails(movieId);
+  if (!details) return false;
+  await movieDetails.save([details]);
+  void movieDetails.publish().catch(() => undefined);
+  return Boolean(details.info);
 }
 
 export async function syncXtreamSeriesEpisodes(seriesId: string) {

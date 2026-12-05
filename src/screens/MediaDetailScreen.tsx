@@ -13,7 +13,7 @@ import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { prefetchXtreamMedia, syncXtreamMovieDetails, syncXtreamSeriesEpisodes } from '../services/xtreamImportService';
 import { versionLabel } from '../services/mediaCopies';
-import { plausibleYear } from '../services/homeFeed';
+import { plausibleYear, runtimeLabel } from '../services/homeFeed';
 import { colors, gradients, layout, radii, spacing, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import type { Movie, Series } from '../types/domain';
@@ -143,7 +143,10 @@ export function MediaDetailScreen() {
   const visibleEpisodes = selectedSeason === null ? episodes : episodes.filter((episode) => episode.season_number === selectedSeason);
   const genres = item.genre?.split(/[,/]/).map((part) => part.trim()).filter(Boolean).slice(0, 3).join(', ');
   const counts = kind === 'series' && episodes.length > 0 ? [seasons.length > 1 ? tx(`${seasons.length} saisons`, `${seasons.length} seasons`) : null, tx(`${episodes.length} épisodes`, `${episodes.length} episodes`)].filter(Boolean).join(' · ') : null;
-  const metadata = [plausibleYear(item.releaseYear), genres, item.rating ? `★ ${item.rating.toFixed(1)}` : null, counts].filter(Boolean).map(String);
+  const film = kind === 'movie' ? item as Movie : null;
+  const metadata = [plausibleYear(item.releaseYear), runtimeLabel(film?.durationSeconds), genres, item.rating ? `★ ${item.rating.toFixed(1)}` : null, counts].filter(Boolean).map(String);
+  // Who is in it and who made it: what a viewer checks before choosing a film.
+  const credits = [film?.cast ? tx(`Avec ${film.cast}`, `Starring ${film.cast}`) : null, film?.director ? tx(`Réalisation : ${film.director}`, `Directed by ${film.director}`) : null].filter(Boolean).join('  ·  ');
   const gutter = compact ? 20 : spacing.xl;
   const posterWidth = Platform.isTV ? 220 : 200;
 
@@ -158,6 +161,7 @@ export function MediaDetailScreen() {
           <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, compact && styles.titleCompact]}>{item.name}</Text>
           {metadata.length > 0 && <Text numberOfLines={1} style={styles.meta}>{metadata.join('  ·  ')}</Text>}
           <Text numberOfLines={compact ? 5 : 4} style={styles.plot}>{item.plot ?? tx('La source ne fournit pas de résumé pour ce titre.', 'The source does not supply a summary for this title.')}</Text>
+          {!!credits && <Text numberOfLines={2} style={styles.credits}>{credits}</Text>}
           <View style={[styles.actions, compact && styles.actionsCompact]}>
             {canPlay && <ActionButton autoFocus icon="play" label={playLabel} onPress={play} style={compact && styles.actionCompact} />}
             <ActionButton autoFocus={!canPlay} icon={favorite ? 'checkmark' : 'add'} label={favorite ? tx('Dans Ma liste', 'In My list') : tx('Ma liste', 'My list')} onPress={() => void setFavorite()} style={compact && styles.actionCompact} variant="secondary" />
@@ -216,6 +220,7 @@ const styles = StyleSheet.create({
   titleCompact: { fontSize: 30, lineHeight: 35 },
   meta: { color: colors.text, fontSize: textScale.label, fontWeight: '600' },
   plot: { color: colors.textMuted, fontSize: textScale.body, lineHeight: textScale.body * 1.45 },
+  credits: { color: colors.textMuted, fontSize: textScale.label, lineHeight: textScale.label * 1.4 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.xs },
   actionsCompact: { flexDirection: 'column' },
   actionCompact: { justifyContent: 'center', width: '100%' },

@@ -57,11 +57,16 @@ describe('Xtream client', () => {
 
   it('reads movie details from get_vod_info and ignores unsafe values', async () => {
     const fetcher = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ info: { genre: 'Drame / Crime', plot: ' Plot ', rating: '7.4',
-      releasedate: '2019-05-01', backdrop_path: ['https://img.example/b.jpg'] } })));
-    await expect(fetchXtreamVodInfo('https://example.test', credentials, '9')).resolves.toEqual({ genre: 'Drame / Crime', plot: 'Plot', rating: 7.4, year: 2019, backdropUrl: 'https://img.example/b.jpg' });
+      releasedate: '2019-05-01', backdrop_path: ['https://img.example/b.jpg'], cast: 'A, B,C, D, E, F, G, H', director: 'Réalisatrice', duration: '01:52:00' } })));
+    await expect(fetchXtreamVodInfo('https://example.test', credentials, '9')).resolves.toEqual({ genre: 'Drame / Crime', plot: 'Plot', rating: 7.4, year: 2019, backdropUrl: 'https://img.example/b.jpg',
+      cast: 'A, B, C, D, E, F', director: 'Réalisatrice', durationSeconds: 6720 });
     expect(String(fetcher.mock.calls[0]?.[0])).toContain('action=get_vod_info');
     fetcher.mockResolvedValue(new Response(JSON.stringify({ info: { rating: 'n/a', backdrop_path: 'javascript:x', releasedate: 'soon' } })));
-    await expect(fetchXtreamVodInfo('https://example.test', credentials, '9')).resolves.toEqual({ genre: null, plot: null, rating: null, year: null, backdropUrl: null });
+    await expect(fetchXtreamVodInfo('https://example.test', credentials, '9')).resolves.toEqual({ genre: null, plot: null, rating: null, year: null, backdropUrl: null, cast: null, director: null, durationSeconds: null });
+    fetcher.mockResolvedValue(new Response(JSON.stringify({ info: { duration_secs: '5400', duration: 'n/a', actors: 'X' } })));
+    await expect(fetchXtreamVodInfo('https://example.test', credentials, '9')).resolves.toMatchObject({ cast: 'X', durationSeconds: 5400 });
+    fetcher.mockResolvedValue(new Response(JSON.stringify({ info: { duration: '95 min' } })));
+    await expect(fetchXtreamVodInfo('https://example.test', credentials, '9')).resolves.toMatchObject({ durationSeconds: 5700 });
     fetcher.mockResolvedValue(new Response(JSON.stringify([])));
     await expect(fetchXtreamVodInfo('https://example.test', credentials, '9')).resolves.toBeNull();
   });

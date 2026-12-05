@@ -5,10 +5,12 @@ import { Text } from '../components/NexusText';
 import { MediaPoster, SeeAllCard } from '../components/MediaCards';
 import { ActionButton, ContentRail, EmptyState, FilterChip, LoadingSkeleton } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
-import { cachedOverview, CatalogRepository, staleOverview, type CatalogCard, type CatalogFilter, type CatalogGroup, type CatalogKind, type CatalogOverview } from '../repositories/CatalogRepository';
+import { cachedOverview, CatalogRepository, staleOverview, subscribeOverviewRebuilt, type CatalogCard, type CatalogFilter, type CatalogGroup, type CatalogKind, type CatalogOverview, type CatalogSort } from '../repositories/CatalogRepository';
+import { localizedLanguageName } from '../services/channelPresentation';
 import { WatchProgressRepository, type ContinueWatchingItem } from '../repositories/WatchProgressRepository';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
-import { plausibleYear } from '../services/homeFeed';
+import { plausibleYear, runtimeLabel } from '../services/homeFeed';
+import { vodEnrichment } from '../services/vodEnrichment';
 import { colors, layout, radii, spacing, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { preferences } from '../storage/preferences';
@@ -24,6 +26,18 @@ const PAGE_SIZE = 48;
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 type Browse = { title: string; filter: CatalogFilter };
 
+/** A card with the details read for its movie since the rows were built (plot, genre, length). */
+function withDetails(item: CatalogCard) {
+  const info = vodEnrichment.known(item.id);
+  if (!info) return { item, runtime: null };
+  return { item: { ...item, plot: item.plot ?? info.plot, rating: item.rating ?? info.rating, year: item.year ?? info.year, genre: item.genre ?? (info.genre || null) }, runtime: runtimeLabel(info.durationSeconds) };
+}
+/** The titles a row shows from the focused one on: their details are read first. */
+const around = (row: readonly CatalogCard[], item: CatalogCard) => { const at = Math.max(0, row.findIndex((card) => card.id === item.id)); return row.slice(at, at + 5).map((card) => card.id); };
+
+/** Titles the provider added in the last `days` days, latest first. */
+const addedFilter = (days: number): CatalogFilter => ({ addedSince: new Date(Date.now() - days * 86_400_000).toISOString(), sort: 'added' });
+
 const cardMeta = (item: CatalogCard) => [plausibleYear(item.year), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter(Boolean).join(' · ');
 
 function Poster({ item, width, kind, onFocus }: { item: CatalogCard; width: number; kind: CatalogKind; onFocus?: (item: CatalogCard) => void }) {
@@ -37,13 +51,13 @@ function Poster({ item, width, kind, onFocus }: { item: CatalogCard; width: numb
     onPress={() => { if (item.available !== 0) router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: item.id } }); }} title={item.name} width={width} />;
 }
 
-const CategoryRail = memo(function CategoryRail({ group, kind, width, onBrowse, onFocusCard }: { group: CatalogGroup; kind: CatalogKind; width: number; onBrowse: (browse: Browse) => void; onFocusCard: (item: CatalogCard) => void }) {
+const CategoryRail = memo(function CategoryRail({ group, kind, width, onBrowse, onFocusCard }: { group: CatalogGroup; kind: CatalogKind; width: number; onBrowse: (browse: Browse) => void; onFocusCard: (item: CatalogCard, row: readonly CatalogCard[]) => void }) {
   const { tx } = useI18n();
   const browse = () => onBrowse({ title: group.name, filter: { categoryIds: group.categoryIds } });
   return <ContentRail data={group.preview} keyExtractor={(item) => item.id} title={group.name}
     subtitle={group.preferred ? tx(`Pour vous · ${group.count} titres`, `For you · ${group.count} titles`) : tx(`${group.count} titres`, `${group.count} titles`)}
     footer={group.count > group.preview.length ? <SeeAllCard detail={group.name} label={tx(`Voir les ${group.count} titres`, `See all ${group.count} titles`)} onPress={browse} width={width} /> : null}
-    renderItem={({ item }) => <Poster item={item} kind={kind} onFocus={onFocusCard} width={width} />} />;
+    renderItem={({ item }) => <Poster item={item} kind={kind} onFocus={(card) => onFocusCard(card, group.preview)} width={width} />} />;
 });
 
 function CatalogGrid({ kind, filter, columns, width }: { kind: CatalogKind; filter: CatalogFilter; columns: number; width: number }) {
@@ -103,10 +117,15 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
   const [continuing, setContinuing] = useState<ContinueWatchingItem[]>([]);
   const [query, setQuery] = useState('');
   const [browse, setBrowse] = useState<Browse | null>(null);
+  // The order chosen on the grid, for the selection it was chosen on: a new one starts from its own order.
+  const [sorted, setSorted] = useState<{ browse: Browse | null; sort: CatalogSort } | null>(null);
+  const sort = sorted && sorted.browse === browse ? sorted.sort : null;
   const [tools, setTools] = useState(false);
   const [error, setError] = useState(false);
   const [focused, setFocused] = useState<HomeFeature | null>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The card the featured title shows, so details read for it a moment later show at once.
+  const featured = useRef<CatalogCard | null>(null);
   const list = useRef<FlatList<CatalogGroup>>(null);
   const { anchor, reveal } = useFocusReveal(list);
   useEffect(() => () => { if (focusTimer.current) clearTimeout(focusTimer.current); }, []);
@@ -123,31 +142,46 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
         ]);
         if (!active || request !== generation) return;
         setOverview(catalog); setRevision(version); setFavorites(saved.items);
+        // What the screen shows on arrival is read first: the featured title, the newest, the first rows.
+        if (kind === 'movie') vodEnrichment.want([...catalog.recent.slice(0, 8), ...(preferences.getShowRawCategories() ? catalog.groups : catalog.collections).slice(0, 2).flatMap((group) => group.preview.slice(0, 6))]
+          .filter((card) => card.available !== 0 && !card.plot).map((card) => card.id));
         setContinuing(progress.filter((entry) => entry.mediaKind === (kind === 'movie' ? 'movie' : 'episode')));
         setError(false);
       } catch { if (active && request === generation) setError(true); }
     };
     void refresh();
     const unsubscribe = subscribeCatalogInvalidation(() => { void refresh(); });
-    return () => { active = false; unsubscribe(); };
+    // Rows shown from an older snapshot are replaced in place once rebuilt (same revision: no remount).
+    const unsubscribeRebuilt = subscribeOverviewRebuilt(() => { void refresh(); });
+    return () => { active = false; unsubscribe(); unsubscribeRebuilt(); };
   }, [kind, language]));
 
-  const filter = useMemo(() => ({ ...browse?.filter, query: query.trim() }), [browse, query]);
+  const filter = useMemo(() => ({ ...browse?.filter, query: query.trim(), ...(sort ? { sort } : {}) }), [browse, query, sort]);
+  const order = sort ?? browse?.filter.sort ?? (browse?.filter.recent ? 'recent' : 'title');
   const selectBrowse = useCallback((next: Browse) => setBrowse(next), []);
   const showGrid = Boolean(browse || query.trim());
   const openMedia = useCallback((id: string) => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id } }), [kind, router]);
   const eyebrow = kind === 'movie' ? tx('FILM', 'MOVIE') : tx('SÉRIE', 'SERIES');
-  const cardFeature = useCallback((item: CatalogCard, label: string): HomeFeature => ({
+  const cardFeature = useCallback((card: CatalogCard, label: string): HomeFeature => { const { item, runtime } = withDetails(card); return {
     key: `${kind}:${item.id}`, eyebrow: label, title: item.name, note: item.plot, imageUrl: item.posterUrl ?? item.backdropUrl,
-    meta: [plausibleYear(item.year), item.genre?.split(/[,/]/).slice(0, 2).map((part) => part.trim()).filter(Boolean).join(', '), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter((part): part is string | number => Boolean(part)).map(String),
+    meta: [plausibleYear(item.year), runtime, item.genre?.split(/[,/]/).slice(0, 2).map((part) => part.trim()).filter(Boolean).join(', '), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter((part): part is string | number => Boolean(part)).map(String),
     primary: kind === 'movie' ? { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => router.push({ pathname: '/watch/movie/[id]', params: { id: item.id } }) } : { label: tx('Voir les épisodes', 'See episodes'), icon: 'albums-outline', onPress: () => openMedia(item.id) },
     secondary: kind === 'movie' ? { label: tx('Plus d’infos', 'More info'), icon: 'information-circle-outline', onPress: () => openMedia(item.id) } : undefined,
-  }), [kind, openMedia, router, tx]);
+  }; }, [kind, openMedia, router, tx]);
   // The featured title follows the focus after a short pause, so moving fast along a row does not load every artwork.
-  const follow = useCallback((item: CatalogCard) => {
+  const follow = useCallback((item: CatalogCard, row?: readonly CatalogCard[]) => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
-    focusTimer.current = setTimeout(() => setFocused(cardFeature(item, eyebrow)), 140);
-  }, [cardFeature, eyebrow]);
+    focusTimer.current = setTimeout(() => {
+      featured.current = item;
+      setFocused(cardFeature(item, eyebrow));
+      if (kind === 'movie' && item.available !== 0) vodEnrichment.want(row ? around(row, item) : [item.id]);
+    }, 140);
+  }, [cardFeature, eyebrow, kind]);
+  // Details read for the featured movie show without moving the focus or rebuilding the rows.
+  useEffect(() => kind !== 'movie' ? undefined : vodEnrichment.subscribe((saved) => {
+    const card = featured.current;
+    if (card && saved.some((entry) => entry.movieId === card.id)) setFocused(cardFeature(card, eyebrow));
+  }), [cardFeature, eyebrow, kind]);
   const resumeFeature = (item: ContinueWatchingItem): HomeFeature => ({
     key: `resume:${item.mediaKind}:${item.mediaId}`, eyebrow: item.upNext ? tx('ÉPISODE SUIVANT', 'NEXT EPISODE') : tx('REPRENDRE', 'RESUME'), title: item.title,
     meta: item.subtitle ? [item.subtitle] : [], imageUrl: item.imageUrl, progress: !item.upNext && item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined,
@@ -163,6 +197,15 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
   const editorialGroups = preferences.getShowRawCategories() ? overview?.groups ?? [] : overview?.collections ?? [];
   const preferredCategoryIds = overview?.groups.filter((group) => group.preferred).flatMap((group) => group.categoryIds) ?? [];
   const recentTitle = kind === 'movie' ? tx('À l’affiche', 'Now showing') : tx('Nouveautés', 'New arrivals');
+  const addedDays = overview?.added?.days ?? 7;
+  const addedTitle = kind === 'movie' ? (addedDays <= 7 ? tx('Ajoutés cette semaine', 'Added this week') : tx('Ajoutés ce mois-ci', 'Added this month'))
+    : (addedDays <= 7 ? tx('Mises à jour cette semaine', 'Updated this week') : tx('Mises à jour ce mois-ci', 'Updated this month'));
+  const spoken = overview?.inLanguage ? localizedLanguageName(overview.inLanguage.language, language === 'en' ? 'en' : 'fr') : '';
+  const languageTitle = tx(`En ${spoken.toLowerCase()}`, `In ${spoken}`);
+  const ratedTitle = tx('Les mieux notés', 'Top rated');
+  const highlight = (title: string, items: CatalogCard[] | undefined, filter: () => CatalogFilter, subtitle?: string) => !!items?.length && <ContentRail title={title} subtitle={subtitle} data={items} keyExtractor={(item) => item.id}
+    footer={<SeeAllCard label={tx('Tout voir', 'See all')} onPress={() => setBrowse({ title, filter: filter() })} width={railWidth} />}
+    renderItem={({ item }) => <Poster item={item} kind={kind} onFocus={(card) => follow(card, items)} width={railWidth} />} />;
   const allTitles = () => setBrowse({ title: tx('Tous les titres', 'All titles'), filter: {} });
   const facetRow = (label: string, facets: CatalogOverview['themes']) => !!facets?.length && <RevealRow style={styles.facets}>
     <Text style={styles.facetLabel}>{label}</Text>
@@ -187,14 +230,17 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
     {error && <Text accessibilityRole="alert" style={styles.error}>{tx('Chargement impossible. Revenez sur cet onglet pour réessayer.', 'Unable to load. Return to this tab to try again.')}</Text>}
     {continuing.length > 0 && <ContentRail title={tx('Reprendre', 'Continue watching')} data={continuing} keyExtractor={(item) => `${item.mediaKind}:${item.mediaId}`}
       renderItem={({ item }) => <MediaPoster caption={!Platform.isTV} focusKey={`resume:${item.mediaId}`} imageUrl={item.imageUrl} meta={item.subtitle ?? tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}
-        onFocus={() => { if (focusTimer.current) clearTimeout(focusTimer.current); focusTimer.current = setTimeout(() => setFocused(resumeFeature(item)), 140); }}
+        onFocus={() => { if (focusTimer.current) clearTimeout(focusTimer.current); focusTimer.current = setTimeout(() => { featured.current = null; setFocused(resumeFeature(item)); }, 140); }}
         onPress={() => resume(item)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : 0} title={item.title} width={railWidth} />} />}
     {!!overview?.recent.length && <ContentRail title={recentTitle} data={overview.recent} keyExtractor={(item) => item.id}
       footer={<SeeAllCard label={tx('Toutes les nouveautés', 'All new titles')} onPress={() => setBrowse({ title: recentTitle, filter: { recent: true } })} width={railWidth} />}
-      renderItem={({ item }) => <Poster item={item} kind={kind} onFocus={follow} width={railWidth} />} />}
+      renderItem={({ item }) => <Poster item={item} kind={kind} onFocus={(card) => follow(card, overview.recent)} width={railWidth} />} />}
+    {highlight(addedTitle, overview?.added?.items, () => addedFilter(addedDays))}
     {favorites.length > 0 && <ContentRail title={tx('Ma liste', 'My list')} data={favorites} keyExtractor={(item) => item.id}
       footer={favorites.length >= 18 ? <SeeAllCard label={tx('Toute ma liste', 'All my list')} onPress={() => setBrowse({ title: tx('Ma liste', 'My list'), filter: { favorites: true } })} width={railWidth} /> : null}
-      renderItem={({ item }) => <Poster item={item} kind={kind} onFocus={follow} width={railWidth} />} />}
+      renderItem={({ item }) => <Poster item={item} kind={kind} onFocus={(card) => follow(card, favorites)} width={railWidth} />} />}
+    {overview?.inLanguage && highlight(languageTitle, overview.inLanguage.items, () => ({ language: overview.inLanguage!.language, sort: 'recent' }))}
+    {highlight(ratedTitle, overview?.topRated, () => ({ minRating: 7.5, minYear: new Date().getFullYear() - 10, sort: 'rating' }), tx('Notes de votre fournisseur, dix dernières années', 'Your provider’s ratings, last ten years'))}
     {!!overview?.platforms?.length && <RevealRow style={styles.section}><Text style={styles.railTitle}>{tx('Vos plateformes', 'Your platforms')}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontal}>{overview.platforms.map((platform) => <PlatformTile count={platform.count} key={platform.id} name={platform.name} onPress={() => setBrowse({ title: platform.name, filter: { categoryIds: platform.categoryIds } })} />)}</ScrollView></RevealRow>}
     {facetRow(tx('Genres et univers', 'Genres and interests'), overview?.themes)}
@@ -210,6 +256,9 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
       <View style={styles.toolbar}>
         <ActionButton autoFocus={Platform.isTV} icon="arrow-back" label={kind === 'movie' ? tx('Films', 'Movies') : tx('Séries', 'Series')} onPress={() => { setBrowse(null); setQuery(''); }} variant="secondary" />
         <Text numberOfLines={1} style={[styles.pageTitle, styles.gridTitle]}>{browse?.title ?? tx('Résultats de recherche', 'Search results')}</Text>
+        {/* A ranking (best rated) keeps its order; any other selection can be read latest first or A to Z. */}
+        {order !== 'rating' && ([['recent', tx('Récents', 'Latest')], ['title', tx('A à Z', 'A to Z')]] as const).map(([value, label]) =>
+          <FilterChip active={order === value || (value === 'recent' && order === 'added')} key={value} label={label} onPress={() => setSorted({ browse, sort: value })} />)}
         <TextInput accessibilityLabel={tx('Rechercher dans tout le catalogue', 'Search the entire catalog')} autoCorrect={false} placeholder={tx('Rechercher un titre…', 'Search for a title…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} onChangeText={setQuery} />
         <ActionButton icon="options-outline" label={tx('Filtres', 'Filters')} onPress={() => setTools(true)} variant="secondary" />
       </View>

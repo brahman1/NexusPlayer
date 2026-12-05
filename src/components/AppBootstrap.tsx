@@ -17,6 +17,7 @@ import { catalogParental } from '../storage/catalogParental';
 import { finishSourceRemovals } from '../repositories/sourceRemoval';
 import { syncXtreamGuides } from '../services/xtreamGuide';
 import { checkXtreamSubscriptions } from '../services/xtreamImportService';
+import { vodEnrichment } from '../services/vodEnrichment';
 
 type BootstrapStatus = 'loading' | 'ready' | 'error';
 
@@ -57,7 +58,10 @@ export function AppBootstrap({ children }: PropsWithChildren) {
       // Upgrades from a build without it: the live catalog's channel index is built once, in the background.
       void buildChannelIdentityIndex().catch(() => undefined);
       return runAutomaticSourceSync();
-    }).catch(() => undefined);
+    }).catch(() => undefined).finally(() => {
+      // Plot, genre and cast of the movies, read in the background once the catalog is in place.
+      vodEnrichment.start();
+    });
     const unsubscribe = subscribeCatalogInvalidation(() => { void aggregationRepository.ensure().catch(() => undefined); });
     const appStateSubscription: NativeEventSubscription = AppState.addEventListener(
       'change',

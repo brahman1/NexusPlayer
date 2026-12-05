@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 31;
+export const DATABASE_VERSION = 32;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -522,3 +522,36 @@ export const migrationV30 = 'SELECT 1;';
 
 // Development builds created this index at startup; aggregation reads the existing canonical index instead.
 export const migrationV31 = 'DROP INDEX IF EXISTS aggregation_unavailable;';
+
+// V32: movie details read from the provider (genre, plot, cast...) are written in groups while
+// `vod_enrichment.active` is set: the catalog revision then stays put. Each details write used to move
+// it, and the next aggregation pass read every title again (200,000 rows) for one changed movie. The
+// genre is applied to the movie's identity at once; the next pass a synchronization starts reads the
+// stored row like any other.
+// V32: movie details read from the provider in the background (`get_vod_info`). While they are
+// written (`vod_enrichment.active`, set inside the write transaction only) the revisions stay as they
+// are: one movie used to start a whole aggregation pass. The app moves them on later, once for many.
+// `list_signature` is what the provider's movie list said last, so a sync no longer takes details
+// read since then for a change and erases them. The index of movies still to read is built in the
+// background (`movieDetails.pending`): built here it held the first start after the update for 10 s.
+export const migrationV32 = `
+  CREATE TABLE IF NOT EXISTS vod_enrichment (id INTEGER PRIMARY KEY CHECK(id = 1), active INTEGER NOT NULL DEFAULT 0);
+  INSERT OR IGNORE INTO vod_enrichment(id, active) VALUES (1, 0);
+  DROP TRIGGER IF EXISTS movie_metadata;
+  CREATE TRIGGER movie_metadata AFTER UPDATE OF name, category_id, genre, release_year, added_at, poster_url, backdrop_url, plot, rating ON movies
+  WHEN (SELECT active FROM vod_enrichment WHERE id = 1) = 0
+  BEGIN UPDATE catalog_revision SET value = value + 1 WHERE id = 1; END;
+  DROP TRIGGER IF EXISTS vod_movie_metadata;
+  CREATE TRIGGER vod_movie_metadata AFTER UPDATE ON movies
+  WHEN (OLD.name IS NOT NEW.name OR OLD.display_name IS NOT NEW.display_name OR OLD.sort_name IS NOT NEW.sort_name
+    OR OLD.category_id IS NOT NEW.category_id OR OLD.playlist_id IS NOT NEW.playlist_id OR OLD.genre IS NOT NEW.genre
+    OR OLD.release_year IS NOT NEW.release_year OR OLD.added_at IS NOT NEW.added_at OR OLD.poster_url IS NOT NEW.poster_url
+    OR OLD.backdrop_url IS NOT NEW.backdrop_url OR OLD.plot IS NOT NEW.plot OR OLD.rating IS NOT NEW.rating)
+    AND (SELECT active FROM vod_enrichment WHERE id = 1) = 0
+  BEGIN UPDATE vod_catalog_revision SET value = value + 1 WHERE id = 1; END;
+  ALTER TABLE movies ADD COLUMN cast_names TEXT;
+  ALTER TABLE movies ADD COLUMN director TEXT;
+  ALTER TABLE movies ADD COLUMN duration_seconds INTEGER;
+  ALTER TABLE movies ADD COLUMN list_signature TEXT;
+`;
+

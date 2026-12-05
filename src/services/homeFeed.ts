@@ -61,3 +61,10 @@ export function airedShare(slot: { startsAt: string; endsAt: string }, now: numb
 export function plausibleYear(year: number | null | undefined, now = new Date()) {
   return year && year >= 1888 && year <= now.getFullYear() + 1 ? year : null;
 }
+
+/** A movie's length as viewers read it: `1 h 52`, `47 min`; nothing when unknown or implausible. */
+export function runtimeLabel(seconds: number | null | undefined) {
+  if (!seconds || seconds < 60 || seconds > 12 * 3600) return null;
+  const minutes = Math.round(seconds / 60);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
+}

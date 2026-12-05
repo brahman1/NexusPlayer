@@ -16,12 +16,14 @@ import { aggregationRepository } from '../repositories/AggregationRepository';
 import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
 import { useCopyFailover } from '../hooks/useCopyFailover';
 import { CopyNotice } from '../components/CopyNotice';
+import { playbackPresence } from '../services/playbackPresence';
 
 const discovery = new DiscoveryRepository();
 const progressRepository = new WatchProgressRepository();
 
 export function MoviePlayerScreen() {
   const { tx } = useI18n();
+  useEffect(() => playbackPresence.begin(), []);
   const { id } = useLocalSearchParams<{ id: string }>();
   const parentalBlocked=useCatalogPlaybackAccess('movie',id);
   const [media, setMedia] = useState<{ id: string; name: string; resumeSeconds: number; uri: string } | null>(null);
