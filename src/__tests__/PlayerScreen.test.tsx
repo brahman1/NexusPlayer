@@ -21,7 +21,7 @@ jest.mock('../repositories/SQLiteChannelRepository');
 jest.mock('../storage/database', () => ({ getDatabase: jest.fn() }));
 jest.mock('../repositories/AggregationRepository',()=>({aggregationRepository:{canPlay:jest.fn().mockResolvedValue(true)}}));
 jest.mock('../repositories/EpgRepository', () => ({ EpgRepository: jest.fn().mockImplementation(() => ({ nowNext: jest.fn().mockResolvedValue([]) })) }));
-jest.mock('../services/xtreamImportService', () => ({ resolveXtreamChannelCandidates: jest.fn(async (channel) => [channel, { ...channel, streamUrl: 'https://example.test/live.ts' }]) }));
+jest.mock('../services/xtreamImportService', () => ({ diagnoseXtreamAccount: jest.fn(async () => ({ reachable: true, account: null })), resolveXtreamChannelCandidates: jest.fn(async (channel) => [channel, { ...channel, streamUrl: 'https://example.test/live.ts' }]) }));
 jest.mock('../services/playbackStrategy', () => ({ engineOrder: () => ['native', 'vlc'], alternateEngine: (engine: string) => engine === 'native' ? 'vlc' : 'native', playbackPreferenceKey: () => 'live', liveFormatOf: () => 'ts' }));
 jest.mock('../storage/preferences', () => ({ preferences: { getPlaybackEngine: () => null, setPlaybackEngine: jest.fn(), getLiveFormat: () => null, setLiveFormat: jest.fn(), setLastPlayingChannel: jest.fn(), getPreferredLanguages: () => ['fr'], getReduceMotion: () => false, onReduceMotionChange: () => () => undefined } }));
 

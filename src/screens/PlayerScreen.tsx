@@ -11,7 +11,7 @@ import { ActionButton } from '../components/NexusUI';
 import { SQLiteChannelRepository } from '../repositories/SQLiteChannelRepository';
 import { LiveCatalogRepository, staleLiveCatalog } from '../repositories/LiveCatalogRepository';
 import { EpgRepository } from '../repositories/EpgRepository';
-import { resolveXtreamChannelCandidates } from '../services/xtreamImportService';
+import { diagnoseXtreamAccount, resolveXtreamChannelCandidates } from '../services/xtreamImportService';
 import { engineOrder, liveFormatOf, playbackPreferenceKey } from '../services/playbackStrategy';
 import { initialLiveTuner, liveTuner, liveVersionLabel, nextLiveVersion, tunedChannel } from '../services/liveTuner';
 import { playbackRuntimePlatform } from '../services/runtimeDevice';
@@ -31,6 +31,8 @@ import { LiveChannelPanel, LiveZapBanner } from '../components/LiveZapping';
 import { zapNeighbour, zapScope } from '../services/liveSchedule';
 import { ZapBurst } from '../services/zapBurst';
 import { CopyNotice } from '../components/CopyNotice';
+import { LiveFailurePanel } from '../components/LiveFailurePanel';
+import { accountBlocksPlayback, liveFailureReason, type PlaybackProblem } from '../services/playerDiagnostics';
 import { perfMark } from '../services/perfMarkers';
 
 const repository = new SQLiteChannelRepository();
@@ -77,6 +79,8 @@ export function PlayerScreen() {
   // Versions of the channel tried since one last played: a dead version hands over to the next one.
   const triedVersions = useRef<{ station: string; ids: Set<string> } | null>(null);
   const [failover, setFailover] = useState<string | null>(null);
+  // Every version failed: why, once the provider was asked (null meanwhile), for this version.
+  const [gaveUp, setGaveUp] = useState<{ channel: string; problem: PlaybackProblem | null } | null>(null);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
@@ -208,7 +212,7 @@ export function PlayerScreen() {
     catch { setError(tx('Changement de chaîne impossible.', 'Unable to change channel.')); }
   }, [adjacent, channel, switchTo, tx]);
   const retryAutomatically = useCallback(() => tune({ type: 'reconnect' }), []);
-  const retryManually = useCallback(() => { triedVersions.current = null; setPlaybackProblem(false); tune({ type: 'retry' }); }, []);
+  const retryManually = useCallback(() => { triedVersions.current = null; setGaveUp(null); setPlaybackProblem(false); tune({ type: 'retry' }); }, []);
   const markRecovered = useCallback(() => {
     const tuned = tuning.current;
     if (tuned) {
@@ -236,22 +240,31 @@ export function PlayerScreen() {
     const name = classificationEvidence(current, 'name').origin === 'personal' ? station.name : livePlayerTitle(channel, language);
     return { ...station, name, variants, isFavorite: variants.some((variant) => variant.isFavorite) };
   }, [channel, favoriteOverrides, language, liveStations]);
-  // Every address and engine of this version failed: after a second, the next version of the channel opens.
+  // Every address and engine of this version failed. The provider's account is read at once: expired,
+  // blocked or every screen taken, no other version would play, so the reason shows without insisting.
+  // Otherwise, after a second, the next version of the channel opens; with none left, the reason shows.
   useEffect(() => {
     if (!tuner.exhausted || !channel || !currentStation) return;
     const tried = triedVersions.current?.station === currentStation.id ? triedVersions.current.ids : new Set<string>();
     tried.add(channel.id);
     triedVersions.current = { station: currentStation.id, ids: tried };
     const next = nextLiveVersion(currentStation, tried, (station) => bestLiveVariant(station, preferences.getPreferredLanguages(), connection.mode, liveCatalogPreferences.health()));
-    if (!next) return;
-    const failed = currentStation.variants.find((variant) => variant.id === channel.id);
-    const timer = setTimeout(() => {
+    let active = true;
+    const giveUp = (problem: PlaybackProblem | null) => { if (active) setGaveUp({ channel: channel.id, problem }); };
+    const diagnosis = diagnoseXtreamAccount(channel.playlistId);
+    const delay = new Promise((resolve) => setTimeout(resolve, next ? LIVE_FAILOVER_DELAY_MS : 0));
+    void delay.then(() => { if (!next) giveUp(null); });
+    void Promise.all([diagnosis, delay]).then(([{ reachable, account }]) => {
+      if (!active) return;
+      const reason = liveFailureReason(currentStation.name, account, reachable, tried.size);
+      if (!next || accountBlocksPlayback(account)) { giveUp(reason); return; }
+      const failed = currentStation.variants.find((variant) => variant.id === channel.id);
       const from = [currentStation.name, failed ? liveVersionLabel(currentStation, failed) : null].filter(Boolean).join(' ');
       const to = liveVersionLabel(currentStation, next);
       setFailover(tx(`${from} indisponible, passage en ${to}`, `${from} unavailable, switching to ${to}`));
       void openChannel(next.id).catch(() => undefined);
-    }, LIVE_FAILOVER_DELAY_MS);
-    return () => clearTimeout(timer);
+    });
+    return () => { active = false; };
   }, [channel, connection.mode, currentStation, openChannel, tuner.exhausted, tx]);
   useEffect(() => {
     if (!failover) return;
@@ -314,6 +327,7 @@ export function PlayerScreen() {
       behindLive={behindLive} onLive={goLive} onZap={zap} onChannels={zapStations.length > 1 ? () => setPanelOpen(true) : undefined} chromeSuppressed={panelOpen}
       overlay={<>
         {failover && <CopyNotice text={failover} />}
+        {tuner.exhausted && gaveUp?.channel === channel.id && <LiveFailurePanel problem={gaveUp.problem} onRetry={retryManually} onNext={zapStations.length > 1 ? () => zap(1) : undefined} onBack={goBack} />}
         {fullscreen && <>
           {banner && !panelOpen && <LiveZapBanner position={bannerPosition} station={banner} total={zapStations.length} />}
           {panelOpen && currentStation && <LiveChannelPanel currentId={currentStation.id} onPlay={pickFromPanel} stations={zapStations} title={panelTitle} />}

@@ -6,6 +6,7 @@ import { getDatabase } from '../storage/database';
 import { createId, stableId, xtreamId } from '../utils/ids';
 import { fetchXtreamCatalog, fetchXtreamSection, fetchXtreamSeriesEpisodes, fetchXtreamVodInfo, normalizeXtreamServer, readXtreamAccount, verifyXtreamAccount, XtreamAccountError, xtreamMediaUrl } from './xtreamClient';
 import { subscriptions } from '../storage/subscriptions';
+import type { SubscriptionStatus } from './subscriptionStatus';
 import { preferences } from '../storage/preferences';
 import { liveMarkerCandidates } from './playbackStrategy';
 import type { Channel, Playlist, XtreamCredentials } from '../types/domain';
@@ -239,4 +240,18 @@ export async function checkXtreamSubscriptions(now = Date.now()) {
       subscriptions.set(id, await readXtreamAccount(endpoint, credentials));
     } catch { /* offline or provider down: the last answer stays */ }
   }
+}
+
+/**
+ * Reads the account of a source right after its channels failed, to say why: expired, every screen
+ * taken, or provider unreachable. A source without Xtream account (M3U link) is not diagnosed.
+ */
+export async function diagnoseXtreamAccount(playlistId: string): Promise<{ reachable: boolean; account: SubscriptionStatus | null }> {
+  let access: XtreamAccess;
+  try { access = await loadXtreamAccess(playlistId); } catch { return { reachable: true, account: null }; }
+  try {
+    const account = await readXtreamAccount(access.endpoint, access.credentials);
+    subscriptions.set(playlistId, account);
+    return { reachable: true, account };
+  } catch { return { reachable: false, account: null }; }
 }

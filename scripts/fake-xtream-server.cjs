@@ -8,7 +8,7 @@
 //   /__test/fail?live=12,13&formats=ts&mode=hang   these channels (or `all`) fail: 404, or never answer;
 //                                                   what they were sending is cut
 //   /__test/fail?vod=2252956                        these movies or episodes (or `all`) answer 404
-//   /__test/account?exp_days=5&max=1&status=Expired  what the account call answers
+//   /__test/account?exp_days=5&max=1&status=Expired&active=1  what the account call answers
 //   /__test/stats   media connections opened, and the most open at once      /__test/reset
 const http = require('node:http');
 const { catalog } = require('./synthetic-xtream-catalog.cjs');
@@ -51,9 +51,9 @@ const fsx = require('node:fs');
 const test = { live: new Set(), vod: new Set(), formats: new Set(), mode: '404', account: {}, opened: 0, open: 0, mostOpen: 0 };
 const resetTest = () => Object.assign(test, { live: new Set(), vod: new Set(), formats: new Set(), mode: '404', account: {}, opened: 0, open: 0, mostOpen: 0 });
 function accountBody() {
-  const { exp_days = '300', max = '1', status = 'Active' } = test.account;
+  const { exp_days = '300', max = '1', status = 'Active', active } = test.account;
   const now = Math.floor(Date.now() / 1000);
-  return { user_info: { auth: 1, status, username: 'bench', exp_date: exp_days === 'null' ? null : String(now + Number(exp_days) * 86400), is_trial: '0', active_cons: String(test.open), max_connections: max, created_at: String(now - 30 * 86400) },
+  return { user_info: { auth: 1, status, username: 'bench', exp_date: exp_days === 'null' ? null : String(now + Number(exp_days) * 86400), is_trial: '0', active_cons: active ?? String(test.open), max_connections: max, created_at: String(now - 30 * 86400) },
     server_info: { url: 'localhost', port, timezone: 'Europe/Paris', timestamp_now: now, time_now: new Date().toISOString().slice(0, 19).replace('T', ' ') } };
 }
 // Live responses being sent, by channel id: a channel put out of order also loses its open streams.
