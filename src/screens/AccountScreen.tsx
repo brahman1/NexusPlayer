@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
 
-import { ActionButton, LoadingSkeleton, PageHeader, Panel, StatusBanner } from '../components/NexusUI';
+import { ActionButton, LoadingSkeleton, PageHeader, Panel, StatusBanner, useConfirm } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { useI18n } from '../i18n';
 import { configuredSubscriptionClient } from '../services/subscriptionClient';
@@ -17,6 +17,7 @@ const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 export function AccountScreen() {
   const { tx } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const [loading, setLoading] = useState(true);
   const [signedIn, setSignedIn] = useState(false);
   const [configured, setConfigured] = useState(false);
@@ -77,27 +78,25 @@ export function AccountScreen() {
     } finally { mutation.current = false; setBusy(false); }
   };
 
-  const disconnect = () => Alert.alert(
-    tx('Se déconnecter ?', 'Sign out?'),
-    tx('Les données locales resteront sur cet appareil. La synchronisation sera interrompue.', 'Local data will remain on this device. Sync will stop.'),
-    [
-      { style: 'cancel', text: tx('Annuler', 'Cancel') },
-      { style: 'destructive', text: tx('Se déconnecter', 'Sign out'), onPress: () => { void mutate(() => clearAccountSession()); } },
-    ],
-  );
+  const disconnect = () => confirm({
+    title: tx('Se déconnecter ?', 'Sign out?'),
+    message: tx('Les données locales resteront sur cet appareil. La synchronisation sera interrompue.', 'Local data will remain on this device. Sync will stop.'),
+    confirmLabel: tx('Se déconnecter', 'Sign out'),
+    destructive: true,
+    onConfirm: () => { void mutate(() => clearAccountSession()); },
+  });
 
-  const removeDevice = (device: RegisteredDevice) => Alert.alert(
-    tx('Retirer cet appareil ?', 'Remove this device?'),
-    device.label,
-    [
-      { style: 'cancel', text: tx('Annuler', 'Cancel') },
-      { style: 'destructive', text: tx('Retirer', 'Remove'), onPress: () => {
-        const client = configuredSubscriptionClient();
-        if (!client) return;
-        void mutate((signal) => client.removeDevice(device.id, signal));
-      } },
-    ],
-  );
+  const removeDevice = (device: RegisteredDevice) => confirm({
+    title: tx('Retirer cet appareil ?', 'Remove this device?'),
+    message: device.label,
+    confirmLabel: tx('Retirer', 'Remove'),
+    destructive: true,
+    onConfirm: () => {
+      const client = configuredSubscriptionClient();
+      if (!client) return;
+      void mutate((signal) => client.removeDevice(device.id, signal));
+    },
+  });
 
   const planName = (id: SubscriptionPlanId) => id === 'free' ? tx('Gratuit', 'Free') : id === 'premium' ? 'Premium' : id === 'family' ? 'Family' : tx('Local à vie', 'Local lifetime');
 
@@ -120,7 +119,7 @@ export function AccountScreen() {
       </View>
       {signedIn && <ActionButton disabled={busy} icon="log-out-outline" label={tx('Se déconnecter', 'Sign out')} variant="secondary" onPress={disconnect} />}
     </>}
-  </ScrollView></Screen>;
+  </ScrollView>{dialog}</Screen>;
 }
 
 const styles = StyleSheet.create({

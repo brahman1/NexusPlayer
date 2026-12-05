@@ -6,6 +6,7 @@ import { ActivityIndicator, Platform, ScrollView, StyleSheet, TextInput, useWind
 import { Text } from '../components/NexusText';
 
 import { FocusableCard } from '../components/FocusableCard';
+import { ActionButton } from '../components/NexusUI';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { Screen } from '../components/Screen';
 import { importM3uFromFile, importM3uFromUrl } from '../services/m3uImportService';
@@ -215,8 +216,8 @@ export function AddPlaylistScreen() {
             <Text style={styles.label}>{tx('Adresse M3U', 'M3U address')}</Text>
             <TextInput autoCapitalize="none" autoCorrect={false} editable={!busy} keyboardType="url" onChangeText={setUrl} onEndEditing={() => { if (url.trim()) void submitUrl(); }} onSubmitEditing={() => void submitUrl()} placeholder="https://exemple.com/playlist.m3u" placeholderTextColor={colors.textMuted} ref={urlInputRef} returnKeyType="go" style={styles.input} value={url} />
             <View style={[styles.actions, compact && styles.actionsCompact]}>
-              <PrimaryButton disabled={busy} label={tx('Importer', 'Import')} onPress={() => void submitUrl()} style={compact && styles.buttonCompact} />
-              <PrimaryButton disabled={busy} label={tx('Retour', 'Back')} onPress={() => setMode('chooser')} style={compact && styles.buttonCompact} />
+              <ActionButton disabled={busy} label={tx('Importer', 'Import')} onPress={() => void submitUrl()} style={compact && styles.buttonCompact} />
+              <ActionButton disabled={busy} label={tx('Retour', 'Back')} onPress={() => setMode('chooser')} style={compact && styles.buttonCompact} variant="secondary" />
             </View>
           </View>
         ) : (
@@ -230,8 +231,8 @@ export function AddPlaylistScreen() {
             <Text style={styles.label}>{tx('Mot de passe', 'Password')}</Text>
             <TextInput autoCapitalize="none" autoCorrect={false} editable={!busy} onChangeText={setPassword} onEndEditing={() => { if (password) void submitXtream(); }} onSubmitEditing={() => void submitXtream()} placeholder={tx('Mot de passe', 'Password')} placeholderTextColor={colors.textMuted} secureTextEntry style={styles.input} value={password} />
             <View style={[styles.actions, compact && styles.actionsCompact]}>
-              <PrimaryButton disabled={busy} label={tx('Connecter', 'Connect')} onPress={() => void submitXtream()} style={compact && styles.buttonCompact} />
-              <PrimaryButton disabled={busy} label={tx('Retour', 'Back')} onPress={() => setMode('chooser')} style={compact && styles.buttonCompact} />
+              <ActionButton disabled={busy} label={tx('Connecter', 'Connect')} onPress={() => void submitXtream()} style={compact && styles.buttonCompact} />
+              <ActionButton disabled={busy} label={tx('Retour', 'Back')} onPress={() => setMode('chooser')} style={compact && styles.buttonCompact} variant="secondary" />
             </View>
           </View>
         )}

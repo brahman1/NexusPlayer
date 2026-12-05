@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import type { PropsWithChildren, ReactNode } from 'react';
-import { FlatList, Platform, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useState, type PropsWithChildren, type ReactNode } from 'react';
+import { FlatList, Modal, Platform, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from './NexusText';
 
 import { colors, layout, radii, spacing, typography } from '../theme/tokens';
@@ -28,7 +28,30 @@ export function StatusBanner({ kind, title, detail }: { kind: 'success' | 'warni
 }
 
 export function EmptyState({ icon = 'albums-outline', title, detail, action }: { icon?: keyof typeof Ionicons.glyphMap; title: string; detail: string; action?: ReactNode }) {
-  return <View style={styles.empty}><View style={styles.emptyIcon}><Ionicons color={colors.accentStrong} name={icon} size={34} /></View><Text style={styles.emptyTitle}>{title}</Text><Text style={styles.emptyDetail}>{detail}</Text>{action}</View>;
+  return <View style={styles.empty}><View style={styles.emptyIcon}><Ionicons color={colors.accentStrong} name={icon} size={34} /></View><Text style={styles.emptyTitle}>{title}</Text><Text style={styles.emptyDetail}>{detail}</Text>{action && <View style={styles.emptyAction}>{action}</View>}</View>;
+}
+
+export type ConfirmRequest = { title: string; message: string; confirmLabel: string; destructive?: boolean; onConfirm: () => void };
+
+/** A confirmation in the app's own look, instead of the system alert. Cancel takes the focus first. */
+export function ConfirmDialog({ request, onClose }: { request: ConfirmRequest | null; onClose: () => void }) {
+  const { tx } = useI18n();
+  return <Modal animationType="fade" onRequestClose={onClose} transparent visible={Boolean(request)}>
+    <View style={styles.dialogBackdrop}><View accessibilityViewIsModal style={styles.dialogCard}>
+      <Text accessibilityRole="header" style={styles.dialogTitle}>{request?.title}</Text>
+      <Text style={styles.dialogMessage}>{request?.message}</Text>
+      <View style={styles.dialogActions}>
+        <ActionButton autoFocus label={tx('Annuler', 'Cancel')} onPress={onClose} variant="secondary" />
+        <ActionButton label={request?.confirmLabel ?? ''} onPress={() => { const confirmed = request; onClose(); confirmed?.onConfirm(); }} variant={request?.destructive ? 'danger' : 'primary'} />
+      </View>
+    </View></View>
+  </Modal>;
+}
+
+/** `confirm(request)` opens a ConfirmDialog; render `dialog` once in the screen. */
+export function useConfirm() {
+  const [request, setRequest] = useState<ConfirmRequest | null>(null);
+  return { confirm: setRequest, dialog: <ConfirmDialog onClose={() => setRequest(null)} request={request} /> };
 }
 
 export function LoadingSkeleton({ rows = 4 }: { rows?: number }) {
@@ -62,6 +85,12 @@ const styles = StyleSheet.create({
   bannerText: { flex: 1, minWidth: 0 }, bannerTitle: { color: colors.text, fontSize: textScale.label, fontWeight: '700' }, bannerDetail: { color: colors.textMuted, fontSize: textScale.meta, marginTop: spacing.xs },
   empty: { alignItems: 'center', flex: 1, justifyContent: 'center', minHeight: 280, padding: spacing.xl }, emptyIcon: { alignItems: 'center', backgroundColor: colors.accentSurface, borderColor: colors.accentDeep, borderRadius: radii.lg, borderWidth: 1, height: 72, justifyContent: 'center', marginBottom: spacing.md, width: 72 },
   emptyTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700', textAlign: 'center' }, emptyDetail: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 24, marginBottom: spacing.lg, marginTop: spacing.sm, maxWidth: 560, textAlign: 'center' },
+  emptyAction: { alignSelf: 'center' },
+  dialogBackdrop: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.72)', flex: 1, justifyContent: 'center', padding: spacing.lg },
+  dialogCard: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, gap: spacing.md, maxWidth: 640, padding: spacing.xl, width: '100%' },
+  dialogTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
+  dialogMessage: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 24 },
+  dialogActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, justifyContent: 'flex-end', marginTop: spacing.sm },
   skeletonList: { gap: spacing.sm }, skeleton: { backgroundColor: colors.surfaceRaised, borderRadius: radii.md, height: Platform.isTV ? 76 : 64 },
   sectionHeading: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'space-between' }, sectionTitle: { color: colors.text, flexShrink: 1, fontSize: textScale.sectionTitle, fontWeight: '700' }, sectionAction: { flexShrink: 1 },
   rail: { gap: spacing.md }, railSubtitle: { color: colors.textMuted, fontSize: textScale.label }, railContent: { gap: spacing.md, paddingRight: spacing.xl }, panel: { backgroundColor: 'rgba(21,25,34,0.94)', borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, padding: spacing.lg },

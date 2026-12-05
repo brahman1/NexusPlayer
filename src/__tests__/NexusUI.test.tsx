@@ -1,6 +1,7 @@
 import { fireEvent, render } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
-import { EmptyState, StatusBanner } from '../components/NexusUI';
+import { ConfirmDialog, EmptyState, StatusBanner } from '../components/NexusUI';
+import { initializeAppLanguage } from '../i18n';
 import { FocusableCard } from '../components/FocusableCard';
 import { colors } from '../theme/tokens';
 
@@ -24,5 +25,16 @@ describe('Nexus UI states', () => {
   it('annonce les erreurs de façon accessible', async () => {
     const view = await render(<StatusBanner kind="error" title="Connexion impossible" />);
     expect(view.getByText('Connexion impossible')).toBeTruthy();
+  });
+  it('confirme une action destructive dans une fenêtre de l’app, Annuler en premier', async () => {
+    initializeAppLanguage('fr');
+    const onConfirm = jest.fn(), onClose = jest.fn();
+    const view = await render(<ConfirmDialog onClose={onClose} request={{ title: 'Supprimer la playlist ?', message: 'Ses chaînes seront supprimées.', confirmLabel: 'Supprimer', destructive: true, onConfirm }} />);
+    expect(view.getByText('Supprimer la playlist ?')).toBeTruthy();
+    await fireEvent.press(view.getByLabelText('Annuler'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await fireEvent.press(view.getByLabelText('Supprimer'));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 });

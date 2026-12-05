@@ -1,11 +1,11 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { Text } from '../components/NexusText';
 
 import { FocusableCard } from '../components/FocusableCard';
 import { PrimaryButton } from '../components/PrimaryButton';
-import { EmptyState, PageHeader, StatusBanner } from '../components/NexusUI';
+import { ActionButton as DialogButton, EmptyState, PageHeader, StatusBanner, useConfirm } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
 import { refreshM3uPlaylist } from '../services/m3uImportService';
@@ -41,6 +41,7 @@ export function LibraryScreen() {
   const [renaming, setRenaming] = useState<Playlist | null>(null);
   const [managing, setManaging] = useState<Playlist | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const { confirm, dialog } = useConfirm();
 
   const load = useCallback(async () => {
     try {
@@ -56,15 +57,12 @@ export function LibraryScreen() {
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   function requestDelete(playlist: Playlist) {
-    Alert.alert(
-      tx('Supprimer la playlist ?', 'Delete playlist?'),
-      tx(`« ${playlist.name} » et ses ${playlist.channelCount} chaînes seront supprimées de cet appareil.`, `"${playlist.name}" and its ${playlist.channelCount} channels will be deleted from this device.`),
-      [
-        { text: tx('Annuler', 'Cancel'), style: 'cancel' },
-        {
-          text: tx('Supprimer', 'Delete'),
-          style: 'destructive',
-          onPress: () => {
+    confirm({
+      title: tx('Supprimer la playlist ?', 'Delete playlist?'),
+      message: tx(`« ${playlist.name} » et ses ${playlist.channelCount} chaînes seront supprimées de cet appareil.`, `"${playlist.name}" and its ${playlist.channelCount} channels will be deleted from this device.`),
+      confirmLabel: tx('Supprimer', 'Delete'),
+      destructive: true,
+      onConfirm: () => {
             setBusyId(playlist.id);
             // Gone from the list at once; removing it can wait behind an import's writes.
             setPlaylists((current) => current.filter((item) => item.id !== playlist.id));
@@ -79,10 +77,8 @@ export function LibraryScreen() {
                 return load();
               })
               .finally(() => setBusyId(null));
-          },
-        },
-      ],
-    );
+      },
+    });
   }
 
   async function refresh(playlist: Playlist) {
@@ -181,11 +177,11 @@ export function LibraryScreen() {
           <Text style={styles.modalTitle}>{managing?.name}</Text>
           <Text style={styles.endpoint}>{endpointForDisplay(managing?.endpoint ?? null)}</Text>
           <View style={styles.actions}>
-            <PrimaryButton label={tx('Renommer', 'Rename')} onPress={() => managing && openRename(managing)} />
-            <PrimaryButton disabled={managing?.sourceKind !== 'm3u-url' && managing?.sourceKind !== 'xtream'} label={tx('Actualiser', 'Refresh')} onPress={() => { const item = managing; setManaging(null); if (item) void refresh(item); }} />
-            <PrimaryButton label={tx('Diagnostiquer', 'Diagnose')} onPress={() => { if (managing) setNotice(tx(`${managing.sourceKind.toUpperCase()} · ${managing.channelCount} chaînes · dernière synchronisation ${managing.lastSyncedAt ? new Date(managing.lastSyncedAt).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-US') : 'inconnue'}. Adresse et identifiants masqués.`, `${managing.sourceKind.toUpperCase()} · ${managing.channelCount} channels · last sync ${managing.lastSyncedAt ? new Date(managing.lastSyncedAt).toLocaleString('en-US') : 'unknown'}. Address and credentials hidden.`)); setManaging(null); }} />
-            <PrimaryButton label={tx('Supprimer', 'Delete')} onPress={() => { const item = managing; setManaging(null); if (item) requestDelete(item); }} />
-            <PrimaryButton label={tx('Fermer', 'Close')} onPress={() => setManaging(null)} />
+            <DialogButton label={tx('Renommer', 'Rename')} variant="secondary" onPress={() => managing && openRename(managing)} />
+            <DialogButton disabled={managing?.sourceKind !== 'm3u-url' && managing?.sourceKind !== 'xtream'} label={tx('Actualiser', 'Refresh')} variant="secondary" onPress={() => { const item = managing; setManaging(null); if (item) void refresh(item); }} />
+            <DialogButton label={tx('Diagnostiquer', 'Diagnose')} variant="secondary" onPress={() => { if (managing) setNotice(tx(`${managing.sourceKind.toUpperCase()} · ${managing.channelCount} chaînes · dernière synchronisation ${managing.lastSyncedAt ? new Date(managing.lastSyncedAt).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-US') : 'inconnue'}. Adresse et identifiants masqués.`, `${managing.sourceKind.toUpperCase()} · ${managing.channelCount} channels · last sync ${managing.lastSyncedAt ? new Date(managing.lastSyncedAt).toLocaleString('en-US') : 'unknown'}. Address and credentials hidden.`)); setManaging(null); }} />
+            <DialogButton label={tx('Supprimer', 'Delete')} variant="danger" onPress={() => { const item = managing; setManaging(null); if (item) requestDelete(item); }} />
+            <DialogButton label={tx('Fermer', 'Close')} onPress={() => setManaging(null)} variant="secondary" />
           </View>
         </View></View>
       </Modal>
@@ -205,11 +201,12 @@ export function LibraryScreen() {
             />
             <View style={styles.actions}>
               <PrimaryButton label={tx('Enregistrer', 'Save')} onPress={() => void submitRename()} />
-              <PrimaryButton label={tx('Annuler', 'Cancel')} onPress={() => setRenaming(null)} />
+              <DialogButton label={tx('Annuler', 'Cancel')} onPress={() => setRenaming(null)} variant="secondary" />
             </View>
           </View>
         </View>
       </Modal>
+      {dialog}
     </Screen>
   );
 }
