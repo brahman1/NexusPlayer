@@ -9,6 +9,10 @@ export type ViewingSignal = { seconds: number; lastAt: number; sessions: number 
 export type ViewingHistory = Record<string, ViewingSignal>;
 export type RecommendationReason = 'favorite' | 'language' | 'interest' | 'habit' | 'country' | 'discovery';
 
+// Sort keys are already lowercased, without accents and with padded numbers: a plain comparison
+// orders them like localeCompare, which took 11 s for 37,000 channels on a TV (Hermes).
+const ordinal = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+
 export function rankLiveStations(stations: LiveStation[], preferences: ViewingPreferences, history: ViewingHistory = {}, less: string[] = [], now = Date.now()) {
   const suppressed = new Set(less);
   return stations.map((station) => {
@@ -22,7 +26,7 @@ export function rankLiveStations(stations: LiveStation[], preferences: ViewingPr
     const score = (station.isFavorite ? 100 : 0) + (matchingLanguage ? 35 : 0) + (matchingTheme ? 25 : 0) + habit + (country ? 5 : 0) - (suppressed.has(station.id) ? 1_000 : 0);
     const reason: RecommendationReason = station.isFavorite ? 'favorite' : matchingLanguage ? 'language' : matchingTheme ? 'interest' : habit > 0 ? 'habit' : country ? 'country' : 'discovery';
     return { station, score, reason };
-  }).sort((a, b) => b.score - a.score || a.station.sortKey.localeCompare(b.station.sortKey) || a.station.id.localeCompare(b.station.id));
+  }).sort((a, b) => b.score - a.score || ordinal(a.station.sortKey, b.station.sortKey) || ordinal(a.station.id, b.station.id));
 }
 
 export function recordViewing(history: ViewingHistory, id: string, seconds: number, now = Date.now()): ViewingHistory {
