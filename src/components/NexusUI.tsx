@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState, type PropsWithChildren, type ReactNode } from 'react';
-import { FlatList, Modal, Platform, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { FlatList, Modal, Platform, StyleSheet, TVFocusGuideView, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from './NexusText';
 
 import { colors, layout, radii, spacing, typography } from '../theme/tokens';
@@ -64,7 +64,9 @@ export function SectionTitle({ children, action }: PropsWithChildren<{ action?: 
 }
 
 export function ContentRail<T>({ data, keyExtractor, renderItem, title, subtitle, footer }: { data: T[]; keyExtractor: (item: T) => string; renderItem: ({ item, index }: { item: T; index: number }) => ReactNode; title: string; subtitle?: string | null; footer?: ReactNode }) {
-  return <RevealRow style={styles.rail}><SectionTitle action={subtitle ? <Text numberOfLines={1} style={styles.railSubtitle}>{subtitle}</Text> : undefined}>{title}</SectionTitle><FlatList contentContainerStyle={styles.railContent} data={data} horizontal keyExtractor={keyExtractor} ListFooterComponent={footer ? <>{footer}</> : null} renderItem={(info) => <>{renderItem(info)}</>} showsHorizontalScrollIndicator={false} /></RevealRow>;
+  const list = <FlatList contentContainerStyle={styles.railContent} data={data} horizontal keyExtractor={keyExtractor} ListFooterComponent={footer ? <>{footer}</> : null} renderItem={(info) => <>{renderItem(info)}</>} showsHorizontalScrollIndicator={false} />;
+  // Right at the end of a row stays there: without the guard the focus jumped to a card of another row.
+  return <RevealRow style={styles.rail}><SectionTitle action={subtitle ? <Text numberOfLines={1} style={styles.railSubtitle}>{subtitle}</Text> : undefined}>{title}</SectionTitle>{Platform.isTV ? <TVFocusGuideView trapFocusRight>{list}</TVFocusGuideView> : list}</RevealRow>;
 }
 
 export function Panel({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) { return <View style={[styles.panel, style]}>{children}</View>; }
