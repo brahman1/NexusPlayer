@@ -10,6 +10,7 @@ import { preferences } from '../storage/preferences';
 import { colors, spacing } from '../theme/tokens';
 import { PrimaryButton } from './PrimaryButton';
 import { aggregationRepository } from '../repositories/AggregationRepository';
+import { buildChannelIdentityIndex } from '../repositories/LiveCatalogRepository';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { catalogParental } from '../storage/catalogParental';
 import { finishSourceRemovals } from '../repositories/sourceRemoval';
@@ -47,7 +48,11 @@ export function AppBootstrap({ children }: PropsWithChildren) {
     // Xtream guides older than six hours (or never downloaded) are read again.
     void syncXtreamGuides().catch(() => undefined);
     // Preserve identities/state before an automatic refresh can remove old source rows.
-    void aggregationRepository.ensure().then(() => runAutomaticSourceSync()).catch(() => undefined);
+    void aggregationRepository.ensure().then(() => {
+      // Upgrades from a build without it: the live catalog's channel index is built once, in the background.
+      void buildChannelIdentityIndex().catch(() => undefined);
+      return runAutomaticSourceSync();
+    }).catch(() => undefined);
     const unsubscribe = subscribeCatalogInvalidation(() => { void aggregationRepository.ensure().catch(() => undefined); });
     const appStateSubscription: NativeEventSubscription = AppState.addEventListener(
       'change',

@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 30;
+export const DATABASE_VERSION = 31;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -514,6 +514,11 @@ export const migrationV29 = `
 // The live catalog reads, for each channel, the identity the aggregation gave it. Through the unique
 // (playlist, kind, origin) index each lookup read a whole aggregation row, raw and normalized JSON
 // included: 18 s of the 50 s needed to rebuild 45,000 channels on a TV. This index answers alone.
-export const migrationV30 = `
-  CREATE INDEX IF NOT EXISTS aggregation_channel_identity ON aggregation_sources(origin_id, playlist_id, canonical_id) WHERE origin_kind='channel';
-`;
+// Building it reads every aggregation row (about 90 s with 200,000 titles on a TV): it is built in
+// the background after startup (`buildChannelIdentityIndex`), never in a migration that holds the
+// start screen. V30 created it during development builds only.
+export const CHANNEL_IDENTITY_INDEX = "CREATE INDEX IF NOT EXISTS aggregation_channel_identity ON aggregation_sources(origin_id, playlist_id, canonical_id) WHERE origin_kind='channel'";
+export const migrationV30 = 'SELECT 1;';
+
+// Development builds created this index at startup; aggregation reads the existing canonical index instead.
+export const migrationV31 = 'DROP INDEX IF EXISTS aggregation_unavailable;';

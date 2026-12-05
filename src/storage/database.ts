@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import { coordinateDatabaseWrites, enqueueDatabaseWrite, WRITE_CONNECTION_PRAGMAS } from './databaseWrites';
 
 import { categoryDisplayName, categorySortKey, channelDisplayName, episodeDisplayName, inferChannelMetadata, mediaDisplayName, naturalSortKey, type CategoryKind } from '../services/channelPresentation';
-import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV4, migrationV5, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11, migrationV12, migrationV13, migrationV14, migrationV15, migrationV16, migrationV17, migrationV18, migrationV19, migrationV20, migrationV21, migrationV22, migrationV23, migrationV24, migrationV25, migrationV26, migrationV27, migrationV28, migrationV29, migrationV30 } from './migrations';
+import { DATABASE_VERSION, migrationV1, migrationV2, migrationV3, migrationV4, migrationV5, migrationV6, migrationV7, migrationV8, migrationV9, migrationV10, migrationV11, migrationV12, migrationV13, migrationV14, migrationV15, migrationV16, migrationV17, migrationV18, migrationV19, migrationV20, migrationV21, migrationV22, migrationV23, migrationV24, migrationV25, migrationV26, migrationV27, migrationV28, migrationV29, migrationV30, migrationV31 } from './migrations';
 import { purgeOrphanRows } from './orphanRows';
 import { translate } from '../i18n';
 
@@ -262,10 +262,15 @@ async function migrate(database: SQLite.SQLiteDatabase) {
     });
   }
   if (currentVersion < 30) {
-    // Builds an index over every aggregation row once: a few seconds with a large catalog.
     await database.withTransactionAsync(async () => {
       await database.execAsync(migrationV30);
       await database.execAsync('PRAGMA user_version = 30');
+    });
+  }
+  if (currentVersion < 31) {
+    await database.withTransactionAsync(async () => {
+      await database.execAsync(migrationV31);
+      await database.execAsync('PRAGMA user_version = 31');
     });
   }
 }

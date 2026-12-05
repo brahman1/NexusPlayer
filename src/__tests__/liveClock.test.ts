@@ -58,6 +58,7 @@ describe('live catalog clock', () => {
 
 describe('live catalog channel identities', () => {
   it('are read from the narrow index, never from the wide aggregation rows', () => {
+    db.exec(migrations.CHANNEL_IDENTITY_INDEX);
     const plan = (db.prepare(`EXPLAIN QUERY PLAN SELECT ch.id, agg.canonical_id FROM channels ch
       LEFT JOIN aggregation_sources agg INDEXED BY aggregation_channel_identity ON agg.origin_kind='channel' AND agg.origin_id=ch.id AND agg.playlist_id=ch.playlist_id
       WHERE ch.id > ? ORDER BY ch.id LIMIT 1024`).all('x') as unknown as { detail: string }[]).map((row) => row.detail).join('\n');

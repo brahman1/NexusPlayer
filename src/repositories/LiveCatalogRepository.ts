@@ -1,4 +1,5 @@
 import { getDatabase } from '../storage/database';
+import { CHANNEL_IDENTITY_INDEX } from '../storage/migrations';
 import { createLiveCatalogIndex, type LiveCatalogMemo, type LiveRecord, type LiveStation } from '../services/liveCatalog';
 import { CHANNEL_DIRECTORY_VERSION, correctionKey } from '../services/channelDirectory';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
@@ -24,6 +25,26 @@ const METADATA_PAGE_SIZE = 1024;
 /** Provider group headers and empty event slots, classified by aggregation, are not channels. */
 /** A rebuild that a newer revision made useless stops and hands over the newer catalog. */
 const SUPERSEDED = new Error('Live catalog superseded');
+/** Whether the channel identity index exists: built once in the background, then always there. */
+let identityIndexed = false;
+
+/**
+ * Builds the index the live catalog reads channel identities through. It reads every aggregation row
+ * (about 90 s with 200,000 titles on a TV), so it runs after startup on a connection of its own:
+ * screens keep reading meanwhile, and the live catalog uses it as soon as it exists.
+ */
+export async function buildChannelIdentityIndex() {
+  const db = await getDatabase();
+  if (await hasChannelIdentityIndex(db)) return;
+  await db.withExclusiveTransactionAsync(async (tx) => { await tx.execAsync(CHANNEL_IDENTITY_INDEX); });
+  identityIndexed = true;
+}
+
+async function hasChannelIdentityIndex(db: Database) {
+  identityIndexed ||= Boolean(await db.getFirstAsync("SELECT 1 AS found FROM sqlite_master WHERE type='index' AND name='aggregation_channel_identity'"));
+  return identityIndexed;
+}
+
 const hiddenBySystem = (genres: string | null | undefined) => Boolean(genres && /(?:^|,)(?:separator|placeholder)(?:,|$)/.test(genres));
 
 function validSnapshot(value: unknown): value is LiveCatalog {
@@ -103,6 +124,8 @@ export class LiveCatalogRepository {
       let streamCount = 0;
       let cursor: string | null = null;
       let sliceStarted = Date.now();
+      // SQLite would pick the unique index, which reads each whole aggregation row: name the narrow one.
+      const identityJoin = await hasChannelIdentityIndex(db) ? 'INDEXED BY aggregation_channel_identity ' : '';
       while (true) {
         const rows: MetadataRow[] = await db.getAllAsync<MetadataRow>(
           `SELECT ch.id, ch.playlist_id AS playlistId, p.name AS sourceName, p.source_kind AS sourceKind,
@@ -114,7 +137,7 @@ export class LiveCatalogRepository {
        (SELECT GROUP_CONCAT(category_id) FROM canonical_assignments ca WHERE ca.canonical_id=cc.id) AS canonicalGenres
        FROM channels ch JOIN playlists p ON p.id = ch.playlist_id AND p.sync_status <> 'deleting'
        LEFT JOIN categories c ON c.id = ch.category_id
-       LEFT JOIN aggregation_sources agg INDEXED BY aggregation_channel_identity ON agg.origin_kind='channel' AND agg.origin_id=ch.id AND agg.playlist_id=ch.playlist_id
+       LEFT JOIN aggregation_sources agg ${identityJoin}ON agg.origin_kind='channel' AND agg.origin_id=ch.id AND agg.playlist_id=ch.playlist_id
        LEFT JOIN canonical_contents cc ON cc.id=agg.canonical_id
        ${cursor === null ? '' : 'WHERE ch.id > ?'} ORDER BY ch.id LIMIT ?`,
           ...(cursor === null ? [METADATA_PAGE_SIZE] : [cursor, METADATA_PAGE_SIZE]),
