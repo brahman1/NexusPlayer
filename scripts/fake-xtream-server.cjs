@@ -3,6 +3,11 @@
 // Accepts only the test account bench / bench-local; serves the deterministic synthetic catalog, or a
 // real catalog saved earlier (lists keyed liveCategories, liveStreams, vodCategories, ...) to replay it
 // without the provider's account.
+// Pictures: with the files of scripts/make-test-media.cjs, every live, movie and series address plays a
+// test card (live as .ts, .m3u8 or without extension). Failures and the account are set while it runs:
+//   /__test/fail?live=12,13&formats=ts&mode=hang   these channels (or `all`) fail: 404, or never answer
+//   /__test/account?exp_days=5&max=1&status=Expired  what the account call answers
+//   /__test/stats   media connections opened, and the most open at once      /__test/reset
 const http = require('node:http');
 const { catalog } = require('./synthetic-xtream-catalog.cjs');
 const [scale = '1', port = '8099'] = process.argv.slice(2);
@@ -39,9 +44,68 @@ async function sendGuide(response) {
   }
   response.end('</tv>\n');
 }
+const media = require('node:path').resolve(__dirname, '..', '.tmp-tests', 'media');
+const fsx = require('node:fs');
+const test = { live: new Set(), formats: new Set(), mode: '404', account: {}, opened: 0, open: 0, mostOpen: 0 };
+const resetTest = () => Object.assign(test, { live: new Set(), formats: new Set(), mode: '404', account: {}, opened: 0, open: 0, mostOpen: 0 });
+function accountBody() {
+  const { exp_days = '300', max = '1', status = 'Active' } = test.account;
+  const now = Math.floor(Date.now() / 1000);
+  return { user_info: { auth: 1, status, username: 'bench', exp_date: exp_days === 'null' ? null : String(now + Number(exp_days) * 86400), is_trial: '0', active_cons: String(test.open), max_connections: max, created_at: String(now - 30 * 86400) },
+    server_info: { url: 'localhost', port, timezone: 'Europe/Paris', timestamp_now: now, time_now: new Date().toISOString().slice(0, 19).replace('T', ' ') } };
+}
+/** Sends a file, whole or the range asked for, and counts it as a media connection while it is open. */
+function sendFile(request, response, file, type) {
+  if (!fsx.existsSync(file)) { response.writeHead(404); return response.end(); }
+  const size = fsx.statSync(file).size;
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
+  const start = range && range[1] ? Number(range[1]) : 0;
+  const end = range && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+  if (start > end) { response.writeHead(416, { 'content-range': `bytes */${size}` }); return response.end(); }
+  response.writeHead(range ? 206 : 200, { 'content-type': type, 'content-length': end - start + 1, 'accept-ranges': 'bytes', ...(range ? { 'content-range': `bytes ${start}-${end}/${size}` } : {}) });
+  test.opened++; test.open++; test.mostOpen = Math.max(test.mostOpen, test.open);
+  let closed = false;
+  const close = () => { if (!closed) { closed = true; test.open--; } };
+  response.on('close', close);
+  if (request.method === 'HEAD') return response.end();
+  fsx.createReadStream(file, { start, end }).pipe(response);
+}
+function serveMedia(request, response, url) {
+  const live = /^\/live\/bench\/bench-local\/(\d+)(?:\.(ts|m3u8))?$/.exec(url.pathname);
+  if (live) {
+    const format = live[2] ?? 'none';
+    if ((test.live.has('all') || test.live.has(live[1])) && (!test.formats.size || test.formats.has(format))) {
+      console.log(`${new Date().toISOString()} live ${live[1]} ${format} -> ${test.mode}`);
+      if (test.mode === 'hang') return true;
+      response.writeHead(404); response.end(); return true;
+    }
+    console.log(`${new Date().toISOString()} live ${live[1]} ${format}`);
+    if (format === 'm3u8') sendFile(request, response, `${media}/hls/live.m3u8`, 'application/vnd.apple.mpegurl');
+    else sendFile(request, response, `${media}/live.ts`, 'video/mp2t');
+    return true;
+  }
+  const part = /^\/live\/bench\/bench-local\/(part\d+\.ts)$/.exec(url.pathname);
+  if (part) { sendFile(request, response, `${media}/hls/${part[1]}`, 'video/mp2t'); return true; }
+  if (/^\/(movie|series)\/bench\/bench-local\/\d+(\.[\w-]+)?$/.test(url.pathname)) { console.log(`${new Date().toISOString()} ${url.pathname.split('/')[1]}`); sendFile(request, response, `${media}/movie.mp4`, 'video/mp4'); return true; }
+  return false;
+}
+function control(response, url) {
+  const answer = (body) => { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify(body)); };
+  if (url.pathname === '/__test/reset') { resetTest(); return answer({ ok: true }); }
+  if (url.pathname === '/__test/stats') return answer({ opened: test.opened, open: test.open, mostOpen: test.mostOpen });
+  if (url.pathname === '/__test/account') { test.account = Object.fromEntries(url.searchParams); return answer(accountBody()); }
+  if (url.pathname === '/__test/fail') {
+    const list = (name) => new Set((url.searchParams.get(name) ?? '').split(',').filter(Boolean));
+    test.live = list('live'); test.formats = list('formats'); test.mode = url.searchParams.get('mode') === 'hang' ? 'hang' : '404';
+    return answer({ live: [...test.live], formats: [...test.formats], mode: test.mode });
+  }
+  response.writeHead(404); response.end();
+}
 http.createServer((request, response) => {
   const url = new URL(request.url, 'http://local');
   const send = (status, body) => { response.writeHead(status, { 'content-type': 'application/json', 'content-length': body.length }); response.end(body); };
+  if (url.pathname.startsWith('/__test/')) return control(response, url);
+  if (serveMedia(request, response, url)) return;
   if (url.pathname === '/xmltv.php' && url.searchParams.get('username') === 'bench' && url.searchParams.get('password') === 'bench-local') {
     console.log(`${new Date().toISOString()} xmltv`);
     return void sendGuide(response);
@@ -50,7 +114,7 @@ http.createServer((request, response) => {
   if (url.searchParams.get('username') !== 'bench' || url.searchParams.get('password') !== 'bench-local') return send(200, Buffer.from('{"user_info":{"auth":0}}'));
   const action = url.searchParams.get('action');
   console.log(`${new Date().toISOString()} ${action ?? 'account'}`);
-  if (!action) return send(200, Buffer.from(JSON.stringify({ user_info: { auth: 1, status: 'Active', username: 'bench' }, server_info: { url: 'localhost', port } })));
+  if (!action) return send(200, Buffer.from(JSON.stringify(accountBody())));
   const body = cache.get(action);
   return body ? send(200, body) : send(200, Buffer.from('[]'));
 }).listen(Number(port), '127.0.0.1', () => console.log(`Fake Xtream on http://127.0.0.1:${port} (scale ${scale}; ${[...cache.values()].reduce((n, b) => n + b.length, 0) >> 20} MB)`));
