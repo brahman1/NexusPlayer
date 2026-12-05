@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as DocumentPicker from 'expo-document-picker';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, TextInput, useTVEventHandler, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { Text } from '../components/NexusText';
 
 import { FocusableCard } from '../components/FocusableCard';
@@ -10,11 +10,12 @@ import { PrimaryButton } from '../components/PrimaryButton';
 import { Screen } from '../components/Screen';
 import { importM3uFromFile, importM3uFromUrl } from '../services/m3uImportService';
 import { describeSourceError } from '../services/sourceError';
-import { colors, radii, spacing } from '../theme/tokens';
+import { colors, radii, spacing, typography } from '../theme/tokens';
 import { m3uUrlInputSchema, xtreamInputSchema } from '../types/validation';
 import { importXtream, XtreamPartialImportError, type XtreamImportProgress } from '../services/xtreamImportService';
 import { useI18n } from '../i18n';
 import { installDemoCatalog } from '../services/demoCatalog';
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 type Mode = 'chooser' | 'm3u-url' | 'xtream';
 
@@ -175,12 +176,6 @@ export function AddPlaylistScreen() {
     }
   }
 
-  useTVEventHandler((event) => {
-    if (!Platform.isTV || event.eventKeyAction === 1 || event.eventType !== 'select' || busy) return;
-    if (mode === 'm3u-url' && url.trim()) void submitUrl();
-    if (mode === 'xtream' && serverUrl.trim() && username.trim() && password) void submitXtream();
-  });
-
   function chooseSource(id: (typeof sourceOptions)[number]['id']) {
     if (id === 'demo') void installDemo();
     if (id === 'xtream') setMode('xtream');
@@ -229,7 +224,7 @@ export function AddPlaylistScreen() {
             <Text style={styles.label}>{tx('Nom de la source', 'Source name')}</Text>
             <TextInput autoFocus editable={!busy} maxLength={80} onChangeText={setName} placeholder={tx('Mon abonnement', 'My subscription')} placeholderTextColor={colors.textMuted} style={styles.input} value={name} />
             <Text style={styles.label}>{tx('Adresse du serveur', 'Server address')}</Text>
-            <TextInput autoCapitalize="none" autoCorrect={false} editable={!busy} keyboardType="url" onChangeText={setServerUrl} placeholder="https://serveur.example:8080" placeholderTextColor={colors.textMuted} style={styles.input} value={serverUrl} />
+            <TextInput autoCapitalize="none" autoCorrect={false} editable={!busy} keyboardType="url" onChangeText={setServerUrl} placeholder={tx('https://serveur.exemple:8080', 'https://server.example:8080')} placeholderTextColor={colors.textMuted} style={styles.input} value={serverUrl} />
             <Text style={styles.label}>{tx('Identifiant', 'Username')}</Text>
             <TextInput autoCapitalize="none" autoCorrect={false} editable={!busy} onChangeText={setUsername} placeholder={tx('Identifiant', 'Username')} placeholderTextColor={colors.textMuted} style={styles.input} value={username} />
             <Text style={styles.label}>{tx('Mot de passe', 'Password')}</Text>
@@ -262,23 +257,23 @@ export function AddPlaylistScreen() {
 const styles = StyleSheet.create({
   container: { padding: spacing.xl },
   containerCompact: { padding: 20, paddingBottom: 80 },
-  eyebrow: { color: colors.accentStrong, fontSize: 13, fontWeight: '800', letterSpacing: 2 },
-  title: { color: colors.text, fontSize: 36, fontWeight: '900', letterSpacing: -1, marginTop: spacing.sm, maxWidth: 780 },
-  titleCompact: { fontSize: 28, lineHeight: 34 },
-  subtitle: { color: colors.textMuted, fontSize: 17, lineHeight: 25, marginTop: spacing.md, maxWidth: 700 },
+  eyebrow: { color: colors.accentStrong, fontSize: textScale.meta, fontWeight: '700', letterSpacing: 2 },
+  title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700', letterSpacing: -1, marginTop: spacing.sm, maxWidth: 780 },
+  titleCompact: { fontSize: textScale.pageTitle, lineHeight: 30 },
+  subtitle: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 25, marginTop: spacing.md, maxWidth: 700 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.xl },
   card: { minHeight: 190 },
   disabled: { opacity: 0.45 },
-  cardTitle: { color: colors.text, fontSize: 21, fontWeight: '800', marginTop: spacing.lg },
-  cardDescription: { color: colors.textMuted, fontSize: 15, lineHeight: 22, marginTop: spacing.sm },
-  soon: { color: colors.warning, fontSize: 11, fontWeight: '900', letterSpacing: 1.5, marginTop: spacing.md },
+  cardTitle: { color: colors.text, fontSize: textScale.body, fontWeight: '700', marginTop: spacing.lg },
+  cardDescription: { color: colors.textMuted, fontSize: textScale.label, lineHeight: 22, marginTop: spacing.sm },
+  soon: { color: colors.warning, fontSize: textScale.meta, fontWeight: '700', letterSpacing: 1.5, marginTop: spacing.md },
   form: { gap: spacing.sm, marginTop: spacing.xl, maxWidth: 760 },
-  label: { color: colors.text, fontSize: 15, fontWeight: '700', marginTop: spacing.md },
-  input: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.text, fontSize: 17, minHeight: 56, paddingHorizontal: spacing.md },
+  label: { color: colors.text, fontSize: textScale.label, fontWeight: '700', marginTop: spacing.md },
+  input: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.text, fontSize: textScale.body, minHeight: 56, paddingHorizontal: spacing.md },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.lg },
   actionsCompact: { flexDirection: 'column' },
   buttonCompact: { alignSelf: 'stretch', width: '100%' },
   feedback: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, marginTop: spacing.xl },
-  status: { color: colors.success, flex: 1, fontSize: 16 },
-  error: { color: colors.danger, fontSize: 16, lineHeight: 23, marginTop: spacing.lg, maxWidth: 760 },
+  status: { color: colors.success, flex: 1, fontSize: textScale.body },
+  error: { color: colors.danger, fontSize: textScale.body, lineHeight: 23, marginTop: spacing.lg, maxWidth: 760 },
 });

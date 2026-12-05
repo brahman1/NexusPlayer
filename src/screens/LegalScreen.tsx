@@ -1,4 +1,4 @@
-import { Image, Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Image, Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import type { PropsWithChildren } from 'react';
 import { useEffect, useState } from 'react';
@@ -8,7 +8,8 @@ import { ActionButton, PageHeader, Panel, StatusBanner } from '../components/Nex
 import { Screen } from '../components/Screen';
 import { useI18n } from '../i18n';
 import { LEGAL_URLS, OPEN_MEDIA_CREDITS, PUBLISHER } from '../services/legal';
-import { colors, spacing } from '../theme/tokens';
+import { colors, spacing, typography } from '../theme/tokens';
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 function Section({ title, children }: PropsWithChildren<{ title: string }>) {
   return <Panel style={styles.section}><Text style={styles.sectionTitle}>{title}</Text>{children}</Panel>;
@@ -75,9 +76,9 @@ export function LegalScreen() {
 const styles = StyleSheet.create({
   container: { gap: spacing.lg, padding: spacing.xl, paddingBottom: 112 },
   section: { gap: spacing.md },
-  sectionTitle: { color: colors.text, fontSize: 22, fontWeight: '900' },
-  body: { color: colors.textMuted, fontSize: 15, lineHeight: 23 },
+  sectionTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
+  body: { color: colors.textMuted, fontSize: textScale.label, lineHeight: 23 },
   credit: { borderTopColor: colors.border, borderTopWidth: 1, gap: spacing.sm, paddingTop: spacing.md },
-  creditTitle: { color: colors.text, fontSize: 18, fontWeight: '800' },
-  license: { color: colors.accent, fontSize: 14, fontWeight: '800' },
+  creditTitle: { color: colors.text, fontSize: textScale.body, fontWeight: '700' },
+  license: { color: colors.accent, fontSize: textScale.label, fontWeight: '700' },
 });

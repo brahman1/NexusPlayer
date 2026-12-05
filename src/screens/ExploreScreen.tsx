@@ -1,13 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { type Href, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
 import { ActionButton, PageHeader } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { SearchShortcut } from '../components/SearchShortcut';
 import { useI18n } from '../i18n';
-import { colors } from '../theme/tokens';
+import { colors, typography } from '../theme/tokens';
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 export function ExploreScreen() {
   const { tx } = useI18n();
@@ -26,4 +27,4 @@ export function ExploreScreen() {
     <ActionButton icon="library-outline" variant="secondary" label={tx('Gérer mes sources', 'Manage my sources')} onPress={() => router.push('/(tabs)/library')} />
   </ScrollView></Screen>;
 }
-const styles = StyleSheet.create({ container: { padding: 20, paddingBottom: 112, gap: 24 }, grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 }, card: { padding: 24, gap: 14, minHeight: 190, backgroundColor: colors.surfaceRaised }, title: { color: colors.text, fontSize: 25, fontWeight: '900' }, detail: { color: colors.textMuted, fontSize: 15, lineHeight: 22 } });
+const styles = StyleSheet.create({ container: { padding: 20, paddingBottom: 112, gap: 24 }, grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 }, card: { padding: 24, gap: 14, minHeight: 190, backgroundColor: colors.surfaceRaised }, title: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' }, detail: { color: colors.textMuted, fontSize: textScale.label, lineHeight: 22 } });

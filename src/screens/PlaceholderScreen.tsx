@@ -1,9 +1,10 @@
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
 
 import { Screen } from '../components/Screen';
-import { colors, spacing } from '../theme/tokens';
+import { colors, spacing, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 type PlaceholderScreenProps = {
   title: string;
@@ -29,12 +30,12 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.text,
-    fontSize: 34,
-    fontWeight: '800',
+    fontSize: textScale.pageTitle,
+    fontWeight: '700',
   },
   subtitle: {
     color: colors.textMuted,
-    fontSize: 17,
+    fontSize: textScale.body,
     marginTop: spacing.sm,
   },
 });

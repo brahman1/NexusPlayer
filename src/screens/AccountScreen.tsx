@@ -11,8 +11,9 @@ import { configuredSubscriptionClient } from '../services/subscriptionClient';
 import { entitlementPlan } from '../services/subscriptionPlans';
 import { safeErrorMessage } from '../services/safeError';
 import { clearAccountSession, getOrCreateDeviceIdentity, loadAccountSession } from '../storage/accountVault';
-import { colors, radii, spacing } from '../theme/tokens';
+import { colors, radii, spacing, typography } from '../theme/tokens';
 import type { RegisteredDevice, SubscriptionEntitlement, SubscriptionPlanId } from '../types/account';
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 export function AccountScreen() {
   const { tx } = useI18n();
@@ -126,9 +127,9 @@ const styles = StyleSheet.create({
   container: { gap: spacing.xl, padding: spacing.xl, paddingBottom: 112 },
   currentPlan: { alignItems: 'center', borderColor: colors.accentDeep, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   planIcon: { alignItems: 'center', backgroundColor: colors.accentSurface, borderRadius: radii.md, height: 56, justifyContent: 'center', width: 56 },
-  planCopy: { flex: 1, minWidth: 0 }, kicker: { color: colors.accent, fontSize: 11, fontWeight: '900', letterSpacing: 1.5 },
-  currentPlanName: { color: colors.text, fontSize: 26, fontWeight: '900', marginTop: spacing.xs }, badge: { color: colors.text, backgroundColor: colors.accentSurface, borderRadius: radii.pill, fontSize: 11, fontWeight: '900', overflow: 'hidden', paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  section: { gap: spacing.md }, sectionHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, sectionTitle: { color: colors.text, fontSize: 22, fontWeight: '900' }, counter: { color: colors.accent, fontSize: 16, fontWeight: '900' },
-  offers: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, offer: { flex: 1, minWidth: 220 }, offerSelected: { backgroundColor: colors.accentSurface, borderColor: colors.accent }, offerHeading: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, justifyContent: 'space-between' }, offerTitle: { color: colors.text, fontSize: 19, fontWeight: '900' }, selected: { color: colors.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1 }, price: { color: colors.accentStrong, fontSize: 17, fontWeight: '900', marginVertical: spacing.sm },
-  detail: { color: colors.textMuted, fontSize: 14, lineHeight: 20 }, device: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, deviceCopy: { flex: 1, minWidth: 0 }, deviceName: { color: colors.text, fontSize: 17, fontWeight: '800', marginBottom: spacing.xs },
+  planCopy: { flex: 1, minWidth: 0 }, kicker: { color: colors.accent, fontSize: textScale.meta, fontWeight: '700', letterSpacing: 1.5 },
+  currentPlanName: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700', marginTop: spacing.xs }, badge: { color: colors.text, backgroundColor: colors.accentSurface, borderRadius: radii.pill, fontSize: textScale.meta, fontWeight: '700', overflow: 'hidden', paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  section: { gap: spacing.md }, sectionHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, sectionTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' }, counter: { color: colors.accent, fontSize: textScale.body, fontWeight: '700' },
+  offers: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, offer: { flex: 1, minWidth: 220 }, offerSelected: { backgroundColor: colors.accentSurface, borderColor: colors.accent }, offerHeading: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, justifyContent: 'space-between' }, offerTitle: { color: colors.text, fontSize: textScale.body, fontWeight: '700' }, selected: { color: colors.accent, fontSize: textScale.meta, fontWeight: '700', letterSpacing: 1 }, price: { color: colors.accentStrong, fontSize: textScale.body, fontWeight: '700', marginVertical: spacing.sm },
+  detail: { color: colors.textMuted, fontSize: textScale.label, lineHeight: 20 }, device: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, deviceCopy: { flex: 1, minWidth: 0 }, deviceName: { color: colors.text, fontSize: textScale.body, fontWeight: '700', marginBottom: spacing.xs },
 });

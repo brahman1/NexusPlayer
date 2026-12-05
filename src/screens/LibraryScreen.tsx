@@ -9,13 +9,14 @@ import { EmptyState, PageHeader, StatusBanner } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
 import { refreshM3uPlaylist } from '../services/m3uImportService';
-import { colors, radii, spacing } from '../theme/tokens';
+import { colors, radii, spacing, typography } from '../theme/tokens';
 import type { Playlist } from '../types/domain';
 import { endpointForDisplay } from '../utils/endpoint';
 import { refreshXtreamPlaylist, removeXtreamCredentials } from '../services/xtreamImportService';
 import { sumXtreamSyncReport } from '../services/xtreamSync';
 import { useI18n } from '../i18n';
 import { describeSourceError } from '../services/sourceError';
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 const repository = new SQLitePlaylistRepository();
 
@@ -157,6 +158,7 @@ export function LibraryScreen() {
                     autoFocus={index === 0}
                     disabled={busy}
                     onPress={() => router.push({ pathname: '/playlist/[id]', params: { id: item.id } })}
+                    still
                     style={styles.playlistCard}
                   >
                     <Text style={styles.playlistName}>{item.name}</Text>
@@ -216,27 +218,28 @@ const styles = StyleSheet.create({
   container: { flex: 1, padding: spacing.xl },
   containerCompact: { padding: 20 },
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-  title: { color: colors.text, fontSize: 36, fontWeight: '900' },
-  subtitle: { color: colors.textMuted, fontSize: 16, marginTop: spacing.xs },
-  notice: { color: colors.success, fontSize: 15, marginTop: spacing.md },
-  list: { gap: spacing.lg, paddingVertical: spacing.xl },
+  title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700' },
+  subtitle: { color: colors.textMuted, fontSize: textScale.body, marginTop: spacing.xs },
+  notice: { color: colors.success, fontSize: textScale.label, marginTop: spacing.md },
+  list: { gap: spacing.md, paddingVertical: spacing.lg },
   listView: { flex: 1 },
-  playlistGroup: { gap: spacing.sm },
-  playlistCard: { minHeight: 130 },
-  playlistName: { color: colors.text, fontSize: 22, fontWeight: '800' },
-  meta: { color: colors.accentStrong, fontSize: 15, marginTop: spacing.sm },
-  endpoint: { color: colors.textMuted, fontSize: 13, marginTop: spacing.sm },
-  cardError: { color: colors.warning, fontSize: 13, marginTop: spacing.sm },
+  // The card and its "Manage" button side by side on wide screens, stacked on phones.
+  playlistGroup: { alignItems: Platform.isTV ? 'center' : 'stretch', flexDirection: Platform.isTV ? 'row' : 'column', gap: spacing.md, maxWidth: 1040 },
+  playlistCard: { flex: Platform.isTV ? 1 : undefined, minHeight: 120, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
+  playlistName: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
+  meta: { color: colors.accentStrong, fontSize: textScale.label, marginTop: spacing.sm },
+  endpoint: { color: colors.textMuted, fontSize: textScale.meta, marginTop: spacing.sm },
+  cardError: { color: colors.warning, fontSize: textScale.meta, marginTop: spacing.sm },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   action: { minHeight: 48, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  actionLabel: { color: colors.text, fontSize: 14, fontWeight: '700' },
+  actionLabel: { color: colors.text, fontSize: textScale.label, fontWeight: '700' },
   disabled: { opacity: 0.4 },
   empty: { flex: 1, justifyContent: 'center' },
-  emptyTitle: { color: colors.text, fontSize: 25, fontWeight: '800' },
-  emptyText: { color: colors.textMuted, fontSize: 17, marginTop: spacing.sm },
-  error: { color: colors.danger, fontSize: 15, marginTop: spacing.md },
+  emptyTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
+  emptyText: { color: colors.textMuted, fontSize: textScale.body, marginTop: spacing.sm },
+  error: { color: colors.danger, fontSize: textScale.label, marginTop: spacing.md },
   modalBackdrop: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.72)', flex: 1, justifyContent: 'center', padding: 20 },
   modalCard: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, gap: spacing.md, maxWidth: 680, padding: spacing.xl, width: '100%' },
-  modalTitle: { color: colors.text, fontSize: 25, fontWeight: '800' },
-  input: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.text, fontSize: 17, minHeight: 56, paddingHorizontal: spacing.md },
+  modalTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
+  input: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.text, fontSize: textScale.body, minHeight: 56, paddingHorizontal: spacing.md },
 });

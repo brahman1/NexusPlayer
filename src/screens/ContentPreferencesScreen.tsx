@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import { ActionButton, FilterChip, PageHeader, Panel } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
@@ -12,7 +12,8 @@ import { experience } from '../storage/experience';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { preferences } from '../storage/preferences';
 import { invalidateCatalogData } from '../services/catalogInvalidation';
-import { colors, spacing } from '../theme/tokens';
+import { colors, spacing, typography } from '../theme/tokens';
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 const COMMON_LANGUAGES = ['fr', 'en', 'ar', 'es', 'pt', 'de', 'it', 'tr', 'ru', 'hi'];
 const COMMON_COUNTRIES = ['FR', 'DZ', 'MA', 'TN', 'GB', 'US', 'CA', 'BE', 'CH', 'ES', 'PT', 'DE', 'IT', 'TR'];
@@ -54,8 +55,8 @@ export function ContentPreferencesScreen() {
 }
 const styles = StyleSheet.create({
   container: { gap: spacing.lg, padding: spacing.lg, paddingBottom: 112, alignSelf: 'center', width: '100%', maxWidth: 1200 },
-  title: { color: colors.text, fontSize: 20, fontWeight: '800' }, detail: { color: colors.textMuted, fontSize: 14, lineHeight: 21, marginVertical: 8 },
+  title: { color: colors.text, fontSize: textScale.body, fontWeight: '700' }, detail: { color: colors.textMuted, fontSize: textScale.label, lineHeight: 21, marginVertical: 8 },
   themes: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }, chips: { gap: 8, paddingVertical: 8, paddingHorizontal: 3 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 }, notice: { color: colors.accent, fontSize: 14 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 }, notice: { color: colors.accent, fontSize: textScale.label },
   input: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text, minHeight: 48 },
 });
