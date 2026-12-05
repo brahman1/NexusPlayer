@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as DocumentPicker from 'expo-document-picker';
 import { useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { Text } from '../components/NexusText';
 
@@ -60,6 +60,7 @@ export function AddPlaylistScreen() {
   const downloadController = useRef<AbortController | null>(null);
   const submissionRef = useRef(false);
   const urlInputRef = useRef<TextInput>(null);
+  const scrollRef = useRef<ScrollView>(null);
 
   async function runImport(
     initialStatus: string,
@@ -184,9 +185,15 @@ export function AddPlaylistScreen() {
     if (id === 'm3u-file') void pickLocalFile();
   }
 
+  // The import progress sits below the form. On TV the disabled buttons cannot
+  // take focus to scroll there, so bring it into view as soon as it changes.
+  useEffect(() => {
+    if (busy || status || error) scrollRef.current?.scrollToEnd({ animated: true });
+  }, [busy, status, error]);
+
   return (
     <Screen>
-      <ScrollView contentContainerStyle={[styles.container, compact && styles.containerCompact]} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollRef} contentContainerStyle={[styles.container, compact && styles.containerCompact]} keyboardShouldPersistTaps="handled">
         <Text style={styles.eyebrow}>{tx('NOUVELLE SOURCE', 'NEW SOURCE')}</Text>
         <Text style={[styles.title, compact && styles.titleCompact]}>{mode === 'chooser' ? tx('Comment souhaitez-vous importer vos contenus ?', 'How would you like to import your content?') : mode === 'xtream' ? tx('Connecter Xtream Codes', 'Connect Xtream Codes') : tx('Importer un lien M3U', 'Import an M3U link')}</Text>
         <Text style={styles.subtitle}>{tx('Utilisez uniquement des playlists et abonnements que vous êtes autorisé à consulter.', 'Only use playlists and subscriptions you are authorized to access.')}</Text>
