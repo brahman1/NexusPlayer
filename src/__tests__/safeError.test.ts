@@ -18,3 +18,11 @@ it.each(['fr', 'en'] as const)('does not expose secrets in %s', (language) => {
   expect(safeErrorMessage(new Error('Failure\nprivate stack trace'))).toBe('Failure');
   expect(safeErrorMessage(new Error('x'.repeat(400)))).toHaveLength(240);
 });
+
+it('shows the app’s own fixed errors in the user’s language', () => {
+  setAppLanguage('fr');
+  expect(safeErrorMessage(new Error('Playlist exceeds 25 MB'))).toBe('La playlist dépasse 25 Mo.');
+  expect(safeErrorMessage(new Error('PIN must contain 4–8 digits'))).toBe('Le code PIN doit contenir 4 à 8 chiffres.');
+  setAppLanguage('en');
+  expect(safeErrorMessage(new Error('Invalid UTF-8 playlist'))).toBe('The playlist file is badly encoded or incomplete.');
+});

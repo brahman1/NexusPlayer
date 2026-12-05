@@ -1,5 +1,17 @@
 import { translate } from '../i18n';
 
+// The app's own fixed errors, written in English in the code: shown in the user's language.
+const KNOWN_ERRORS: readonly (readonly [RegExp, string, string])[] = [
+  [/^Unsupported playlist encoding/, 'Encodage de la playlist non pris en charge. Enregistrez-la en UTF-8.', 'Unsupported playlist encoding. Save it as UTF-8.'],
+  [/^(Invalid UTF-(8|16) playlist|Truncated playlist encoding)/, 'Le fichier de playlist est mal encodé ou incomplet.', 'The playlist file is badly encoded or incomplete.'],
+  [/^Playlist exceeds 25 MB/, 'La playlist dépasse 25 Mo.', 'The playlist exceeds 25 MB.'],
+  [/^Invalid PIN/, 'Code PIN incorrect.', 'Incorrect PIN.'],
+  [/^PIN must contain/, 'Le code PIN doit contenir 4 à 8 chiffres.', 'The PIN must contain 4 to 8 digits.'],
+  [/^Parental PIN already configured/, 'Un code PIN parental est déjà configuré.', 'A parental PIN is already set.'],
+  [/^Unlock parental controls first/, 'Déverrouillez d’abord le contrôle parental.', 'Unlock parental controls first.'],
+  [/^Catalog changed during aggregation/, 'Le catalogue a changé pendant l’opération. Réessayez.', 'The catalog changed during the operation. Try again.'],
+];
+
 export function safeErrorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : '';
   if (!message) return translate('Une erreur inattendue est survenue.', 'An unexpected error occurred.');
@@ -22,5 +34,7 @@ export function safeErrorMessage(error: unknown) {
   if (/\b[a-z][a-z\d+.-]*:\/\/|(?:username|password|passwd|authorization|access[_-]?token|api[_-]?key|secret|token)["']?\s*[=:]/i.test(message)) {
     return translate('La source a renvoyé une erreur. Vérifiez la connexion ou les identifiants, puis réessayez.', 'The source returned an error. Check the connection or credentials, then try again.');
   }
+  const known = KNOWN_ERRORS.find(([pattern]) => pattern.test(message));
+  if (known) return translate(known[1], known[2]);
   return message.split(/\r?\n/)[0]!.slice(0, 240);
 }

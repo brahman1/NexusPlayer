@@ -90,7 +90,7 @@ export function NativeLiveSurface({ channel, paused, muted, onAutomaticRetry, on
   return <View style={styles.surface}>
     <VideoView allowsPictureInPicture contentFit="contain" fullscreenOptions={{ enable: false }} nativeControls={false} onFirstFrameRender={() => { setFirstFrame(true); onEngineReady(); }} player={player} startsPictureInPictureAutomatically={!Platform.isTV} style={styles.video} />
     {status === 'loading' && activity.buffering && !paused && <Loading />}
-    {status === 'error' && <PlaybackProblem message={error?.message ?? 'Playback failed'} retry={onRetry} reconnect={reconnectPending ? tx(`Reconnexion ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS}…`, `Reconnecting ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS}…`) : undefined} />}
+    {status === 'error' && <PlaybackProblem message={error?.message ?? tx('Lecture impossible', 'Playback failed')} retry={onRetry} reconnect={reconnectPending ? tx(`Reconnexion ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS}…`, `Reconnecting ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS}…`) : undefined} />}
   </View>;
 }
 
