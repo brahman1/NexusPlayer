@@ -211,7 +211,8 @@ class AggregationBatch {
   readonly searchIds = new Set<string>();
   // One timestamp per batch transaction: per-row dates cost more than they tell on TV devices.
   private readonly now = new Date().toISOString();
-  constructor(private readonly db: DB, private readonly stages: Record<string, number> = {}) {}
+  /** `anyUnavailable`: whether any source was unavailable when the rebuild started (see `rebuildBatches`). */
+  constructor(private readonly db: DB, private readonly stages: Record<string, number> = {}, private readonly anyUnavailable = true) {}
   private time(stage: string, startedAt: number) { this.stages[stage] = (this.stages[stage] ?? 0) + Date.now() - startedAt; }
 
   async prefetch(lookups: readonly { kind: string; key: string; ref: string | null }[], ids: readonly string[]) {
@@ -317,6 +318,9 @@ class AggregationBatch {
   }
   /** Batch sources are always available, so only untouched unavailable rows can match. */
   async movedEndpoint(canonical: string, playlist: string, url: string) {
+    // Asked for every copy of a title with a known year (55,000 times for a 130,000-movie import):
+    // without any unavailable source (a first import) the answer is no.
+    if (!this.anyUnavailable) return false;
     const { sql, ids } = this.excluded();
     return Boolean(await this.db.getFirstAsync(`SELECT id FROM aggregation_sources WHERE canonical_id=? AND playlist_id=? AND available=0 AND json_extract(raw_json,'$.url')=?${sql} LIMIT 1`, canonical, playlist, url, ...ids));
   }
@@ -520,6 +524,10 @@ export class AggregationRepository {
     for (const category of aggregationRules.categories) await db.runAsync(`INSERT INTO canonical_categories(id,label_fr,label_en,axis,hidden) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, category.id, category.fr, category.en, category.axis, category.axis === 'system' ? 1 : 0);
     await db.runAsync(`UPDATE aggregation_jobs SET revision=?,cursor=?,status='running' WHERE id=1`, current, cursor);
     let expectedRevision = await revision(db);
+    // Sources only become unavailable when provider rows are deleted, which moves the revision and
+    // restarts the rebuild; batches only make sources available again. So when none is unavailable
+    // now (a first import), no copy can be one at a new address. Read from the narrow canonical index.
+    const anyUnavailable = Boolean(await db.getFirstAsync('SELECT 1 AS found FROM aggregation_sources INDEXED BY aggregation_by_canonical WHERE available=0 LIMIT 1'));
     // Reads, parsing and worker normalization of a page: pure with respect to the batch being
     // written, so the next page is prepared while the current one is persisted.
     const prepare = async (from: string) => {
@@ -612,7 +620,7 @@ export class AggregationRepository {
           lookups.push({ kind: value.kind, key: value.key, ref: providerRef(value) });
           ids.push(`canonical:${raw.sourceId}`, `canonical-split:${raw.sourceId}`, ...previous ? [previous.canonical_id] : []);
         }
-        const batch = new AggregationBatch(tx, metrics.stages);
+        const batch = new AggregationBatch(tx, metrics.stages, anyUnavailable);
         const prefetchAt = Date.now();
         metrics.stages.references = (metrics.stages.references ?? 0) + prefetchAt - referencesAt;
         await batch.prefetch(lookups, ids);
