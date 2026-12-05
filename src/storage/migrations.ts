@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 29;
+export const DATABASE_VERSION = 30;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -509,4 +509,11 @@ export const migrationV29 = `
   CREATE TRIGGER IF NOT EXISTS live_assignment_removed AFTER DELETE ON canonical_assignments WHEN ${BULK_OFF} AND ${CHANNEL_OF('OLD.canonical_id')} ${BUMP_LIVE}
   CREATE TRIGGER IF NOT EXISTS live_category_added AFTER INSERT ON canonical_categories ${BUMP_LIVE}
   CREATE TRIGGER IF NOT EXISTS live_category_updated AFTER UPDATE ON canonical_categories ${BUMP_LIVE}
+`;
+
+// The live catalog reads, for each channel, the identity the aggregation gave it. Through the unique
+// (playlist, kind, origin) index each lookup read a whole aggregation row, raw and normalized JSON
+// included: 18 s of the 50 s needed to rebuild 45,000 channels on a TV. This index answers alone.
+export const migrationV30 = `
+  CREATE INDEX IF NOT EXISTS aggregation_channel_identity ON aggregation_sources(origin_id, playlist_id, canonical_id) WHERE origin_kind='channel';
 `;

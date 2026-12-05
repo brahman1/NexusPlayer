@@ -61,6 +61,8 @@ export function GuideScreen() {
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(timer); }, []);
   useFocusEffect(useCallback(() => {
     let active = true;
+    // After a synchronization the channels are read again: meanwhile, the last saved catalog.
+    void repository.stale().then((value) => { if (active && value) setCatalog((current) => current ?? value); });
     void repository.load(generation).then((value) => repository.activity(value)).then((value) => { if (active) setCatalog(value); }).catch(() => undefined);
     return () => { active = false; };
   }, [generation]));

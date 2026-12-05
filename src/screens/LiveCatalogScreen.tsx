@@ -82,6 +82,8 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
     setPreferredLanguages(preferences.getPreferredLanguages());
     setChoices(experience.get()); setHistory(experience.history()); setLess(experience.less());
     setRefreshing(true);
+    // After a synchronization the channels are read again: meanwhile, the last saved catalog.
+    void repository.stale().then((value) => { if (active && value) setCatalog((current) => current ?? value); });
     void repository.load(generation, (stage) => { if (active) setLoadingStage(stage); }).then((value) => { if (active) setLoadingStage('activity'); return repository.activity(value); }).then((value) => {
       if (active) { setCatalog(value); setError(false); }
     }).catch(() => { if (active) setError(true); }).finally(() => { if (active) setRefreshing(false); });

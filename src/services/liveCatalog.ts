@@ -86,12 +86,14 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, mem
       categories.set(record.categoryName, category);
     }
     const metadata = inferChannelMetadata(record.name, '');
+    const namedLanguage = channelLanguageTag(record.name);
+    const namedQuality = detectQuality(record.name);
     const country = correction?.country !== undefined ? correction.country : metadata.country ?? category.country ?? (record.country === 'AR' && category.language === 'ar' ? null : record.country);
     const storedLanguage = record.country === 'AR' && category.language === 'ar' && record.language === 'es' ? 'ar' : record.language;
     // Xtream's imported language was historically inferred from country; it is not explicit audio metadata.
     const language = correction?.language !== undefined ? correction.language
-      : channelLanguageTag(record.name) ?? category.language ?? (record.sourceKind === 'xtream' ? null : storedLanguage) ?? metadata.language;
-    const quality = detectQuality(record.name) ?? category.quality;
+      : namedLanguage ?? category.language ?? (record.sourceKind === 'xtream' ? null : storedLanguage) ?? metadata.language;
+    const quality = namedQuality ?? category.quality;
     const network = NETWORKS.find(([pattern]) => pattern.test(name)) ?? (country === 'DZ' && /^TV\s*[1-9]\b/i.test(name) ? [/./, 'EPTV', 'general'] as typeof NETWORKS[number] : category.network);
     const namedTheme = classifyLiveTheme(name);
     const categoryTheme = category.theme;
@@ -110,10 +112,10 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, mem
     const variant: LiveVariant = { ...record, country, language, quality, displayName: name,
       classification: [
         evidence(correction?.name ? 'personal' : reference ? 'directory' : 'name'),
-        evidence(correction?.language !== undefined ? 'personal' : !language ? 'unknown' : channelLanguageTag(record.name) ? 'name' : category.language ? 'folder' : 'import'),
+        evidence(correction?.language !== undefined ? 'personal' : !language ? 'unknown' : namedLanguage ? 'name' : category.language ? 'folder' : 'import'),
         evidence(correction?.country !== undefined ? 'personal' : !country ? 'unknown' : metadata.country ? 'name' : category.country ? 'folder' : 'import'),
         evidence(correction?.theme ? 'personal' : reference ? 'directory' : namedTheme !== 'other' ? 'name' : categoryTheme !== 'other' ? 'folder' : theme === 'other' ? 'unknown' : 'name'),
-        evidence(detectQuality(record.name) ? 'name' : category.quality ? 'folder' : 'unknown'),
+        evidence(namedQuality ? 'name' : category.quality ? 'folder' : 'unknown'),
       ].join(''),
       searchText: `${liveSearchKey(`${name} ${record.name} ${record.tvgName ?? ''} ${record.tvgId ?? ''} ${reference?.network ?? network?.[1] ?? ''}`)} ${category.search}` };
     return { variant, id, name, network: reference?.network ?? network?.[1] ?? null, theme, country,

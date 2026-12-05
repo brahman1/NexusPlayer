@@ -1,6 +1,6 @@
 import * as migrations from '../storage/migrations';
 
-type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): { get(...params: unknown[]): unknown; run(...params: unknown[]): unknown } };
+type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): { get(...params: unknown[]): unknown; all(...params: unknown[]): unknown[]; run(...params: unknown[]): unknown } };
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: new (path: string) => Sqlite };
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -53,5 +53,14 @@ describe('live catalog clock', () => {
     db.prepare("UPDATE canonical_contents SET metadata_json='{\"country\":\"DZ\"}' WHERE id='channel'").run();
     db.exec('UPDATE aggregation_bulk SET active=0 WHERE id=1');
     expect(live()).toBe(before);
+  });
+});
+
+describe('live catalog channel identities', () => {
+  it('are read from the narrow index, never from the wide aggregation rows', () => {
+    const plan = (db.prepare(`EXPLAIN QUERY PLAN SELECT ch.id, agg.canonical_id FROM channels ch
+      LEFT JOIN aggregation_sources agg INDEXED BY aggregation_channel_identity ON agg.origin_kind='channel' AND agg.origin_id=ch.id AND agg.playlist_id=ch.playlist_id
+      WHERE ch.id > ? ORDER BY ch.id LIMIT 1024`).all('x') as unknown as { detail: string }[]).map((row) => row.detail).join('\n');
+    expect(plan).toContain('COVERING INDEX aggregation_channel_identity');
   });
 });

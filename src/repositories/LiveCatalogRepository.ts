@@ -42,18 +42,53 @@ function validSnapshot(value: unknown): value is LiveCatalog {
   return ids.size === catalog.streamCount && catalog.sources.every((source) => source && typeof source.id === 'string' && typeof source.name === 'string' && Number.isSafeInteger(source.expected) && source.expected >= 0 && Number.isSafeInteger(source.imported) && source.imported >= 0);
 }
 
+type Database = Awaited<ReturnType<typeof getDatabase>>;
+
+/**
+ * What a snapshot was built from. Before the bar: what must match for an older snapshot to be shown
+ * while the new one is built (format, parental controls, personal corrections, the sources themselves).
+ * After it: what a synchronization moves (channel rows, channel identities, channel counts).
+ */
+async function catalogRevision(db: Database) {
+  const sources = await db.getAllAsync<SourceRow>(
+    "SELECT id, name, channel_count FROM playlists WHERE sync_status <> 'deleting' ORDER BY id",
+  );
+  const counter = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_catalog_revision WHERE id = 1');
+  // Only changes to channels' identities move this clock: reclassifying a movie keeps the snapshot.
+  const canonicalClock = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_presentation_clock WHERE id=1');
+  const stableKey = `${INDEX_VERSION}:${CHANNEL_DIRECTORY_VERSION}:${catalogParental.allowed()}:${liveCatalogPreferences.revision()}:${JSON.stringify(sources.map(({ id, name }) => [id, name]))}`;
+  const revision = `${stableKey}|${canonicalClock?.value ?? 0}:${counter?.value ?? 0}:${JSON.stringify(sources.map((source) => source.channel_count))}`;
+  return { sources, counter, revision, stableKey };
+}
+
 export class LiveCatalogRepository {
+  /**
+   * The last saved catalog while the current one is being built, after a synchronization changed
+   * channels: the screens show it at once instead of waiting for every channel to be read again.
+   * Never one built for other sources, other personal corrections or with parental controls unlocked.
+   * Null when the saved catalog is current (`load` returns it quickly) or there is none.
+   */
+  async stale(): Promise<LiveCatalog | null> {
+    const inMemory = staleLiveCatalog();
+    if (inMemory) return inMemory;
+    try {
+      const db = await getDatabase();
+      const { revision, stableKey } = await catalogRevision(db);
+      const snapshot = await db.getFirstAsync<{ revision: string; payload: string }>('SELECT revision, payload FROM catalog_snapshots WHERE cache_key = ?', 'live');
+      if (!snapshot || snapshot.revision === revision || !snapshot.revision.startsWith(`${stableKey}|`)) return null;
+      const value: unknown = JSON.parse(snapshot.payload);
+      // `load` may have finished meanwhile: its catalog wins.
+      if (staleLiveCatalog() || !validSnapshot(value)) return staleLiveCatalog();
+      previous = value;
+      return value;
+    } catch { return null; }
+  }
+
   async load(_invalidationGeneration = 0, onProgress?: (stage: 'sources' | 'channels' | 'grouping') => void): Promise<LiveCatalog> {
     const started = Date.now();
     onProgress?.('sources');
     const db = await getDatabase();
-    const sources = await db.getAllAsync<SourceRow>(
-      "SELECT id, name, channel_count FROM playlists WHERE sync_status <> 'deleting' ORDER BY id",
-    );
-    const counter = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_catalog_revision WHERE id = 1');
-    // Only changes to channels' identities move this clock: reclassifying a movie keeps the snapshot.
-    const canonicalClock = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_presentation_clock WHERE id=1');
-    const revision = `${INDEX_VERSION}:${CHANNEL_DIRECTORY_VERSION}:${catalogParental.allowed()}:${liveCatalogPreferences.revision()}:${canonicalClock?.value ?? 0}:${counter?.value ?? 0}:${JSON.stringify(sources.map(({ id, name, channel_count }) => ({ id, name, channel_count })))}`;
+    const { sources, counter, revision } = await catalogRevision(db);
     if (cached?.revision === revision) return cached.resolved ?? cached.pending;
     onProgress?.('channels');
     const entry = { revision } as NonNullable<typeof cached>;
@@ -79,11 +114,12 @@ export class LiveCatalogRepository {
        (SELECT GROUP_CONCAT(category_id) FROM canonical_assignments ca WHERE ca.canonical_id=cc.id) AS canonicalGenres
        FROM channels ch JOIN playlists p ON p.id = ch.playlist_id AND p.sync_status <> 'deleting'
        LEFT JOIN categories c ON c.id = ch.category_id
-       LEFT JOIN aggregation_sources agg ON agg.origin_kind='channel' AND agg.origin_id=ch.id AND agg.playlist_id=ch.playlist_id
+       LEFT JOIN aggregation_sources agg INDEXED BY aggregation_channel_identity ON agg.origin_kind='channel' AND agg.origin_id=ch.id AND agg.playlist_id=ch.playlist_id
        LEFT JOIN canonical_contents cc ON cc.id=agg.canonical_id
        ${cursor === null ? '' : 'WHERE ch.id > ?'} ORDER BY ch.id LIMIT ?`,
           ...(cursor === null ? [METADATA_PAGE_SIZE] : [cursor, METADATA_PAGE_SIZE]),
         );
+        sliceStarted = Date.now();
         if (!streamCount) onProgress?.('grouping');
         for (const row of rows) counts.set(row.playlistId, (counts.get(row.playlistId) ?? 0) + 1);
         const liveRows = rows.filter(row => (!row.canonicalKind || row.canonicalKind === 'live' || row.canonicalKind === 'unresolved') && !row.hidden && !hiddenBySystem(row.canonicalGenres) && (catalogParental.allowed() || !row.adult && !/(?:^|[\s|:/_-])(?:XXX|ADULTS?|ADULTES?|18\+)(?:$|[\s|:/_-])/i.test(row.categoryName)));
@@ -91,9 +127,10 @@ export class LiveCatalogRepository {
         streamCount += liveRows.length;
         for (let offset = 0; offset < liveRows.length; offset += 32) {
           index.add(liveRows.slice(offset, offset + 32).map((row) => ({ ...row, isFavorite: Boolean(row.isFavorite) })));
-          // Use a time budget, not 750 records (~hundreds of ms on a small TV).
+          // Use a time budget, not 750 records (~hundreds of ms on a small TV). Each yield costs a
+          // native timer round trip (8-14 ms on a TV): 12 ms slices spent as long waiting as working.
           // Limit native-to-JS transfers too: never materialize the entire raw catalog.
-          if (Date.now() - sliceStarted >= 12 && offset + 32 < rows.length) {
+          if (Date.now() - sliceStarted >= 24 && offset + 32 < rows.length) {
             await new Promise<void>((resolve) => setTimeout(resolve, 0));
             superseded();
             sliceStarted = Date.now();
@@ -101,9 +138,8 @@ export class LiveCatalogRepository {
         }
         if (rows.length < METADATA_PAGE_SIZE) break;
         cursor = rows.at(-1)!.id;
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        // No timer here: reading the next page already hands the JS thread back.
         superseded();
-        sliceStarted = Date.now();
       }
       const grouped = new Map<string, LiveStation>();
       for (const station of index.finish()) for (const variant of station.variants) {

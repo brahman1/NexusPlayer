@@ -13,7 +13,7 @@ import { WideCard } from '../components/Showcase';
 import { useViewingConnection } from '../hooks/useViewingConnection';
 import { useI18n } from '../i18n';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
-import { LiveCatalogRepository, staleLiveCatalog } from '../repositories/LiveCatalogRepository';
+import { LiveCatalogRepository, staleLiveCatalog, type LiveCatalog } from '../repositories/LiveCatalogRepository';
 import { guideNowNext, type StationGuide } from '../repositories/LiveProgrammeRepository';
 import { recommendationRepository } from '../repositories/RecommendationRepository';
 import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
@@ -71,11 +71,14 @@ export function HomeScreen() {
     let active = true;
     const nextChoices = experience.get(); setChoices(nextChoices);
     const repo = new LiveCatalogRepository();
-    void repo.load(generation).then((catalog) => repo.activity(catalog)).then((catalog) => {
-      if (!active) return;
+    const rank = (catalog: LiveCatalog) => {
       const less = new Set(experience.less());
-      const ranked = rankLiveStations(catalog.stations, nextChoices, experience.history(), [...less]).filter((item) => !less.has(item.station.id)).map((item) => item.station);
-      setStations(ranked);
+      return rankLiveStations(catalog.stations, nextChoices, experience.history(), [...less]).filter((item) => !less.has(item.station.id)).map((item) => item.station);
+    };
+    // After a synchronization the channels are read again: meanwhile, the last saved catalog.
+    void repo.stale().then((catalog) => { if (active && catalog) setStations((current) => current.length ? current : rank(catalog)); });
+    void repo.load(generation).then((catalog) => repo.activity(catalog)).then((catalog) => {
+      if (active) setStations(rank(catalog));
     }).catch(() => undefined);
     return () => { active = false; };
   }, [generation]));
