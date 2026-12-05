@@ -18,6 +18,7 @@ import { colors, gradients, layout, radii, spacing, typography } from '../theme/
 import { useI18n } from '../i18n';
 import type { Movie, Series } from '../types/domain';
 import { aggregationRepository } from '../repositories/AggregationRepository';
+import { perfMark } from '../services/perfMarkers';
 import { MediaOrganization } from '../components/MediaOrganization';
 import { MediaPoster } from '../components/MediaCards';
 import { recommendationRepository } from '../repositories/RecommendationRepository';
@@ -74,11 +75,14 @@ export function MediaDetailScreen() {
     if (!id) return;
     let active=true;
     const load = async () => {
+      const startedAt = Date.now();
       const currentIdentity=await aggregationRepository.presentation(kind,id);
+      perfMark('header', startedAt, undefined, 'detail');
       if(!active)return;
       setIdentity(currentIdentity);setLoading(true);
       if (kind === 'movie') {
         const movie = await discovery.movieById(id);
+        perfMark('movie', startedAt, undefined, 'detail');
         if(!active)return;
         setItem(movie);
         if (movie) void prefetchXtreamMedia(movie.playlistId, movie.streamUrl).catch(() => undefined);
@@ -88,6 +92,7 @@ export function MediaDetailScreen() {
         return;
       }
       const media = await discovery.seriesById(id);
+      perfMark('series', startedAt, undefined, 'detail');
       if(!active)return;
       setItem(media);
       let rows = await discovery.episodes(id);
@@ -96,6 +101,7 @@ export function MediaDetailScreen() {
         await aggregationRepository.ensure();
         rows = await discovery.episodes(id);
       }
+      perfMark('episodes', startedAt, { episodes: rows.length }, 'detail');
       if(!active)return;
       setEpisodes(rows);
       setSelectedSeason(rows[0]?.season_number ?? null);

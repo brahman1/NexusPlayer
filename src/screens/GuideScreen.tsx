@@ -17,6 +17,7 @@ import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { alignToEpgSlot, EPG_SLOT_MINUTES, shiftHours } from '../services/epgTimeline';
 import { bestLiveVariant, filterLiveCatalog, liveFacets, type LiveFilters, type LiveStation } from '../services/liveCatalog';
 import { laneLayout } from '../services/liveSchedule';
+import { perfMark } from '../services/perfMarkers';
 import { rankLiveStations } from '../services/personalization';
 import { experience } from '../storage/experience';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
@@ -85,17 +86,23 @@ export function GuideScreen() {
   // Programmes of the rows in view, read in small batches for the window on screen.
   const scheduleKey = `${windowStart.getTime()}`;
   const asked = useRef(new Set<string>());
+  // Opening the guide to its first programmes, measured once.
+  const [openedAt] = useState(() => Date.now());
+  const measured = useRef(false);
   const read = useCallback((stations: LiveStation[]) => {
     const key = `${windowStart.getTime()}`;
     const missing = stations.filter((station) => !asked.current.has(`${key}|${station.id}`));
     if (!missing.length) return;
     for (const station of missing) asked.current.add(`${key}|${station.id}`);
-    void guideBetween(missing, windowStart, windowEnd, missing.length).then((found) => setSchedules((previous) => {
-      const rows = new Map(previous.key === key ? previous.rows : []);
-      for (const [id, slots] of found) rows.set(id, slots);
-      return { key, rows };
-    })).catch(() => undefined);
-  }, [windowEnd, windowStart]);
+    void guideBetween(missing, windowStart, windowEnd, missing.length).then((found) => {
+      if (!measured.current) { measured.current = true; perfMark('rows', openedAt, { stations: missing.length }, 'guide'); }
+      setSchedules((previous) => {
+        const rows = new Map(previous.key === key ? previous.rows : []);
+        for (const [id, slots] of found) rows.set(id, slots);
+        return { key, rows };
+      });
+    }).catch(() => undefined);
+  }, [openedAt, windowEnd, windowStart]);
   const reader = useRef(read);
   useEffect(() => { reader.current = read; }, [read]);
   const [onViewable] = useState(() => ({ viewableItems }: { viewableItems: ViewToken<LiveStation>[] }) => {

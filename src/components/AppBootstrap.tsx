@@ -4,6 +4,7 @@ import { ActivityIndicator, AppState, type NativeEventSubscription, StyleSheet, 
 import { Text } from './NexusText';
 
 import { runAutomaticSourceSync } from '../services/automaticSourceSync';
+import { startupMark } from '../services/perfMarkers';
 import { initializeAppLanguage, useI18n } from '../i18n';
 import { initializeDatabase } from '../storage/database';
 import { preferences } from '../storage/preferences';
@@ -28,6 +29,7 @@ export function AppBootstrap({ children }: PropsWithChildren) {
 
     initializeDatabase()
       .then(() => {
+        startupMark('database-ready');
         if (!active) return;
         setStatus('ready');
       })

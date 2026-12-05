@@ -23,7 +23,7 @@ import { localizedCountryName } from '../services/channelPresentation';
 import { contentThemeLabel, type ContentThemeId } from '../services/contentTaxonomy';
 import { airedShare, featuredLiveTile, homeLiveRows, plausibleYear, type LiveTile } from '../services/homeFeed';
 import { bestLiveVariant, type LiveStation } from '../services/liveCatalog';
-import { perfMark } from '../services/perfMarkers';
+import { perfMark, startupMark } from '../services/perfMarkers';
 import { localGreeting, rankLiveStations } from '../services/personalization';
 import { experience } from '../storage/experience';
 import { preferences } from '../storage/preferences';
@@ -117,7 +117,8 @@ export function HomeScreen() {
     const startedAt = Date.now();
     Promise.all([playlistsRepository.list(), discovery.liveNow(), progressRepository.continueWatching()])
       .then(([sources, channels, unfinished]) => {
-        perfMark('home-ready', startedAt);
+        perfMark('home-ready', startedAt, undefined, 'app');
+        startupMark('home-usable');
         if (!active) return;
         setPlaylists(sources); setFallbackChannels(channels); setContinueWatching(unfinished);
       })
@@ -125,7 +126,7 @@ export function HomeScreen() {
       .finally(() => { if (active) setLoading(false); });
     void Promise.all([discovery.featured('movie', language), discovery.featured('series', language)])
       .then(([films, shows]) => {
-        perfMark('home-titles', startedAt);
+        perfMark('home-titles', startedAt, undefined, 'app');
         if (active) { setFeaturedMovies(films as Movie[]); setFeaturedSeries(shows as Series[]); }
       }).catch(() => undefined);
     return () => { active = false; };

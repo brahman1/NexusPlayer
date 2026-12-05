@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { FocusableCard } from '../components/FocusableCard';
+import { perfMark } from '../services/perfMarkers';
 import { MediaPoster } from '../components/MediaCards';
 import { Text } from '../components/NexusText';
 import { ContentRail, EmptyState, FilterChip, LoadingSkeleton } from '../components/NexusUI';
@@ -60,7 +61,8 @@ export function SearchScreen() {
     let active = true;
     const timer = setTimeout(() => {
       setLoading(true); setError(false);
-      void search(query.trim()).then((items) => { if (active && items) setResults(items); })
+      const startedAt = Date.now();
+      void search(query.trim()).then((items) => { perfMark('results', startedAt, { letters: query.trim().length }, 'search'); if (active && items) setResults(items); })
         .catch(() => { if (active) setError(true); }).finally(() => { if (active) setLoading(false); });
     }, 220);
     return () => { active = false; clearTimeout(timer); };
