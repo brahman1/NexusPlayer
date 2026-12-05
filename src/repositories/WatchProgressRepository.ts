@@ -1,4 +1,5 @@
 import { getDatabase } from '../storage/database';
+import { SERIES_NEWS_DAYS, type EpisodeNumber } from '../services/seriesNews';
 import { shouldKeepProgress } from '../services/watchProgressPolicy';
 import type { WatchProgress } from '../types/domain';
 import { aggregationRepository,legacyCatalogVisibility } from './AggregationRepository';
@@ -10,6 +11,8 @@ export type ContinueWatchingItem = WatchProgress & {
   imageUrl: string | null;
   /** Next episode after a finished one: starts at the beginning. */
   upNext?: boolean;
+  /** That next episode came with a recent sync, after the last one the series had. */
+  newEpisode?: boolean;
 };
 
 /** Below this, a title was only sampled: it neither teaches tastes nor counts as watched. */
@@ -106,29 +109,37 @@ export class WatchProgressRepository {
   /**
    * Series whose latest watched episode was finished: their next episode, ready to start.
    * Series with an episode in progress are already in Continue watching.
+   * A series that got new episodes comes back even if it was finished long ago, first in the row.
    */
   async upNext(exclude: Set<string>, limit = 8): Promise<ContinueWatchingItem[]> {
     const database = await getDatabase();
     const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
+    const fresh = new Date(Date.now() - SERIES_NEWS_DAYS * 86_400_000).toISOString();
+    const news = new Map((await database.getAllAsync<{ seriesId: string; season: number; episode: number; foundAt: string }>(
+      'SELECT series_id AS seriesId, season, episode, found_at AS foundAt FROM series_news WHERE found_at >= ?', fresh)).map((row) => [row.seriesId, row]));
     const finished = await database.getAllAsync<{ episodeId: string; seriesId: string; watchedAt: string; title: string; imageUrl: string | null }>(
       `WITH latest AS (
          SELECT h.media_id, h.watched_at, h.completed, ep.series_id,
                 ROW_NUMBER() OVER (PARTITION BY ep.series_id ORDER BY h.watched_at DESC) AS series_rank
          FROM watch_history h JOIN episodes ep ON h.media_kind = 'episode' AND ep.id = h.media_id
-         WHERE h.watched_at >= ?
+         WHERE h.watched_at >= ? OR ep.series_id IN (SELECT series_id FROM series_news WHERE found_at >= ?)
        )
        SELECT latest.media_id AS episodeId, latest.series_id AS seriesId, latest.watched_at AS watchedAt,
               COALESCE(NULLIF(s.display_name, ''), s.name) AS title, s.poster_url AS imageUrl
        FROM latest JOIN series s ON s.id = latest.series_id
        WHERE latest.series_rank = 1 AND latest.completed = 1 AND ${legacyCatalogVisibility('s', 'series')}
-       ORDER BY latest.watched_at DESC LIMIT ?`,
-      since, limit * 2,
+       ORDER BY latest.series_id IN (SELECT series_id FROM series_news WHERE found_at >= ?) DESC, latest.watched_at DESC LIMIT ?`,
+      since, fresh, fresh, limit * 2,
     );
     const items: ContinueWatchingItem[] = [];
     for (const row of finished) {
       if (exclude.has(row.seriesId) || items.length >= limit) continue;
       const next = await new DiscoveryRepository().nextEpisode(row.episodeId);
-      if (next) items.push({ mediaId: next.id, mediaKind: 'episode', positionSeconds: 0, durationSeconds: 0, updatedAt: row.watchedAt, title: row.title, subtitle: next.name, imageUrl: row.imageUrl, upNext: true });
+      if (!next) continue;
+      const found = news.get(row.seriesId);
+      const number = found ? await database.getFirstAsync<EpisodeNumber>('SELECT season_number AS season, episode_number AS episode FROM episodes WHERE id = ?', next.id) : null;
+      const isNew = Boolean(found && number && (number.season > found.season || (number.season === found.season && number.episode >= found.episode)));
+      items.push({ mediaId: next.id, mediaKind: 'episode', positionSeconds: 0, durationSeconds: 0, updatedAt: isNew && found!.foundAt > row.watchedAt ? found!.foundAt : row.watchedAt, title: row.title, subtitle: next.name, imageUrl: row.imageUrl, upNext: true, ...isNew ? { newEpisode: true } : {} });
     }
     return items;
   }

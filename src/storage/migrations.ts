@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 32;
+export const DATABASE_VERSION = 33;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -555,3 +555,15 @@ export const migrationV32 = `
   ALTER TABLE movies ADD COLUMN list_signature TEXT;
 `;
 
+// V33: episodes a sync brought after the last one known of a series (`seriesNews`). The series that
+// is followed shows them in Continue watching as a new episode for three weeks.
+export const migrationV33 = `
+  CREATE TABLE IF NOT EXISTS series_news (
+    series_id TEXT PRIMARY KEY NOT NULL,
+    season INTEGER NOT NULL,
+    episode INTEGER NOT NULL,
+    count INTEGER NOT NULL,
+    found_at TEXT NOT NULL,
+    FOREIGN KEY (series_id) REFERENCES series(id) ON DELETE CASCADE
+  );
+`;

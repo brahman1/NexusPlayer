@@ -183,7 +183,7 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
     if (card && saved.some((entry) => entry.movieId === card.id)) setFocused(cardFeature(card, eyebrow));
   }), [cardFeature, eyebrow, kind]);
   const resumeFeature = (item: ContinueWatchingItem): HomeFeature => ({
-    key: `resume:${item.mediaKind}:${item.mediaId}`, eyebrow: item.upNext ? tx('ÉPISODE SUIVANT', 'NEXT EPISODE') : tx('REPRENDRE', 'RESUME'), title: item.title,
+    key: `resume:${item.mediaKind}:${item.mediaId}`, eyebrow: item.newEpisode ? tx('NOUVEL ÉPISODE', 'NEW EPISODE') : item.upNext ? tx('ÉPISODE SUIVANT', 'NEXT EPISODE') : tx('REPRENDRE', 'RESUME'), title: item.title,
     meta: item.subtitle ? [item.subtitle] : [], imageUrl: item.imageUrl, progress: !item.upNext && item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined,
     primary: { label: item.upNext ? tx('Regarder', 'Watch') : tx('Reprendre', 'Resume'), icon: 'play', onPress: () => resume(item) },
   });
@@ -229,7 +229,7 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
     {pinned && toolbar}
     {error && <Text accessibilityRole="alert" style={styles.error}>{tx('Chargement impossible. Revenez sur cet onglet pour réessayer.', 'Unable to load. Return to this tab to try again.')}</Text>}
     {continuing.length > 0 && <ContentRail title={tx('Reprendre', 'Continue watching')} data={continuing} keyExtractor={(item) => `${item.mediaKind}:${item.mediaId}`}
-      renderItem={({ item }) => <MediaPoster caption={!Platform.isTV} focusKey={`resume:${item.mediaId}`} imageUrl={item.imageUrl} meta={item.subtitle ?? tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}
+      renderItem={({ item }) => <MediaPoster caption={!Platform.isTV} focusKey={`resume:${item.mediaId}`} imageUrl={item.imageUrl} badge={item.newEpisode ? tx('Nouvel épisode', 'New episode') : null} meta={item.subtitle ?? tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}
         onFocus={() => { if (focusTimer.current) clearTimeout(focusTimer.current); focusTimer.current = setTimeout(() => { featured.current = null; setFocused(resumeFeature(item)); }, 140); }}
         onPress={() => resume(item)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : 0} title={item.title} width={railWidth} />} />}
     {!!overview?.recent.length && <ContentRail title={recentTitle} data={overview.recent} keyExtractor={(item) => item.id}

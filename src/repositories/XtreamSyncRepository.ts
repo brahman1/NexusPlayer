@@ -1,3 +1,4 @@
+import { episodesAfter, SERIES_NEWS_DAYS, type EpisodeNumber } from '../services/seriesNews';
 import { getDatabase } from '../storage/database';
 import { providerPayloadSql, serializeProviderPayload } from './AggregationRepository';
 import { withPreparedStatements } from '../storage/preparedStatements';
@@ -84,6 +85,13 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
     episodes: createEntitySyncReport(snapshots.episodes, episodes),
   };
   const incomingEpisodeIds = new Set(episodes.map((item) => item.id));
+  // Episodes after the last one known: the series signals them to whoever follows it.
+  const knownEpisodes = new Map<string, EpisodeNumber[]>();
+  for (const item of existingEpisodes) knownEpisodes.set(item.series_id, [...knownEpisodes.get(item.series_id) ?? [], { season: item.season_number, episode: item.episode_number }]);
+  const news = [...episodeCatalogs.entries()].flatMap(([seriesId, items]) => {
+    const found = episodesAfter(knownEpisodes.get(seriesId) ?? [], items);
+    return found ? [{ seriesId, ...found }] : [];
+  });
 
   const write = async (database: Awaited<ReturnType<typeof getDatabase>>) => withPreparedStatements(database, [
     `INSERT INTO categories (id, playlist_id, name, display_name, sort_name, kind, position) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, kind=excluded.kind, position=excluded.position`,
@@ -125,6 +133,14 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
       await deleteMissing(database, 'movies', playlistId, snapshots.movies, new Set(movies.map((x) => x.id)));
       await deleteMissing(database, 'series', playlistId, snapshots.series, new Set(series.map((x) => x.id)));
       for (const item of snapshots.episodes) if (!incomingEpisodeIds.has(item.id)) await database.runAsync('DELETE FROM episodes WHERE id = ?', item.id);
+      // Still shown as new: the first new episode stays the one to start from, the count adds up.
+      const foundAt = new Date().toISOString();
+      const fresh = new Date(Date.now() - SERIES_NEWS_DAYS * 86_400_000).toISOString();
+      for (const item of news) await database.runAsync(`INSERT INTO series_news(series_id, season, episode, count, found_at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(series_id) DO UPDATE SET season = CASE WHEN series_news.found_at >= ? THEN series_news.season ELSE excluded.season END,
+          episode = CASE WHEN series_news.found_at >= ? THEN series_news.episode ELSE excluded.episode END,
+          count = CASE WHEN series_news.found_at >= ? THEN series_news.count + excluded.count ELSE excluded.count END, found_at = excluded.found_at`,
+      item.seriesId, item.season, item.episode, item.count, foundAt, fresh, fresh, fresh);
       await deleteMissing(database, 'categories', playlistId, snapshots.categories, new Set(categories.map((x) => x.id)));
       const now = new Date().toISOString();
       await database.runAsync(`UPDATE playlists SET updated_at = ?, last_synced_at = ?, channel_count = ?, sync_status = 'ready', last_error = NULL WHERE id = ?`, now, now, channels.length, playlistId);
