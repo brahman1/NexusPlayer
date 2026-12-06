@@ -1,5 +1,5 @@
 import { buildLiveCatalog, bestLiveVariant, type LiveRecord } from '../services/liveCatalog';
-import { localGreeting, rankLiveStations, recordViewing, type ViewingPreferences } from '../services/personalization';
+import { daysAtThisHour, localGreeting, rankLiveStations, recordViewing, recommendationLabel, routineStations, type ViewingHistory, type ViewingPreferences } from '../services/personalization';
 
 const row = (id: string, name: string, categoryName: string): LiveRecord => ({ id, name, categoryName, playlistId: 's', sourceName: '', tvgId: null, tvgName: null, country: null, language: null, logoUrl: null, isFavorite: false, lastWatchedAt: null });
 const choices: ViewingPreferences = { liveLanguages: ['ar'], audioLanguages: ['en'], subtitleLanguage: 'fr', countries: ['FR'], themes: ['sports'], dataMode: 'auto', learnFromHistory: true, completed: true };
@@ -38,4 +38,29 @@ it('selects only real variants and respects language before data-saver resolutio
 it('greets using local time in both app languages', () => {
   expect(localGreeting('fr', 9)).toBe('Bonjour'); expect(localGreeting('fr', 22)).toBe('Bonsoir');
   expect(localGreeting('en', 15)).toBe('Good afternoon');
+});
+
+it('puts first the channel usually watched at this time of day, before favorites', () => {
+  const stations = buildLiveCatalog([row('news', 'Le 20h TV', 'FR'), row('fav', 'Canal Favori', 'FR')]).map((station) => station.variants[0]!.id === 'fav' ? { ...station, isFavorite: true } : station);
+  const news = stations.find((station) => station.variants[0]!.id === 'news')!.id;
+  const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+  // The player records every 30 s: one long evening is one day at each hour it covered.
+  let history: ViewingHistory = {};
+  for (let minute = 0; minute < 120; minute += 0.5) history = recordViewing(history, news, 30, at(1, 20) + minute * 60_000);
+  expect(history[news]!.hours![20]).toBe(1);
+  expect(history[news]!.hours![21]).toBe(1);
+  expect(routineStations(history, choices, at(2, 20, 30)).size).toBe(0);
+  // A second evening: a habit at 20:00, felt from 19:00 to 21:00.
+  history = recordViewing(history, news, 600, at(2, 20, 15));
+  expect(daysAtThisHour(history[news], at(3, 20, 30))).toBe(2.5);
+  expect([...routineStations(history, choices, at(3, 20, 30))]).toEqual([news]);
+  const evening = rankLiveStations(stations, choices, history, [], at(3, 20, 30));
+  expect(evening.map((item) => [item.station.id, item.reason])).toEqual([[news, 'routine'], [expect.any(String), 'favorite']]);
+  expect(recommendationLabel('routine', 'fr')).toBe('Souvent regardée à cette heure');
+  // Not in the morning, not once the habit is three weeks old, nor with learning paused.
+  expect(rankLiveStations(stations, choices, history, [], at(3, 9))[0]!.reason).toBe('favorite');
+  expect(routineStations(history, choices, at(25, 20, 30)).size).toBe(0);
+  expect(routineStations(history, { learnFromHistory: false }, at(3, 20, 30)).size).toBe(0);
+  // Less often still wins.
+  expect(rankLiveStations(stations, choices, history, [news], at(3, 20, 30)).at(-1)!.station.id).toBe(news);
 });

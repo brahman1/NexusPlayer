@@ -51,6 +51,15 @@ describe('home live rows', () => {
     expect(ids(hidden.onNow)).not.toContain('echourouk');
   });
 
+  it('opens the first row with the channels usually watched at this hour, and features them first', () => {
+    const usual = homeLiveRows(ranked, guide, ['DZ'], undefined, new Set(['echourouk']));
+    expect(ids(usual.onNow)).toEqual(['echourouk', 'canal-algerie', 'bein', 'tf1', 'rmc']);
+    expect(usual.onNow[0]?.routine).toBe(true);
+    expect(featuredLiveTile(usual)?.station.id).toBe('echourouk');
+    // Without a programme on air, the featured tile looks further.
+    expect(featuredLiveTile(homeLiveRows(ranked, guide, [], undefined, new Set(['tf1'])))?.station.id).toBe('bein');
+  });
+
   it('features a programme on air, on a favorite before sport', () => {
     expect(featuredLiveTile(rows)?.station.id).toBe('bein');
     const favoriteOnAir = homeLiveRows(ranked, new Map([...guide, ['canal-algerie', onAir('Match')]]), []);

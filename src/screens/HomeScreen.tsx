@@ -1,12 +1,13 @@
 import { type Href, useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { HomeHero, type HomeFeature } from '../components/HomeHero';
 import { LiveNowCard, slotTime } from '../components/LiveNowCard';
 import { MatchCard } from '../components/MatchCard';
 import { ChannelTile, MediaPoster } from '../components/MediaCards';
-import { ActionButton, ContentRail, EmptyState, LoadingSkeleton, PageHeader, Panel } from '../components/NexusUI';
+import { ActionButton, ContentRail, EmptyState, LoadingSkeleton, PageHeader, Panel, useConfirm } from '../components/NexusUI';
+import { showToast } from '../components/Toast';
 import { Text } from '../components/NexusText';
 import { Screen } from '../components/Screen';
 import { SearchShortcut } from '../components/SearchShortcut';
@@ -27,7 +28,7 @@ import { contentThemeLabel, type ContentThemeId } from '../services/contentTaxon
 import { airedShare, featuredLiveTile, homeLiveRows, plausibleYear, type LiveTile } from '../services/homeFeed';
 import { bestLiveVariant, type LiveStation } from '../services/liveCatalog';
 import { perfMark, startupMark } from '../services/perfMarkers';
-import { localGreeting, rankLiveStations, type ViewingPreferences } from '../services/personalization';
+import { localGreeting, rankLiveStations, routineStations, type ViewingPreferences } from '../services/personalization';
 import { deadEventStations, sportEventStationsInSlices, tonightMatches, type SportEventStation, type SportMatch } from '../services/sportEvents';
 import { experience } from '../storage/experience';
 import { subscriptions } from '../storage/subscriptions';
@@ -94,6 +95,7 @@ export function HomeScreen() {
   const [matches, setMatches] = useState<SportMatch[]>([]);
   const [hiddenEvents, setHiddenEvents] = useState(NO_STATIONS);
   const [clock, setClock] = useState(() => Date.now());
+  const { confirm, dialog } = useConfirm();
   const [focused, setFocused] = useState<HomeFeature | null>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => subscribeCatalogInvalidation(() => setGeneration((value) => value + 1)), []);
@@ -229,7 +231,9 @@ export function HomeScreen() {
 
   const hasStations = stations.length > 0;
   useEffect(() => { if (hasStations) startupMark('home-live'); }, [hasStations]);
-  const rows = homeLiveRows(stations, guide, choices.countries, hiddenEvents);
+  // Read again each minute with the guide, and after watching (the screen regains focus): the hour moves on.
+  const routine = useMemo(() => routineStations(experience.history(), choices, clock), [choices, clock]);
+  const rows = homeLiveRows(stations, guide, choices.countries, hiddenEvents, routine);
   const featuredTile = featuredLiveTile(rows);
   const firstWithArt = featuredMovies.find((item) => item.posterUrl || item.backdropUrl);
   const initial: HomeFeature | null = featuredTile ? liveFeature(featuredTile)
@@ -242,8 +246,19 @@ export function HomeScreen() {
   const cardWidth = compact ? 160 : Platform.isTV ? layout.tvCard.medium + 24 : 240;
   const posterWidth = compact ? 132 : Platform.isTV ? 140 : 168;
   const gutter = compact ? 20 : spacing.xl;
+  // A long press on a channel offers to see it less often: it leaves the home screen at once.
+  const lessOften = (station: LiveStation) => confirm({
+    title: tx(`Voir ${station.name} moins souvent ?`, `See ${station.name} less often?`),
+    message: tx('Elle ne sera plus proposée sur l’accueil, et passera après les autres dans Direct. « Effacer l’apprentissage », dans Mon univers, la fait revenir.', 'It will no longer be suggested on Home, and comes after the others in Live. “Clear learning”, in My world, brings it back.'),
+    confirmLabel: tx('Moins souvent', 'Less often'),
+    onConfirm: () => {
+      experience.lessOften(station.id);
+      setStations((current) => current.filter((item) => item.id !== station.id));
+      showToast(tx(`Compris : ${station.name} sera moins proposée`, `Got it: ${station.name} will be suggested less`));
+    },
+  });
   const liveRow = (items: LiveTile[], title: string, subtitle?: string | null) => items.length > 0 && <ContentRail data={items} keyExtractor={(item) => item.station.id} subtitle={subtitle}
-    renderItem={({ item }) => <LiveNowCard now={clock} onFocus={feature(liveFeature(item))} onPress={() => playStation(item.station)} tile={item} width={cardWidth} />} title={title} />;
+    renderItem={({ item }) => <LiveNowCard now={clock} onFocus={feature(liveFeature(item))} onLongPress={() => lessOften(item.station)} onPress={() => playStation(item.station)} tile={item} width={cardWidth} />} title={title} />;
   const posterRow = (kind: 'movie' | 'series', items: (Movie | Series)[], title: string, eyebrow: string) => items.length > 0 && <ContentRail data={items} keyExtractor={(item) => item.id}
     renderItem={({ item }) => <MediaPoster badge={item.genre?.split(/[,/]/)[0]?.trim()} imageUrl={item.posterUrl} meta={[plausibleYear(item.releaseYear), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter(Boolean).join(' · ')}
       onFocus={feature(mediaFeature(kind, item, eyebrow))} onPress={() => openMedia(kind, item.id)} title={item.name} width={posterWidth} />} title={title} />;
@@ -259,6 +274,7 @@ export function HomeScreen() {
   const importing = describeImportActivity(importRunning, language, tx);
   const endingNotice = ending ? subscriptionReminder(ending.name, ending.status, language === 'fr' ? 'fr' : 'en') : null;
   return <Screen navigation>
+    {dialog}
     {pinned && <HomeHero autoFocus feature={hero} inset={gutter} />}
     <ScrollView contentContainerStyle={[styles.container, { padding: gutter }, pinned && styles.pinnedRows]}>
     {loading ? <><PageHeader title={localGreeting(language)} action={<SearchShortcut />} /><LoadingSkeleton rows={5} /></>
@@ -270,7 +286,7 @@ export function HomeScreen() {
         {endingNotice && <Text accessibilityRole="alert" style={[styles.reminder, ending?.status.state !== 'active' && styles.reminderOver]}>{endingNotice}</Text>}
         {error && <Text accessibilityRole="alert" style={styles.notice}>{tx('Actualisation impossible. Vos données locales restent conservées.', 'Unable to refresh. Your local data is preserved.')}</Text>}
         {hero && !pinned && <HomeHero autoFocus bleed={compact ? 0 : gutter} feature={hero} />}
-        {liveRow(rows.onNow, tx('En direct maintenant', 'On now'), rows.onNow.some((item) => item.station.isFavorite) ? tx('Vos favoris d’abord', 'Your favorites first') : null)}
+        {liveRow(rows.onNow, tx('En direct maintenant', 'On now'), rows.onNow.some((item) => item.routine) ? tx('Vos habitudes à cette heure d’abord', 'What you usually watch at this time first') : rows.onNow.some((item) => item.station.isFavorite) ? tx('Vos favoris d’abord', 'Your favorites first') : null)}
         {stations.length === 0 && fallbackChannels.length > 0 && <ContentRail data={fallbackChannels} keyExtractor={(item) => item.id} renderItem={({ item, index }) => <ChannelTile autoFocus={Platform.isTV && index === 0} channel={item} onPress={() => play(item)} />} title={tx('Vos chaînes', 'Your channels')} />}
         {continueWatching.length > 0 && <ContentRail data={continueWatching} keyExtractor={(item) => `${item.mediaKind}:${item.mediaId}`} renderItem={({ item }) => <WideCard badge={item.newEpisode ? tx('Nouvel épisode', 'New episode') : item.upNext ? tx('Épisode suivant', 'Next episode') : null} imageUrl={item.imageUrl} onFocus={feature(resumeFeature(item))} onPress={() => resume(item)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined} subtitle={item.upNext ? item.subtitle : `${item.subtitle ? `${item.subtitle} · ` : ''}${tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}`} title={item.title} />} title={tx('Reprendre', 'Continue watching')} />}
         {!hasPersonalization && <Panel style={styles.welcomePanel}><View style={styles.welcomeCopy}><Text style={styles.welcomeTitle}>{tx('Créez votre univers en moins d’une minute', 'Build your world in under a minute')}</Text><Text style={styles.notice}>{tx('Choisissez vos sports, genres, langues et pays : l’accueil met en avant leurs chaînes et leurs programmes.', 'Choose your sports, genres, languages and countries: home puts their channels and programmes first.')}</Text></View><ActionButton icon="sparkles-outline" label={tx('Personnaliser', 'Personalize')} onPress={() => router.push('/(tabs)/content-preferences' as Href)} /></Panel>}

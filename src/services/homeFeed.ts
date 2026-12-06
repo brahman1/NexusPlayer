@@ -2,10 +2,10 @@ import type { StationGuide } from '../repositories/LiveProgrammeRepository';
 import type { LiveStation } from './liveCatalog';
 
 /** A live channel as the home screen shows it: the station and, when the guide knows, now and next. */
-export type LiveTile = { station: LiveStation } & StationGuide;
+export type LiveTile = { station: LiveStation; /** Usually watched at this time of day. */ routine?: boolean } & StationGuide;
 
 export type HomeLiveRows = {
-  /** Favorites first, then what the guide says is on air, then the rest. */
+  /** The channels usually watched at this hour first, then favorites, then what the guide says is on air, then the rest. */
   onNow: LiveTile[];
   /** Sports channels, those with a programme on air first. */
   sport: LiveTile[];
@@ -22,15 +22,16 @@ const NONE: ReadonlySet<string> = new Set();
  * Builds the live rows of the home screen from stations already ranked for the user (favorites,
  * languages, interests, habits, countries) and the guide. The ranking is kept inside each group.
  * `hidden` stations are left out: the provider's event channels with nothing on (`NO EVENT STREAMING`)
- * or whose match is over.
+ * or whose match is over. `routine` stations, those usually watched at this hour, open the first row.
  */
-export function homeLiveRows(ranked: LiveStation[], guide: ReadonlyMap<string, StationGuide>, countries: readonly string[], hidden = NONE, size = ROW): HomeLiveRows {
-  const tile = (station: LiveStation): LiveTile => ({ station, now: guide.get(station.id)?.now ?? null, next: guide.get(station.id)?.next ?? null });
+export function homeLiveRows(ranked: LiveStation[], guide: ReadonlyMap<string, StationGuide>, countries: readonly string[], hidden = NONE, routine = NONE, size = ROW): HomeLiveRows {
+  const tile = (station: LiveStation): LiveTile => ({ station, now: guide.get(station.id)?.now ?? null, next: guide.get(station.id)?.next ?? null, ...(routine.has(station.id) ? { routine: true } : {}) });
   const tiles = (hidden.size ? ranked.filter((station) => !hidden.has(station.id)) : ranked).map(tile);
   const onAir = (item: LiveTile) => item.now !== null;
   const favorites = tiles.filter((item) => item.station.isFavorite);
   const rest = tiles.filter((item) => !item.station.isFavorite);
-  const onNow = [...favorites, ...rest.filter(onAir), ...rest.filter((item) => !onAir(item))].slice(0, size);
+  const usual = (item: LiveTile) => item.routine === true;
+  const onNow = [...tiles.filter(usual), ...favorites.filter((item) => !usual(item)), ...rest.filter((item) => !usual(item) && onAir(item)), ...rest.filter((item) => !usual(item) && !onAir(item))].slice(0, size);
   const sports = tiles.filter((item) => item.station.theme === 'sports');
   const sport = [...sports.filter(onAir), ...sports.filter((item) => !onAir(item))].slice(0, size);
   const watched = rest.filter((item) => item.station.lastWatchedAt)
@@ -42,11 +43,12 @@ export function homeLiveRows(ranked: LiveStation[], guide: ReadonlyMap<string, S
 }
 
 /**
- * The live tile the home screen features before the user moves: a programme on air on a favorite,
- * then on a sports channel, then on any channel of the first row.
+ * The live tile the home screen features before the user moves: a programme on air on the channel
+ * usually watched at this hour, then on a favorite, then on a sports channel, then on any channel of the first row.
  */
 export function featuredLiveTile(rows: HomeLiveRows): LiveTile | null {
-  return rows.onNow.find((item) => item.station.isFavorite && item.now)
+  return rows.onNow.find((item) => item.routine && item.now)
+    ?? rows.onNow.find((item) => item.station.isFavorite && item.now)
     ?? rows.sport.find((item) => item.now)
     ?? rows.onNow.find((item) => item.now)
     ?? null;

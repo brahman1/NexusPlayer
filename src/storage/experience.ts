@@ -46,7 +46,8 @@ export const experience = {
     storage().set('history', JSON.stringify(recordViewing(this.history(), id, seconds)));
   },
   less(): string[] { return strings(read<unknown>('less', [])); },
-  lessOften(id: string) { storage().set('less', JSON.stringify([...new Set([...this.less(), id])].slice(-100))); invalidateCatalogData(); },
+  // Read by each screen when it gains focus: no catalog reload for a preference.
+  lessOften(id: string) { storage().set('less', JSON.stringify([...new Set([...this.less(), id])].slice(-100))); },
   /** The audio and subtitles last chosen in a series, for its next episodes. */
   seriesTracks(seriesId: string): SeriesTracks | null {
     const value = read<Record<string, SeriesTracks>>(SERIES_TRACKS, {})[seriesId];
