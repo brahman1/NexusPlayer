@@ -12,6 +12,7 @@ import Animated, { Easing, useAnimatedStyle, withTiming } from 'react-native-rea
 
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { focusMemory, useCurrentScreen } from '../navigation/focusMemory';
+import { readsSelectHold, selectWasHeld } from '../navigation/selectHold';
 import { colors, motion, radii, spacing } from '../theme/tokens';
 
 type FocusableCardProps = PropsWithChildren<
@@ -66,6 +67,8 @@ function Card({
   focusedStyle,
   onBlur,
   onFocus,
+  onLongPress,
+  onPress,
   onPressIn,
   onPressOut,
   style,
@@ -82,6 +85,9 @@ function Card({
     <AnimatedPressable
       {...props}
       hasTVPreferredFocus={Platform.isTV && (autoFocus || preferred)}
+      // Android TV reports OK held only as a press: the hold, read from the keys, chooses the long press.
+      onLongPress={readsSelectHold ? undefined : onLongPress}
+      onPress={readsSelectHold && onLongPress ? (event) => (selectWasHeld() ? onLongPress : onPress)?.(event) : onPress}
       onBlur={(event) => {
         setFocused(false);
         onBlur?.(event);

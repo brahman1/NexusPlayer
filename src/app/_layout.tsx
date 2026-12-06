@@ -1,6 +1,6 @@
 import { DarkTheme, Stack, ThemeProvider, usePathname } from 'expo-router';
 import { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { Platform, useTVEventHandler } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import { AppBootstrap } from '../components/AppBootstrap';
 import { fontFor } from '../components/NexusText';
 import { ToastHost } from '../components/Toast';
 import { setCurrentScreen } from '../navigation/focusMemory';
+import { noteSelectKey, readsSelectHold } from '../navigation/selectHold';
 import { colors, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { startupMark } from '../services/perfMarkers';
@@ -60,8 +61,15 @@ export default function RootLayout() {
             </Stack>
           </AppBootstrap>
           <ToastHost />
+          {readsSelectHold && <SelectHoldReader />}
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
+}
+
+/** Reads how long the remote's OK is held, for long presses on Android TV (see selectHold). */
+function SelectHoldReader() {
+  useTVEventHandler((event) => noteSelectKey(event.eventType));
+  return null;
 }
