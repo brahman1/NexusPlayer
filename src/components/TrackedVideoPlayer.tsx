@@ -14,7 +14,7 @@ import { reachedSeekTarget } from '../services/playbackActivity';
 import { vlcDecoderOptions } from '../services/runtimeDevice';
 import { useI18n } from '../i18n';
 import { experience } from '../storage/experience';
-import { preferredTrack, rememberedTrack, trackChoice, trackInLanguage, tracksInLanguageOrder } from '../services/trackPreferences';
+import { preferredTrack, rememberedTrack, trackChoice, trackDisplayName, trackInLanguage, tracksInLanguageOrder } from '../services/trackPreferences';
 import { preferences } from '../storage/preferences';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
@@ -46,7 +46,7 @@ function playableTracks(items: MediaTrack[]) {
 }
 
 export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, resumeSeconds, tracksFor, uri }: TrackedVideoPlayerProps) {
-  const { tx } = useI18n();
+  const { language, tx } = useI18n();
   const { width, height } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
   const playerRef = useRef<LibVlcPlayerViewRef>(null);
@@ -252,20 +252,22 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
     setTracks((current) => ({ ...current, audio: id }));
     const selected = audioTracks.find((track) => track.id === id);
     if (tracksFor && selected) experience.rememberSeriesTrack(tracksFor, 'audio', trackChoice(selected));
-    setNotice(selected ? tx(`Langue audio : ${selected.name}`, `Audio language: ${selected.name}`) : null);
+    const name = selected ? trackDisplayName(selected, audioTracks.indexOf(selected) + 1, language) : null;
+    setNotice(name ? tx(`Langue audio : ${name}`, `Audio language: ${name}`) : null);
     if (trackResumeTimer.current) clearTimeout(trackResumeTimer.current);
     if (playing) trackResumeTimer.current = setTimeout(() => command(() => playerRef.current?.play()), 50);
-  }, [audioTracks, command, playing, tracksFor, tx]);
+  }, [audioTracks, command, language, playing, tracksFor, tx]);
 
   const selectSubtitleTrack = useCallback((id: number) => {
     trackPreferencesApplied.current.subtitle = true;
     setTracks((current) => ({ ...current, subtitle: id }));
     const selected = subtitleTracks.find((track) => track.id === id);
     if (tracksFor && (id === -1 || selected)) experience.rememberSeriesTrack(tracksFor, 'subtitle', id === -1 ? 'off' : trackChoice(selected!));
-    setNotice(id === -1 ? tx('Sous-titres désactivés.', 'Subtitles disabled.') : selected ? tx(`Sous-titres : ${selected.name}`, `Subtitles: ${selected.name}`) : tx('Piste de sous-titres sélectionnée.', 'Subtitle track selected.'));
+    const name = selected ? trackDisplayName(selected, subtitleTracks.indexOf(selected) + 1, language) : null;
+    setNotice(id === -1 ? tx('Sous-titres désactivés.', 'Subtitles disabled.') : name ? tx(`Sous-titres : ${name}`, `Subtitles: ${name}`) : tx('Piste de sous-titres sélectionnée.', 'Subtitle track selected.'));
     if (trackResumeTimer.current) clearTimeout(trackResumeTimer.current);
     if (playing) trackResumeTimer.current = setTimeout(() => command(() => playerRef.current?.play()), 50);
-  }, [command, playing, subtitleTracks, tracksFor, tx]);
+  }, [command, language, playing, subtitleTracks, tracksFor, tx]);
 
   const displayedPosition = seeking ? scrubPosition : position;
   const buttons = <>
@@ -417,7 +419,7 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
 
 /** A track list: the user's languages first, marked, so the French track is the first one on a French setup. */
 function TrackSelector({ allowDisabled = false, emptyLabel, label, languages, onSelect, selectedId, tracks }: { allowDisabled?: boolean; emptyLabel: string; label: string; languages: string[]; onSelect: (id: number) => void; selectedId?: number; tracks: MediaTrack[] }) {
-  const { tx } = useI18n();
+  const { language, tx } = useI18n();
   const ordered = tracksInLanguageOrder(tracks, languages);
   const preferred = languages.find((language) => language !== 'original' && language !== 'off');
   // A French soundtrack is "VF" to French viewers; subtitles and other languages show their code.
@@ -426,7 +428,7 @@ function TrackSelector({ allowDisabled = false, emptyLabel, label, languages, on
     <Text style={styles.trackTitle}>{label}</Text>
     {tracks.length === 0 && !allowDisabled ? <Text style={styles.trackEmpty}>{emptyLabel}</Text> : <ScrollView contentContainerStyle={styles.trackList} horizontal showsHorizontalScrollIndicator={false}>
       {allowDisabled && <TrackButton active={selectedId === -1 || selectedId === undefined} label={tx('Désactivés', 'Off')} onPress={() => onSelect(-1)} />}
-      {ordered.map((track) => <TrackButton active={track.id === selectedId} key={track.id} label={track.name || tx(`Piste ${track.id}`, `Track ${track.id}`)} mark={preferred && trackInLanguage(track, preferred) ? mark : null} onPress={() => onSelect(track.id)} />)}
+      {ordered.map((track) => <TrackButton active={track.id === selectedId} key={track.id} label={trackDisplayName(track, tracks.indexOf(track) + 1, language)} mark={preferred && trackInLanguage(track, preferred) ? mark : null} onPress={() => onSelect(track.id)} />)}
       {tracks.length === 0 && <Text style={styles.trackEmpty}>{emptyLabel}</Text>}
     </ScrollView>}
   </View>;

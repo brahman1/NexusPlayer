@@ -13,7 +13,7 @@ import type { Channel } from '../types/domain';
 import { colors, typography } from '../theme/tokens';
 import { ActionButton } from './NexusUI';
 import { experience } from '../storage/experience';
-import { preferredTrack } from '../services/trackPreferences';
+import { preferredTrack, trackDisplayName } from '../services/trackPreferences';
 import type { PictureFit, PlaybackTrackOptions } from './PlaybackTrackOptions';
 import { setNativeAudio, setNativeSubtitle } from '../services/nativeTrackSelection';
 
@@ -25,6 +25,7 @@ type Props = { channel: Channel; paused: boolean; muted: boolean; retryAttempt: 
   onViewed?: (seconds: number) => void; onTracks?: (options: PlaybackTrackOptions | null) => void; contentFit?: PictureFit };
 
 function useNativeTracks(player: VideoPlayer, publish?: Props['onTracks']) {
+  const { language } = useI18n();
   const [audio, setAudio] = useState<AudioTrack[]>([]);
   const [subtitles, setSubtitles] = useState<SubtitleTrack[]>([]);
   const [audioId, setAudioId] = useState<string | null>(null);
@@ -42,8 +43,8 @@ function useNativeTracks(player: VideoPlayer, publish?: Props['onTracks']) {
   const selectAudio = useCallback((id: string) => { const track = audio[Number(id)]; if (track) { setNativeAudio(player, track); setAudioId(id); } }, [audio, player]);
   const selectSubtitle = useCallback((id: string | null) => { setNativeSubtitle(player, id === null ? null : subtitles[Number(id)] ?? null); setSubtitleId(id); }, [subtitles, player]);
   useEffect(() => {
-    publish?.({ audio: audio.map((track, index) => ({ id: String(index), label: track.label || track.language })), subtitles: subtitles.map((track, index) => ({ id: String(index), label: track.label || track.language })), audioId, subtitleId, selectAudio, selectSubtitle });
-  }, [audio, subtitles, audioId, subtitleId, selectAudio, selectSubtitle, publish]);
+    publish?.({ audio: audio.map((track, index) => ({ id: String(index), label: trackDisplayName(track, index + 1, language) })), subtitles: subtitles.map((track, index) => ({ id: String(index), label: trackDisplayName(track, index + 1, language) })), audioId, subtitleId, selectAudio, selectSubtitle });
+  }, [audio, subtitles, audioId, subtitleId, selectAudio, selectSubtitle, publish, language]);
   useEffect(() => () => publish?.(null), [publish]);
 }
 
@@ -97,7 +98,7 @@ export function NativeLiveSurface({ channel, paused, muted, onAutomaticRetry, on
 }
 
 export function VlcLiveSurface({ channel, paused, muted, onEngineFailure, onEngineReady, onRetry, onProblem, onTracks, onViewed, contentFit = 'contain' }: Props) {
-  const { tx } = useI18n();
+  const { language, tx } = useI18n();
   const player = useRef<LibVlcPlayerViewRef | null>(null);
   const activity = usePlaybackActivity();
   const [ready, setReady] = useState(false);
@@ -109,8 +110,8 @@ export function VlcLiveSurface({ channel, paused, muted, onEngineFailure, onEngi
   const selectAudio = useCallback((id: string) => { selectedOnce.current.audio = true; setTracks((value) => ({ ...value, audio: Number(id) })); }, []);
   const selectSubtitle = useCallback((id: string | null) => { selectedOnce.current.subtitle = true; setTracks((value) => ({ ...value, subtitle: id === null ? -1 : Number(id) })); }, []);
   useEffect(() => {
-    onTracks?.({ audio: audio.map((track) => ({ id: String(track.id), label: track.name })), subtitles: subtitles.map((track) => ({ id: String(track.id), label: track.name })), audioId: tracks.audio === undefined ? null : String(tracks.audio), subtitleId: tracks.subtitle === undefined || tracks.subtitle < 0 ? null : String(tracks.subtitle), selectAudio, selectSubtitle });
-  }, [audio, subtitles, tracks, selectAudio, selectSubtitle, onTracks]);
+    onTracks?.({ audio: audio.map((track, index) => ({ id: String(track.id), label: trackDisplayName(track, index + 1, language) })), subtitles: subtitles.map((track, index) => ({ id: String(track.id), label: trackDisplayName(track, index + 1, language) })), audioId: tracks.audio === undefined ? null : String(tracks.audio), subtitleId: tracks.subtitle === undefined || tracks.subtitle < 0 ? null : String(tracks.subtitle), selectAudio, selectSubtitle });
+  }, [audio, subtitles, tracks, selectAudio, selectSubtitle, onTracks, language]);
   useEffect(() => () => onTracks?.(null), [onTracks]);
   useEffect(() => onProblem(Boolean(error)), [error, onProblem]);
   useEffect(() => {

@@ -62,7 +62,8 @@ describe('VLC seek coordination', () => {
     expect(events().tracks).toMatchObject({ audio: 2, subtitle: -1 });
     expect(mockRemember).not.toHaveBeenCalled();
     await fireEvent.press(view.getByLabelText('Audio'));
-    await fireEvent.press(view.getByText('English'));
+    // The stream's 'English' reads in the viewer's language.
+    await fireEvent.press(view.getByText('Anglais'));
     expect(mockRemember).toHaveBeenLastCalledWith('show', 'audio', { language: 'en' });
     await view.unmount();
   });

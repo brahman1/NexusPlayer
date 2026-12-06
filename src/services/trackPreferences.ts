@@ -1,4 +1,5 @@
 import type { TrackChoice } from '../storage/experience';
+import { localizedLanguageName } from './channelPresentation';
 
 type LanguageTrack = { language?: string; name?: string; label?: string };
 const ALIASES: Record<string, string[]> = {
@@ -16,6 +17,37 @@ export function trackInLanguage(track: LanguageTrack, language: string) {
   if (explicit && aliases.includes(explicit)) return true;
   const tokens = `${track.name ?? ''} ${track.label ?? ''}`.toLowerCase().split(/[^\p{L}]+/u);
   return aliases.some((alias) => tokens.includes(alias));
+}
+
+// Names a stream gives a track when it says nothing: an undetermined language, `Track 2`.
+const PLACEHOLDER = /^(?:und|unknown|undefined|null|none|default|mis|zxx|qaa|disable|disabled)$/i;
+const NUMBERED = /^(?:track|piste|audio|subtitles?|sous-titres?)\s*\d+$/i;
+// VLC names a track `Track 1 - [English]`: the words in brackets are the useful part.
+const VLC_NAME = /^(?:track|piste)\s*\d+\s*-\s*\[(.+)\]$/i;
+
+/** The language named by a code such as `fr`, `fra` or `en-US`, or null when the code is not a known language. */
+function languageNameOfCode(code: string, language: 'fr' | 'en') {
+  const base = code.toLowerCase().split(/[-_]/)[0]!;
+  const known = Object.keys(ALIASES).find((key) => ALIASES[key]!.includes(base)) ?? base;
+  const name = localizedLanguageName(known, language);
+  return name.toLowerCase() === known ? null : name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/**
+ * A name the viewer can read for an audio or subtitle track: its own name when the stream gives one,
+ * the language when only a code is known (`en` → Anglais), else `Piste 2` from its place in the list.
+ */
+export function trackDisplayName(track: LanguageTrack, position: number, language: 'fr' | 'en') {
+  const raw = (track.name || track.label || '').trim();
+  const name = VLC_NAME.exec(raw)?.[1]?.trim() ?? raw;
+  if (name && !PLACEHOLDER.test(name) && !NUMBERED.test(name)) {
+    // A code (`en`, `VF`) or a language word (`english`) reads in the viewer's language.
+    const languageLike = /^[a-z]{2,3}(?:[-_][a-z0-9]{2,4})?$/i.test(name) || Object.values(ALIASES).some((aliases) => aliases.includes(name.toLowerCase()));
+    return (languageLike ? languageNameOfCode(name, language) : null) ?? name;
+  }
+  const code = track.language?.trim();
+  const fromCode = code && !PLACEHOLDER.test(code) ? languageNameOfCode(code, language) : null;
+  return fromCode ?? (language === 'fr' ? `Piste ${position}` : `Track ${position}`);
 }
 
 /** The tracks in the user's languages first, in the order of those languages, then the others as the stream lists them. */

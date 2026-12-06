@@ -1,4 +1,4 @@
-import { preferredTrack, rememberedTrack, trackChoice, trackInLanguage, tracksInLanguageOrder } from '../services/trackPreferences';
+import { preferredTrack, rememberedTrack, trackChoice, trackDisplayName, trackInLanguage, tracksInLanguageOrder } from '../services/trackPreferences';
 
 it('matches actual native language tags and VLC track names without inventing tracks', () => {
   const french = { id: 2, language: 'fr-CA', label: 'Français' };
@@ -27,4 +27,16 @@ it('remembers a chosen track by its language, or by its name when it says none, 
   expect(rememberedTrack(next, { name: 'Piste 2' })?.id).toBe(2);
   expect(rememberedTrack(next, { language: 'ar' })).toBeUndefined();
   expect(rememberedTrack(next, undefined)).toBeUndefined();
+});
+
+it('names a track in words the viewer reads, never a code or a placeholder', () => {
+  expect(trackDisplayName({ language: 'en', label: '' }, 1, 'fr')).toBe('Anglais');
+  expect(trackDisplayName({ language: 'fra' }, 1, 'en')).toBe('French');
+  expect(trackDisplayName({ name: 'Track 2 - [VFF]' }, 2, 'fr')).toBe('Français');
+  expect(trackDisplayName({ name: 'english' }, 1, 'fr')).toBe('Anglais');
+  // The stream's own words are kept.
+  expect(trackDisplayName({ name: 'English Stereo 5.1' }, 1, 'fr')).toBe('English Stereo 5.1');
+  expect(trackDisplayName({ language: 'und', label: 'unknown' }, 3, 'fr')).toBe('Piste 3');
+  expect(trackDisplayName({ name: 'Track 4' }, 4, 'en')).toBe('Track 4');
+  expect(trackDisplayName({ language: 'zz' }, 2, 'fr')).toBe('Piste 2');
 });
