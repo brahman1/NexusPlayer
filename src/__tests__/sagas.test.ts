@@ -1,4 +1,4 @@
-import { groupSagas, SAGA_MARK_GLOBS, sagaEntry, sagaFilmCount, sagaOf, type SagaMember } from '../services/sagas';
+import { groupSagas, SAGA_MARK_GLOBS, sagaEntry, sagaFilmCount, sagaOf, sagaTitle, type SagaMember } from '../services/sagas';
 
 const titles = (...items: [string, number | null][]): SagaMember[] => items.map(([key, year], index) => ({ id: `t${index}`, key, year }));
 const names = (members: SagaMember[]) => groupSagas(members).map((saga) => saga.prefix).sort();
@@ -48,5 +48,25 @@ describe('sagas from title names only', () => {
   it('gives SQLite the same marks to look for', () => {
     expect(SAGA_MARK_GLOBS).toContain('* [2-9] *');
     expect(SAGA_MARK_GLOBS).toContain('* partie *');
+  });
+
+  it('names a saga card as its titles write the name, not as the film it opens', () => {
+    for (const [title, name, shown] of [
+      ['Fast & Furious 5', 'fast furious', 'Fast & Furious'],
+      ['Spider-Man: No Way Home', 'spider man', 'Spider-Man'],
+      ['The Matrix Reloaded', 'matrix', 'The Matrix'],
+      ['Harry Potter et la Chambre des secrets', 'harry potter', 'Harry Potter'],
+      ['Pokémon, le film : Mewtwo contre-attaque', 'pokemon', 'Pokémon'],
+      ["L'Âge de glace 2", 'age de glace', "L'Âge de glace"],
+      ['Back to the Future Part II', 'back to the future', 'Back to the Future'],
+      // Without the word the films are numbered with, nor a `the movie`; `Scary Movie` keeps its own.
+      ['Twilight, chapitre 2 : Tentation', 'twilight chapitre', 'Twilight'],
+      ['Pokémon, le film : Mewtwo contre-attaque', 'pokemon le film', 'Pokémon'],
+      ['InuYasha - The Movie 2', 'inuyasha the movie', 'InuYasha'],
+      ['Scary Movie 3', 'scary movie', 'Scary Movie'],
+    ] as const) expect(sagaTitle(title, name)).toBe(shown);
+    expect(sagaTitle('John Wick: Parabellum', 'john wick chapter')).toBe('John Wick');
+    // A title that does not start with the name: the name itself, capitalized.
+    expect(sagaTitle('Les Gardiens de la Galaxie 3', 'guardians galaxy')).toBe('Guardians Galaxy');
   });
 });

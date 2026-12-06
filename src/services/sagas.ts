@@ -1,4 +1,5 @@
-import { franchisePrefix, franchiseWords as nameWords } from './recommendations';
+import { titleKey } from '../repositories/searchIndex';
+import { ARTICLES, CONJUNCTIONS, franchisePrefix, franchiseWords as nameWords } from './recommendations';
 
 /**
  * Sagas without an external database: films sharing a franchise name (`john wick`, `harry potter`),
@@ -79,6 +80,38 @@ export function groupSagas(titles: readonly SagaMember[], minimum = 3): Saga[] {
     sagas.push({ prefix: name.join(' '), films, latest, members });
   }
   return sagas;
+}
+
+const NUMBERING = new Set(['part', 'partie', 'parte', 'chapter', 'chapitre', 'capitulo', 'episode', 'vol', 'volume']);
+
+/** A saga as its home card shows it: the film the card opens, the saga's name (`fast furious`), its films the viewer can play. */
+export type SagaPick = { id: string; name: string; films: number };
+
+/**
+ * The saga's name as a title writes it: `Fast & Furious` in `Fast & Furious 5` for `fast furious`,
+ * `Spider-Man` in `Spider-Man: No Way Home`, `The Matrix` in `The Matrix Reloaded`. A leading article
+ * and a conjunction are not part of the name but stay in the words shown. Else the name, capitalized.
+ */
+export function sagaTitle(title: string, name: string) {
+  const wanted = name.split(' ').filter(Boolean);
+  // Said without the word its films are numbered with (`Twilight, chapitre 2`) or a `the movie` (`Pokémon, le film`).
+  while (wanted.length > 1 && NUMBERING.has(wanted[wanted.length - 1]!)) wanted.pop();
+  if (wanted.length > 2 && /^(?:film|movie)$/.test(wanted[wanted.length - 1]!) && ARTICLES.has(wanted[wanted.length - 2]!)) wanted.splice(-2);
+  const tokens = title.trim().split(/\s+/), words = titleKey(title).split(' ').filter(Boolean).length;
+  const found: string[] = [];
+  for (let at = 0; at < tokens.length && found.length < wanted.length; at++) {
+    for (const word of titleKey(tokens[at]!).split(' ').filter(Boolean)) {
+      // The same words franchiseWords leaves out: a leading article, a conjunction after the first word.
+      if (found.length === 0 && at === 0 && words > 1 && ARTICLES.has(word)) continue;
+      if (found.length > 0 && CONJUNCTIONS.has(word)) continue;
+      found.push(word);
+    }
+    if (found.length >= wanted.length) {
+      const shown = tokens.slice(0, at + 1).join(' ').replace(/[\s,:;\-–—]+$/u, '');
+      if (found.length === wanted.length && found.every((word, index) => word === wanted[index]) && shown) return shown;
+    }
+  }
+  return wanted.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
 
 /**

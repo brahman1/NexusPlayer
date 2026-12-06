@@ -45,8 +45,17 @@ afterEach(() => db.close());
 
 it('finds the sagas of the catalog and opens each at the first film not seen', async () => {
   // The saga in the viewer's language first.
-  expect(await recommendationRepository.sagas()).toEqual(['rocky@1976', 'john wick@2014']);
+  expect(await recommendationRepository.sagas()).toEqual([{ id: 'rocky@1976', name: 'rocky', films: 3 }, { id: 'john wick@2014', name: 'john wick', films: 3 }]);
   // A saga the viewer started goes first, at its next film.
   db.prepare("INSERT INTO canonical_user_state(canonical_id, is_favorite) VALUES ('john wick@2014', 1)").run();
-  expect(await recommendationRepository.sagas()).toEqual(['john wick 2@2017', 'rocky@1976']);
+  expect((await recommendationRepository.sagas()).map((saga) => saga.id)).toEqual(['john wick 2@2017', 'rocky@1976']);
+});
+
+it('reads sagas saved before they carried their name again', async () => {
+  const sagas = await recommendationRepository.sagas();
+  // The list of ids an earlier version saved, under the same stamp.
+  expect(Number(db.prepare("UPDATE catalog_snapshots SET payload = ? WHERE cache_key = 'suggestions:sagas'").run(JSON.stringify(sagas.map((saga) => saga.id))).changes)).toBe(1);
+  jest.resetModules();
+  const { recommendationRepository: fresh } = jest.requireActual<typeof import('../repositories/RecommendationRepository')>('../repositories/RecommendationRepository');
+  expect(await fresh.sagas()).toEqual(sagas);
 });

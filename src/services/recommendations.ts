@@ -76,10 +76,10 @@ export function diversify<T extends Candidate>(candidates: T[], limit: number, p
   return picked;
 }
 
-const ARTICLES = new Set(['the', 'a', 'an', 'le', 'la', 'les', 'l', 'un', 'une', 'el', 'los', 'las', 'il', 'lo', 'gli', 'der', 'die', 'das', 'het', 'de', 'o', 'os', 'as']);
+export const ARTICLES: ReadonlySet<string> = new Set(['the', 'a', 'an', 'le', 'la', 'les', 'l', 'un', 'une', 'el', 'los', 'las', 'il', 'lo', 'gli', 'der', 'die', 'das', 'het', 'de', 'o', 'os', 'as']);
 const LINKS = new Set(['de', 'du', 'des', 'of', 'the', 'a', 'la', 'le', 'les', 'di', 'del', 'della', 'da', 'do', 'der', 'en', 'in', 'on', 'au', 'aux', '+']);
 // `Fast & Furious` and `Fast and Furious` must meet: conjunctions are ignored when comparing.
-const CONJUNCTIONS = new Set(['and', 'et', 'und', 'y', 'e']);
+export const CONJUNCTIONS: ReadonlySet<string> = new Set(['and', 'et', 'und', 'y', 'e']);
 const SEQUEL = /^(?:\d{1,4}|[ivx]{1,5}|part|partie|parte|chapter|chapitre|capitulo|saison|season|vol|volume)$/;
 const withoutConjunctions = (words: string[]) => words.filter((word, index) => index === 0 || !CONJUNCTIONS.has(word));
 

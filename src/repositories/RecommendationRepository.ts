@@ -3,7 +3,7 @@ import { catalogParental } from '../storage/catalogParental';
 import { getAppLanguage } from '../i18n';
 import { aggregationRepository } from './AggregationRepository';
 import { distinctTitles, diversify, franchisePrefix, genreRarity, inFranchise, neutralCategory, tasteProfile, topTaste, yearCloseness, type ViewingTrace } from '../services/recommendations';
-import { groupSagas, SAGA_MARK_GLOBS, sagaEntry, sagaFilmCount, sagaOf, type SagaMember } from '../services/sagas';
+import { groupSagas, SAGA_MARK_GLOBS, sagaEntry, sagaFilmCount, sagaOf, type SagaMember, type SagaPick } from '../services/sagas';
 
 type Kind = 'movie' | 'series';
 export type Trace = ViewingTrace & { kind: Kind; title: string; year: number | null; languages: string[] };
@@ -18,8 +18,10 @@ const TOPICAL = "SUM(CASE WHEN w.id LIKE 'platform:%' THEN 0 ELSE 1 END)";
 
 let cache: { stamp: string; value: HomeSuggestions } | null = null;
 const SNAPSHOT_KEY = 'suggestions:home';
-let sagaCache: { stamp: string; value: string[] } | null = null;
+let sagaCache: { stamp: string; value: SagaPick[] } | null = null;
 const SAGA_SNAPSHOT_KEY = 'suggestions:sagas';
+const isSagaPick = (item: unknown): item is SagaPick => typeof item === 'object' && item !== null
+  && typeof (item as SagaPick).id === 'string' && typeof (item as SagaPick).name === 'string' && typeof (item as SagaPick).films === 'number';
 
 /**
  * Local suggestions, computed on the device from the catalog categories, favorites and the
@@ -55,11 +57,11 @@ export class RecommendationRepository {
   }
 
   /**
-   * Sagas of the catalog, as the film each card opens (the first one not watched yet): sagas the
+   * Sagas of the catalog, each with the film its card opens (the first one not watched yet): sagas the
    * viewer started first, then those with the most films playable in their languages, recent ones
    * ahead. Read from the titles that carry a number, then the titles of their names; kept like `home`.
    */
-  async sagas(limit = 12): Promise<string[]> {
+  async sagas(limit = 12): Promise<SagaPick[]> {
     if (!await aggregationRepository.ready()) return [];
     const db = await getDatabase();
     const state = await db.getFirstAsync<{ clock: number; watched: string | null; favorites: string }>(`SELECT (SELECT value FROM aggregation_presentation_clock WHERE id=1) AS clock,
@@ -69,7 +71,8 @@ export class RecommendationRepository {
     try {
       const saved = await db.getFirstAsync<{ payload: string }>('SELECT payload FROM catalog_snapshots WHERE cache_key=? AND revision=?', SAGA_SNAPSHOT_KEY, stamp);
       const value = saved ? JSON.parse(saved.payload) as unknown : null;
-      if (Array.isArray(value)) { sagaCache = { stamp, value: value as string[] }; return sagaCache.value; }
+      // A list of ids, saved before sagas carried their name, is worked out again.
+      if (Array.isArray(value) && value.every(isSagaPick)) { sagaCache = { stamp, value }; return sagaCache.value; }
     } catch { /* Disposable cache only. */ }
     const parental = catalogParental.allowed() ? '' : ' AND c.adult=0';
     const marked = await db.getAllAsync<{ key: string }>(`SELECT DISTINCT c.search_key AS key FROM canonical_contents c WHERE c.kind='movie'${parental}
@@ -101,8 +104,8 @@ export class RecommendationRepository {
       const started = saga.members.some(member => watched.has(member.id)) ? 1000 : 0;
       const score = started + 2 * sagaFilmCount(playable.filter(member => preferred.has(member.id))) + sagaFilmCount(playable) + (saga.latest && saga.latest >= year - 3 ? 3 : 0);
       const entry = sagaEntry(playable, watched, preferred);
-      return entry ? [{ id: entry.id, score }] : [];
-    }).sort((a, b) => b.score - a.score).slice(0, limit).map(item => item.id);
+      return entry ? [{ pick: { id: entry.id, name: saga.prefix, films: sagaFilmCount(playable) }, score }] : [];
+    }).sort((a, b) => b.score - a.score).slice(0, limit).map(item => item.pick);
     sagaCache = { stamp, value: ranked };
     await db.runAsync('INSERT INTO catalog_snapshots(cache_key,revision,payload) VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET revision=excluded.revision,payload=excluded.payload', SAGA_SNAPSHOT_KEY, stamp, JSON.stringify(ranked)).catch(() => undefined);
     return ranked;

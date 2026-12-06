@@ -28,6 +28,7 @@ import { contentThemeLabel, type ContentThemeId } from '../services/contentTaxon
 import { airedShare, featuredLiveTile, homeLiveRows, homeRowsShown, plausibleYear, type LiveTile } from '../services/homeFeed';
 import { bestLiveVariant, type LiveStation } from '../services/liveCatalog';
 import { perfMark, startupMark } from '../services/perfMarkers';
+import { sagaTitle } from '../services/sagas';
 import { localGreeting, rankLiveStations, routineStations, type ViewingPreferences } from '../services/personalization';
 import { deadEventStations, sportEventStationsInSlices, tonightMatches, type SportEventStation, type SportMatch } from '../services/sportEvents';
 import { experience } from '../storage/experience';
@@ -51,6 +52,8 @@ const MATCH_HOURS = 12;
 /** The provider's event channels of a catalog, read once (tens of thousands of names on a TV). */
 const eventsByCatalog = new WeakMap<LiveStation[], SportEventStation[]>();
 
+/** A saga card: the film it opens, the saga's name as titles write it, its films the viewer can play. */
+type SagaCard = { movie: Movie; name: string; films: number };
 type HomeRow = 'onNow' | 'channels' | 'resume' | 'matches' | 'sport' | 'mine' | 'fromHome' | 'moviesForYou' | 'seriesForYou' | 'because' | 'sagas' | 'moviesFeatured' | 'seriesFeatured';
 /** Live first, then what was started, tonight's matches and the viewer's channels; then a movie row and a series row. */
 const HOME_ROW_PRIORITY: readonly (HomeRow | readonly HomeRow[])[] = ['onNow', 'channels', 'resume', 'matches', 'mine', ['moviesForYou', 'moviesFeatured'], 'sport',
@@ -83,7 +86,7 @@ export function HomeScreen() {
   const [continueWatching, setContinueWatching] = useState<ContinueWatchingItem[]>([]);
   const [learnedSuggestions, setLearnedSuggestions] = useState(false);
   const [because, setBecause] = useState<{ title: string; kind: 'movie' | 'series'; items: (Movie | Series)[] } | null>(null);
-  const [sagas, setSagas] = useState<Movie[]>([]);
+  const [sagas, setSagas] = useState<SagaCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [generation, setGeneration] = useState(0);
@@ -169,10 +172,10 @@ export function HomeScreen() {
         setBecause(found && becauseItems.length ? { title: found.title, kind: found.kind, items: becauseItems } : null);
         // Sagas after the suggestions: worked out once per catalog, behind the rows above.
         const sagasAt = Date.now();
-        const sagaIds = await recommendationRepository.sagas();
-        const sagaFilms = sagaIds.length ? await discovery.rankedMovies(sagaIds) : [];
+        const picks = await recommendationRepository.sagas();
+        const sagaFilms = new Map((picks.length ? await discovery.rankedMovies(picks.map((pick) => pick.id)) : []).map((film) => [film.id, film]));
         perfMark('home-sagas', sagasAt, undefined, 'app');
-        if (active) setSagas(sagaFilms);
+        if (active) setSagas(picks.flatMap((pick) => { const movie = sagaFilms.get(pick.id); return movie ? [{ movie, name: sagaTitle(movie.name, pick.name), films: pick.films }] : []; }));
       }).catch(() => undefined);
     // The screen shows as soon as the sources and titles to resume are read; films and series fill
     // their rows when ready (database reads run one after the other, behind the channel catalog).
@@ -318,7 +321,10 @@ export function HomeScreen() {
         {show('moviesForYou') && posterRow('movie', suggestedMovies, tx('Films pour vous', 'Movies for you'), tx('FILM · POUR VOUS', 'MOVIE · FOR YOU'))}
         {show('seriesForYou') && posterRow('series', suggestedSeries, tx('Séries pour vous', 'Series for you'), tx('SÉRIE · POUR VOUS', 'SERIES · FOR YOU'))}
         {because && show('because') && posterRow(because.kind, because.items, tx(`Parce que vous avez regardé « ${because.title} »`, `Because you watched “${because.title}”`), tx('DANS LA MÊME VEINE', 'MORE LIKE THIS'))}
-        {show('sagas') && posterRow('movie', sagas, tx('Sagas', 'Sagas'), tx('FILM · SAGA', 'MOVIE · SAGA'), tx('Saga', 'Saga'), tx('Chaque saga reprend au premier film non vu', 'Each saga starts at the first film not seen yet'))}
+        {/* The card says the saga; the featured area says the film it opens. */}
+        {show('sagas') && <ContentRail data={sagas} keyExtractor={(item) => item.movie.id} subtitle={tx('Chaque saga reprend au premier film non vu', 'Each saga starts at the first film not seen yet')}
+          renderItem={({ item }) => <MediaPoster badge={tx('Saga', 'Saga')} imageUrl={item.movie.posterUrl} meta={tx(`${item.films} films`, `${item.films} movies`)}
+            onFocus={feature(mediaFeature('movie', item.movie, `SAGA · ${item.name.toLocaleUpperCase()}`))} onPress={() => openMedia('movie', item.movie.id)} title={item.name} width={posterWidth} />} title={tx('Sagas', 'Sagas')} />}
         {show('moviesFeatured') && posterRow('movie', featuredMovies, tx('Films à l’affiche', 'Movies now showing'), tx('FILM · À L’AFFICHE', 'MOVIE · NOW SHOWING'))}
         {show('seriesFeatured') && posterRow('series', featuredSeries, tx('Séries à découvrir', 'Series to discover'), tx('SÉRIE · À DÉCOUVRIR', 'SERIES · TO DISCOVER'))}
       </>}
