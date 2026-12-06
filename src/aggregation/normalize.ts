@@ -83,7 +83,8 @@ export function normalizeBatch(records: RawContent[], config: AggregationConfig)
     if (/\bNO (?:EVENTS?|STREAMING)\b|\bOFF AIR\b/i.test(title)) metadata.placeholder = { value: true, origin: 'name', confidence: 80, verified: false };
     // Only a bounded, delimited prefix made of known tags. Never remove arbitrary title words:
     // `CSI: Miami` keeps its prefix, `EN - `, `4K-DE-DV - ` or `AT&T: ` do not.
-    const prefix = title.match(/^\s*[#*|\s]*(?:\[([^\]\s]{2,12})\]|([A-Z0-9][A-Z0-9&+/]{0,6}(?:-[A-Z0-9&+/]{1,6}){0,3})(?:\s*[|:]|\s+[-–](?=\s|\p{Lu})))\s*/u);
+    // The dash may be glued to a rank or a number in the title (`EN-TOP -129.Batman.Begins.2005`, `RU -13 ...`).
+    const prefix = title.match(/^\s*[#*|\s]*(?:\[([^\]\s]{2,12})\]|([A-Z0-9][A-Z0-9&+/]{0,6}(?:-[A-Z0-9&+/]{1,6}){0,3})(?:\s*[|:]|\s+[-–](?=\s|\p{Lu}|\d+[\s.]+\S)))\s*/u);
     if (prefix && title.slice(prefix[0].length).trim()) {
       const dashed = !prefix[1] && !/[|:]\s*$/.test(prefix[0]);
       const parts = (prefix[1] ?? prefix[2]!).split('-');
@@ -101,14 +102,16 @@ export function normalizeBatch(records: RawContent[], config: AggregationConfig)
           else tags.push(part);
         }
         change(localized ? 'locale-prefix' : 'provider-prefix', title.slice(prefix[0].length));
-        // Ranked lists: `EN-TOP - 111. Heat`.
-        if (tags.includes('TOP')) change('ranking', title.replace(/^\d{1,3}\.\s+(?=\S)/, ''));
+        // Ranked lists: `EN-TOP - 111. Heat`, `EN-TOP -129.Batman.Begins.2005`. Without its dot the number is the
+        // title's own (`TOP - 21 Bridges`), and so is one followed by a spaced title (`TOP - 12.12: The Day`).
+        if (tags.includes('TOP')) change('ranking', title.replace(/^\d{1,3}\.(?:\s+(?=\S)|(?=\S+$))/, ''));
       }
     }
     if (tags.length) metadata.labels = { value: tags, origin: 'name', confidence: 70, verified: false };
     change('decorations', title.replace(/^[#*|\s◉●○★☆✪•]+|[#*|\s◉●○★☆✪•]+$/gu, '').replace(/_+/g, ' '));
     // Release-file punctuation is distinct from punctuation that belongs to a title.
-    if (/\.(?:\d{4}|S\d+E\d+|MULTI|FRENCH|2160p|1080p|720p)(?:\.|$)/i.test(title)) change('release-separators', title.replace(/\.(?=\D)|(?<=\D)\./g, ' '));
+    const releaseFile = /\.(?:\d{4}|S\d+E\d+|MULTI|FRENCH|2160p|1080p|720p)(?:\.|$)/i.test(title);
+    if (releaseFile) change('release-separators', title.replace(/\.(?=\D)|(?<=\D)\./g, ' '));
     const ep = title.match(/\b(?:S(\d{1,3})\s*E(\d{1,5})(?:\s*(?:E|-E?)(\d{1,5}))?|(\d{1,3})x(\d{1,5})|(?:Season|Saison)\s+(\d{1,3})\s+(?:Episode|Épisode)\s+(\d{1,5}))\b/i);
     if (ep) {
       season ??= Number(ep[1] ?? ep[4] ?? ep[6]); episode ??= number(Number(ep[2] ?? ep[5] ?? ep[7]), 1, 99999);
@@ -155,6 +158,17 @@ export function normalizeBatch(records: RawContent[], config: AggregationConfig)
           }
         }
       }
+    }
+    if (!live && !releaseFile && title.includes('.')) {
+      // Words joined by dots (`Hans.Rosenfeldt.Skulden.Man.Bar`, `Amar.Singh Chamkila`), once the year is gone. Not
+      // initials (`S.O.S.`, `L.A. Confidential`), a site or a file (`PK.COM.CN`, `Bruh.mp4`), nor two words alone,
+      // often written so on purpose (`Ra.One`, `After.Life`).
+      const web = (word: string) => /^(?:com|net|org|info|tv|fr|be|de|uk|ua|ru|pl|es|it|io|co|cn|app|mp4|mkv|avi)$/i.test(word);
+      const parts = title.trim().split('.').filter(Boolean);
+      // The year removed above leaves spaces at the end.
+      if (!/\s/.test(title.trim())) {
+        if (parts.length >= 3 && parts.filter(part => /\p{L}{2}/u.test(part)).length >= 2 && !parts.some(web)) change('dotted-words', parts.join(' '));
+      } else change('dotted-words', title.replace(/(?<=\p{L}{2})\.(?=(\p{L}[\p{L}\p{N}]+))/gu, (dot, next: string) => web(next) ? dot : ' '));
     }
     // `Avatar 5 - 2027` without its year; a dash glued to a word stays (`GAMERA -Rebirth-`).
     change('dangling-separator', title.replace(/(?:\s+[-–—]+|\s*[|:]+)\s*$/, ''));

@@ -44,6 +44,19 @@ describe('Hand-labeled synthetic aggregation reference',()=>{
     expect(movie('NF - GAMERA -Rebirth-')).toMatchObject({title:'GAMERA -Rebirth-'});
     expect(movie('NF - Example Drama (KR)')).toMatchObject({title:'Example Drama',country:'KR',metadata:{platform:{value:'netflix'}}});
     expect(movie('EN-TOP - 111. Example (1995)')).toMatchObject({title:'Example',language:'en',metadata:{labels:{value:['TOP']}}});
+    // A ranked release name, its dash glued to the rank: the same film as `EN - Batman Begins (2005)`.
+    expect(movie('EN-TOP -129.Batman.Begins.2005')).toMatchObject({title:'Batman Begins',key:'batman begins',year:2005,language:'en'});
+    expect(movie('EN-TOP - 86.3.Idiots.2009')).toMatchObject({title:'3 Idiots',year:2009});
+    // Without a dot after it, or before a spaced title, the number belongs to the title.
+    expect(movie('TOP - 21 Bridges').title).toBe('21 Bridges');
+    expect(movie('TOP - 12.12: The Day (Seoul-ui bom) (2023)').title).toBe('12.12: The Day (Seoul-ui bom)');
+    expect(movie('RU -13 Example')).toMatchObject({title:'13 Example',language:'ru'});
+    // Words joined by dots are spaced; initials, sites, files and two words written so on purpose stay.
+    expect(movie('IN - Kahu.Chhu.Sambhalo.Chho').title).toBe('Kahu Chhu Sambhalo Chho');
+    expect(movie('Ek.Selfie.Sajode.&.Double.Swari').title).toBe('Ek Selfie Sajode & Double Swari');
+    expect(movie('IN - Amar.Singh Chamkila (2024)').title).toBe('Amar Singh Chamkila');
+    for(const name of ['S.O.S. Titanic','L.A. Confidential','C.R.A.Z.Y.','G.I.Joe','Alibi.com 2','PK.COM.CN','Bruh.mp4','Dev.D'])expect(movie(name).title).toBe(name);
+    for(const [name,title] of [['IN - Ra.One  (2011)','Ra.One'],['EN - After.Life (2009)','After.Life']] as const)expect(movie(name).title).toBe(title);
     expect(movie('IN - Example','IN - HINDI')).toMatchObject({title:'Example',country:'IN',language:'hi'});
     // The item prefix wins over the folder language.
     expect(movie('FR - Example','DE - FILME')).toMatchObject({language:'fr'});
