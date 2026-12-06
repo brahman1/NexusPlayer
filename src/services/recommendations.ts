@@ -105,11 +105,15 @@ export function franchisePrefix(searchKey: string): Franchise | null {
   return { prefix, article, ranges: [...new Set(spellings.flatMap(spelling => [spelling, ...article ? [`${article} ${spelling}`] : []]))] };
 }
 
+/** Words of a key as a franchise name reads them: no leading article, no `and`. */
+export function franchiseWords(key: string) {
+  const words = key.split(' ').filter(Boolean);
+  return withoutConjunctions(words.length > 1 && ARTICLES.has(words[0]!) ? words.slice(1) : words);
+}
+
 /** True when `candidateKey` belongs to the franchise (whole words, article and conjunctions ignored). */
 export function inFranchise(candidateKey: string, franchise: Franchise) {
-  let words = candidateKey.split(' ').filter(Boolean);
-  if (words.length > 1 && ARTICLES.has(words[0]!)) words = words.slice(1);
-  const stripped = withoutConjunctions(words).join(' ');
+  const stripped = franchiseWords(candidateKey).join(' ');
   return stripped === franchise.prefix || stripped.startsWith(`${franchise.prefix} `);
 }
 

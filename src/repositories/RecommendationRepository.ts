@@ -3,6 +3,7 @@ import { catalogParental } from '../storage/catalogParental';
 import { getAppLanguage } from '../i18n';
 import { aggregationRepository } from './AggregationRepository';
 import { distinctTitles, diversify, franchisePrefix, genreRarity, inFranchise, neutralCategory, tasteProfile, topTaste, yearCloseness, type ViewingTrace } from '../services/recommendations';
+import { groupSagas, SAGA_MARK_GLOBS, sagaEntry, sagaFilmCount, sagaOf, type SagaMember } from '../services/sagas';
 
 type Kind = 'movie' | 'series';
 export type Trace = ViewingTrace & { kind: Kind; title: string; year: number | null; languages: string[] };
@@ -17,6 +18,8 @@ const TOPICAL = "SUM(CASE WHEN w.id LIKE 'platform:%' THEN 0 ELSE 1 END)";
 
 let cache: { stamp: string; value: HomeSuggestions } | null = null;
 const SNAPSHOT_KEY = 'suggestions:home';
+let sagaCache: { stamp: string; value: string[] } | null = null;
+const SAGA_SNAPSHOT_KEY = 'suggestions:sagas';
 
 /**
  * Local suggestions, computed on the device from the catalog categories, favorites and the
@@ -49,6 +52,60 @@ export class RecommendationRepository {
     cache = { stamp, value: { movies, series, because } };
     await db.runAsync('INSERT INTO catalog_snapshots(cache_key,revision,payload) VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET revision=excluded.revision,payload=excluded.payload', SNAPSHOT_KEY, stamp, JSON.stringify(cache.value)).catch(() => undefined);
     return cache.value;
+  }
+
+  /**
+   * Sagas of the catalog, as the film each card opens (the first one not watched yet): sagas the
+   * viewer started first, then those with the most films playable in their languages, recent ones
+   * ahead. Read from the titles that carry a number, then the titles of their names; kept like `home`.
+   */
+  async sagas(limit = 12): Promise<string[]> {
+    if (!await aggregationRepository.ready()) return [];
+    const db = await getDatabase();
+    const state = await db.getFirstAsync<{ clock: number; watched: string | null; favorites: string }>(`SELECT (SELECT value FROM aggregation_presentation_clock WHERE id=1) AS clock,
+      (SELECT MAX(watched_at)||':'||COUNT(*) FROM watch_history) AS watched,(SELECT COUNT(*)||':'||COALESCE(SUM(rowid),0) FROM canonical_user_state WHERE is_favorite=1) AS favorites`);
+    const stamp = JSON.stringify([state, limit, catalogParental.allowed(), getAppLanguage()]);
+    if (sagaCache?.stamp === stamp) return sagaCache.value;
+    try {
+      const saved = await db.getFirstAsync<{ payload: string }>('SELECT payload FROM catalog_snapshots WHERE cache_key=? AND revision=?', SAGA_SNAPSHOT_KEY, stamp);
+      const value = saved ? JSON.parse(saved.payload) as unknown : null;
+      if (Array.isArray(value)) { sagaCache = { stamp, value: value as string[] }; return sagaCache.value; }
+    } catch { /* Disposable cache only. */ }
+    const parental = catalogParental.allowed() ? '' : ' AND c.adult=0';
+    const marked = await db.getAllAsync<{ key: string }>(`SELECT DISTINCT c.search_key AS key FROM canonical_contents c WHERE c.kind='movie'${parental}
+      AND (${SAGA_MARK_GLOBS.map(() => "(' '||c.search_key||' ') GLOB ?").join(' OR ')})`, ...SAGA_MARK_GLOBS);
+    const ranges = [...new Set(marked.flatMap(row => { const saga = sagaOf(row.key); return saga?.marked ? saga.ranges : []; }))];
+    const members = new Map<string, SagaMember>();
+    for (let start = 0; start < ranges.length; start += 200) {
+      const chunk = ranges.slice(start, start + 200);
+      // Each name reads its own range of the title index; match replays (filed under sports) are not sagas.
+      const rows = await db.getAllAsync<SagaMember>(`WITH r(lo,hi) AS (VALUES ${valuesRows(chunk.length)})
+        SELECT c.id,c.search_key AS key,c.release_year AS year FROM r CROSS JOIN canonical_contents c ON c.kind='movie' AND c.search_key>=r.lo AND c.search_key<r.hi
+        WHERE NOT EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id='sports')${parental}`, ...chunk.flatMap(prefix => [prefix, `${prefix}￿`]));
+      for (const row of rows) members.set(row.id, row);
+    }
+    const found = groupSagas([...members.values()]).sort((a, b) => b.films - a.films || a.prefix.localeCompare(b.prefix)).slice(0, limit * 4);
+    const traces = await this.traces(), watched = new Set(traces.map(trace => trace.canonicalId)), languages = this.languages(traces);
+    const ids = found.flatMap(saga => saga.members.map(member => member.id));
+    const available = new Set<string>(), preferred = new Set<string>();
+    for (let start = 0; start < ids.length; start += 500) {
+      const chunk = ids.slice(start, start + 500);
+      const rows = await db.getAllAsync<{ id: string; preferred: number }>(`SELECT canonical_id AS id,MAX(${languages.length ? `language IN(${placeholders(languages)})` : '0'}) AS preferred
+        FROM aggregation_sources WHERE canonical_id IN(${placeholders(chunk)}) AND available=1 GROUP BY canonical_id`, ...languages, ...chunk);
+      for (const row of rows) { available.add(row.id); if (row.preferred) preferred.add(row.id); }
+    }
+    const year = new Date().getFullYear();
+    const ranked = found.flatMap(saga => {
+      const playable = saga.members.filter(member => available.has(member.id));
+      if (sagaFilmCount(playable) < 2) return [];
+      const started = saga.members.some(member => watched.has(member.id)) ? 1000 : 0;
+      const score = started + 2 * sagaFilmCount(playable.filter(member => preferred.has(member.id))) + sagaFilmCount(playable) + (saga.latest && saga.latest >= year - 3 ? 3 : 0);
+      const entry = sagaEntry(playable, watched, preferred);
+      return entry ? [{ id: entry.id, score }] : [];
+    }).sort((a, b) => b.score - a.score).slice(0, limit).map(item => item.id);
+    sagaCache = { stamp, value: ranked };
+    await db.runAsync('INSERT INTO catalog_snapshots(cache_key,revision,payload) VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET revision=excluded.revision,payload=excluded.payload', SAGA_SNAPSHOT_KEY, stamp, JSON.stringify(ranked)).catch(() => undefined);
+    return ranked;
   }
 
   /** Movies and series the user watched (episodes count for their series) or saved, newest first. */
