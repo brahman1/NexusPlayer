@@ -38,6 +38,10 @@ describe('Hand-labeled synthetic aggregation reference',()=>{
     expect(movie('NF - Death Race 2050')).toMatchObject({title:'Death Race 2050',year:null});
     expect(movie('ES - Death Race 2050 (2017)')).toMatchObject({title:'Death Race 2050',year:2017});
     expect(movie('EN - Juarez 2045')).toMatchObject({title:'Juarez 2045',year:null});
+    // The separator before a removed year goes with it; a dash glued to a word stays.
+    expect(movie('ES - Avatar 5 - 2027')).toMatchObject({title:'Avatar 5',year:2027});
+    expect(movie('NF - Some Show | 2021')).toMatchObject({title:'Some Show',year:2021});
+    expect(movie('NF - GAMERA -Rebirth-')).toMatchObject({title:'GAMERA -Rebirth-'});
     expect(movie('NF - Example Drama (KR)')).toMatchObject({title:'Example Drama',country:'KR',metadata:{platform:{value:'netflix'}}});
     expect(movie('EN-TOP - 111. Example (1995)')).toMatchObject({title:'Example',language:'en',metadata:{labels:{value:['TOP']}}});
     expect(movie('IN - Example','IN - HINDI')).toMatchObject({title:'Example',country:'IN',language:'hi'});

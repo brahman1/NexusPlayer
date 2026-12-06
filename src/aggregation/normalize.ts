@@ -156,7 +156,8 @@ export function normalizeBatch(records: RawContent[], config: AggregationConfig)
         }
       }
     }
-    change('dangling-separator', title.replace(/\s*[-–|:]+$/, ''));
+    // `Avatar 5 - 2027` without its year; a dash glued to a word stays (`GAMERA -Rebirth-`).
+    change('dangling-separator', title.replace(/(?:\s+[-–—]+|\s*[|:]+)\s*$/, ''));
     change('whitespace', title.replace(/\s+/g, ' ').trim());
     if(kind==='episode'&&seriesTitle)seriesTitle=title;
     if (!title) title = raw.name || 'Untitled';
