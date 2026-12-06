@@ -13,6 +13,7 @@ import { colors, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
 import { ActionButton, FilterChip } from './NexusUI';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
+import { ToastHost } from './Toast';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -45,6 +46,7 @@ export function LiveModal({ title, onClose, children }: PropsWithChildren<{ titl
       <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{title}</Text><ActionButton autoFocus icon="close" label={tx('Fermer', 'Close')} onPress={onClose} variant="secondary" /></View>
       {children}
     </View></KeyboardAvoidingView></SafeAreaView>
+    <ToastHost />
   </Modal>;
 }
 

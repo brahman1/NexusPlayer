@@ -6,7 +6,7 @@ import { initializeAppLanguage } from '../i18n';
 import { buildLiveCatalog, liveFacets, type LiveRecord } from '../services/liveCatalog';
 
 jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: () => null }));
-jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: jest.requireActual('react-native').View }));
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), SafeAreaView: jest.requireActual('react-native').View }));
 jest.mock('../repositories/EpgRepository', () => ({ EpgRepository: jest.fn().mockImplementation(() => ({ nowNext: jest.fn().mockResolvedValue([]) })) }));
 
 const base: LiveRecord = { id: 'fr', name: 'FR | BEIN SPORTS 1 HD', playlistId: 'source', categoryName: 'FR | SPORT', sourceName: 'Source',

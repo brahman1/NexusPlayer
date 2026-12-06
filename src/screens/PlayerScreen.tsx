@@ -8,6 +8,7 @@ import { LiveWatchLayout } from '../components/LiveWatchLayout';
 import { LiveStationSheet } from '../components/LiveCatalogUI';
 import { Screen } from '../components/Screen';
 import { ActionButton } from '../components/NexusUI';
+import { showToast } from '../components/Toast';
 import { SQLiteChannelRepository } from '../repositories/SQLiteChannelRepository';
 import { LiveCatalogRepository, staleLiveCatalog } from '../repositories/LiveCatalogRepository';
 import { EpgRepository } from '../repositories/EpgRepository';
@@ -350,6 +351,7 @@ export function PlayerScreen() {
       await repository.setFavorites(ids, favorite);
       setFavoriteOverrides((value) => { const next = new Map(value); for (const id of ids) next.set(id, favorite); return next; });
       tune({ type: 'favorite', ids, favorite });
+      showToast(favorite ? tx('Ajouté à Mes favoris', 'Added to My favorites') : tx('Retiré de Mes favoris', 'Removed from My favorites'));
     } catch { setError(tx('Impossible de modifier les favoris.', 'Unable to update favorites.')); }
     finally { favoriteLock.current = false; setFavoriteBusy(false); }
   }, [channel, currentStation, tx]);

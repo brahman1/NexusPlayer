@@ -10,6 +10,7 @@ import { correctionKey } from '../services/channelDirectory';
 import { colors, typography } from '../theme/tokens';
 import { ActionButton, FilterChip } from './NexusUI';
 import { LiveModal } from './LiveCatalogUI';
+import { showToast } from './Toast';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -35,6 +36,7 @@ export function LiveChannelEditor({ station, onClose, onSaved, countries = [], l
         name: name.trim(), theme, language: selectedLanguage, country, separate,
       });
       onSaved();
+      showToast(reset ? tx('Classement automatique rétabli', 'Automatic organization restored') : tx('Chaîne personnalisée', 'Channel customized'));
     } catch { setError(true); setBusy(false); }
   };
   return <LiveModal title={tx('Personnaliser cette chaîne', 'Customize this channel')} onClose={onClose}>

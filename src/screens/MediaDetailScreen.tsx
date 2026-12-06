@@ -8,6 +8,7 @@ import { Image } from 'expo-image';
 import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
 import { ActionButton, ContentRail, EmptyState, FilterChip } from '../components/NexusUI';
+import { showToast } from '../components/Toast';
 import { Screen } from '../components/Screen';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
@@ -129,6 +130,7 @@ export function MediaDetailScreen() {
     const value = !item.isFavorite;
     await discovery.setMediaFavorite(kind, item.id, value);
     setItem({ ...item, isFavorite: value });
+    showToast(value ? tx('Ajouté à Mes favoris', 'Added to My favorites') : tx('Retiré de Mes favoris', 'Removed from My favorites'));
   };
   const targetEpisode = resumeEpisodeId ?? episodes[0]?.id;
   // A series whose source lists no episode has nothing to play: no button rather than a dead one.

@@ -8,6 +8,7 @@ import { LiveModeSwitch, LiveQuickFilters, ProgrammeCard, type LiveMode } from '
 import { LiveChannelEditor } from '../components/LiveChannelEditor';
 import { LiveNowCard } from '../components/LiveNowCard';
 import { ActionButton, EmptyState, FilterChip } from '../components/NexusUI';
+import { showToast } from '../components/Toast';
 import { Text } from '../components/NexusText';
 import { Screen } from '../components/Screen';
 import { useStationGuide } from '../hooks/useStationGuide';
@@ -149,6 +150,7 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
       const variants = station.variants.map((variant) => changes.has(variant.id) ? { ...variant, isFavorite: favorite } : variant);
       return { ...station, variants, isFavorite: variants.some((variant) => variant.isFavorite) };
     }) }));
+    showToast(favorite ? tx('Ajouté à Mes favoris', 'Added to My favorites') : tx('Retiré de Mes favoris', 'Removed from My favorites'));
   };
   const activeEntries = ([
     ['country', filters.country && localizedCountryName(filters.country, language)], ['network', filters.network],

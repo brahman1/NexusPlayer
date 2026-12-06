@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppBootstrap } from '../components/AppBootstrap';
 import { fontFor } from '../components/NexusText';
+import { ToastHost } from '../components/Toast';
 import { setCurrentScreen } from '../navigation/focusMemory';
 import { colors, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
@@ -58,6 +59,7 @@ export default function RootLayout() {
               <Stack.Screen name="legal" options={{ title: tx('Confidentialité et informations légales', 'Privacy and legal information') }} />
             </Stack>
           </AppBootstrap>
+          <ToastHost />
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
