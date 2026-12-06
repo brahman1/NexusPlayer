@@ -44,3 +44,41 @@ it('runs exclusive transactions on their own connection with foreign keys on, an
   expect(open).toHaveBeenCalledTimes(2);
   expect(events).toEqual([WRITE_CONNECTION_PRAGMAS,'BEGIN','task','COMMIT','close',WRITE_CONNECTION_PRAGMAS,'BEGIN','ROLLBACK','close']);
 });
+
+it('waits for another connection to release its write lock instead of failing at once', async () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { mkdtempSync, rmSync } = require('node:fs') as { mkdtempSync(prefix: string): string; rmSync(path: string, options: { recursive: boolean; force: boolean }): void };
+  const { tmpdir } = require('node:os') as { tmpdir(): string };
+  const { join } = require('node:path') as { join(...parts: string[]): string };
+  type Child = { stdout: { on(event: 'data', listener: (chunk: { toString(): string }) => void): void }; on(event: 'exit', listener: () => void): void };
+  const { spawn } = require('node:child_process') as { spawn(command: string, args: string[], options: { stdio: string[] }): Child };
+  const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: new (path: string) => { exec(sql: string): void; close(): void; prepare(sql: string): { get(): unknown } } };
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  const directory = mkdtempSync(join(tmpdir(), 'nexus-lock-'));
+  const file = join(directory, 'nexus.db');
+  const setup = new DatabaseSync(file);
+  setup.exec('PRAGMA journal_mode = WAL; CREATE TABLE t (v TEXT);');
+  setup.close();
+  // Another connection, in another process, holds the write lock for 400 ms: a batch of the catalog.
+  const holder = spawn(process.execPath, ['-e', `
+    const db = new (require('node:sqlite').DatabaseSync)(process.argv[1]);
+    db.exec("BEGIN IMMEDIATE; INSERT INTO t VALUES ('batch');");
+    console.log('locked');
+    setTimeout(() => { db.exec('COMMIT'); db.close(); }, 400);`, file], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const exited = new Promise<void>((resolve) => holder.on('exit', () => resolve()));
+  await new Promise<void>((resolve) => holder.stdout.on('data', (chunk) => { if (chunk.toString().includes('locked')) resolve(); }));
+  try {
+    const bare = new DatabaseSync(file);
+    expect(() => bare.exec("INSERT INTO t VALUES ('ui')")).toThrow(/database is locked/);
+    bare.close();
+    const app = new DatabaseSync(file);
+    app.exec(WRITE_CONNECTION_PRAGMAS);
+    expect(app.prepare('PRAGMA busy_timeout').get()).toEqual({ timeout: 5000 });
+    app.exec("INSERT INTO t VALUES ('ui')");
+    expect(app.prepare("SELECT GROUP_CONCAT(v) AS values_ FROM (SELECT v FROM t ORDER BY rowid)").get()).toEqual({ values_: 'batch,ui' });
+    app.close();
+  } finally {
+    await exited;
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

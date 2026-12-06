@@ -10,8 +10,10 @@ export function enqueueDatabaseWrite<T>(task: () => Promise<T>): Promise<T> {
 }
 
 // Settings of every write connection. Each connection starts with SQLite's defaults: foreign keys off,
-// an fsync per commit and a 2 MB page cache (deleting a large source read the disk for seconds).
-export const WRITE_CONNECTION_PRAGMAS = 'PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000; PRAGMA foreign_keys = ON;';
+// an fsync per commit, a 2 MB page cache (deleting a large source read the disk for seconds) and no
+// wait at all for a lock: a write that met another connection's write failed at once with
+// « database is locked ». It now waits up to 5 s for the lock to be released.
+export const WRITE_CONNECTION_PRAGMAS = 'PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;';
 
 /**
  * Runs `task` in a transaction on a connection of its own. Foreign keys are a per-connection setting,
