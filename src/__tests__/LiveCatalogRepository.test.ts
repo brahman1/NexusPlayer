@@ -1,10 +1,12 @@
-import { LiveCatalogRepository, clearLiveCatalogCache } from '../repositories/LiveCatalogRepository';
+import { LiveCatalogRepository, clearLiveCatalogCache, liveCatalogSaved } from '../repositories/LiveCatalogRepository';
 import { getDatabase } from '../storage/database';
 
 jest.mock('../storage/database', () => ({ getDatabase: jest.fn() }));
 
 describe('Live catalog data access', () => {
   beforeEach(clearLiveCatalogCache);
+  // The catalog is saved in the background after each build: done before the next test.
+  afterEach(() => liveCatalogSaved());
   it('reads every channel with a LEFT JOIN and shares one index between concurrent readers and tab returns', async () => {
     const sources = [{ id: 'source', name: 'Source', updated_at: 'one', last_synced_at: 'one', channel_count: 1 }];
     const getAllAsync = jest.fn().mockImplementation((sql: string) => sql.includes('FROM playlists') ? Promise.resolve(sources) : Promise.resolve([
@@ -38,8 +40,9 @@ describe('Live catalog data access', () => {
       if (sql.includes('FROM playlists')) return [];
       const first = params.length === 1;
       pages.push(revision);
-      // The first page read of the first rebuild waits until a newer revision exists.
+      // The first page read of the first rebuild waits until the newer rebuild reads its own.
       if (first && pages.length === 1) await held;
+      if (first && pages.length === 2) release();
       return first ? page : [];
     });
     jest.mocked(getDatabase).mockResolvedValue({ getAllAsync, getFirstAsync: jest.fn().mockImplementation((sql: string) => Promise.resolve(sql.includes('catalog_revision') ? { value: revision } : null)), runAsync: jest.fn().mockResolvedValue(undefined) } as never);
@@ -48,7 +51,6 @@ describe('Live catalog data access', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     revision = 2;
     const newer = repo.load();
-    release();
     const [stale, fresh] = await Promise.all([older, newer]);
     expect(stale).toBe(fresh);
     expect(fresh.streamCount).toBe(1024);

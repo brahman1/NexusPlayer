@@ -1,4 +1,11 @@
 // Native boundary only; repository, classification and persistence logic stay real in tests.
+// Expo's fetch loads Expo's native logger, which tests do not have: the warning says nothing about
+// the app, and comes late when a suite ends before something reads the global `fetch`.
+const warn = console.warn.bind(console);
+console.warn = (...args: unknown[]) => {
+  if (typeof args[0] === 'string' && args[0].includes("requiring the 'ExpoModulesCoreJSLogger' module")) return;
+  warn(...args);
+};
 jest.mock('../aggregation/worker', () => ({
   normalizeOffThread: async (...args: unknown[]) => jest.requireActual('../aggregation/pipeline').processBatch(...args),
   parseM3uOffThread: async (content: string) => jest.requireActual('../services/m3uParser').parseM3u(content),

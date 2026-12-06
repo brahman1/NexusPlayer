@@ -19,10 +19,14 @@ let cached: { revision: string; resolved?: LiveCatalog; pending: Promise<LiveCat
 let previous: LiveCatalog | null = null;
 /** The saved catalog being read: the screen and a rebuild asking at once share one read. */
 let staleRead: Promise<LiveCatalog | null> | null = null;
+/** The catalog being saved after a build, in the background. */
+let saving: Promise<void> = Promise.resolve();
 /** Channels derived by the last build: a rebuild after an import derives only new or changed channels. */
 const derived: LiveCatalogMemo = new Map();
 
 export function staleLiveCatalog() { return cached?.resolved ?? previous; }
+/** Settles once the last built catalog is saved (or its save gave up). */
+export function liveCatalogSaved() { return saving; }
 export function clearLiveCatalogCache() { cached = null; previous = null; staleRead = null; derived.clear(); }
 const INDEX_VERSION = 6;
 /**
@@ -265,7 +269,7 @@ export class LiveCatalogRepository {
       // Saved after the catalog is shown: the write waits behind catalog writes (aggregation batches).
       // If an import changed metadata while we were yielding, do not publish a snapshot stamped with
       // the old revision. The next focus will revalidate.
-      void (async () => {
+      saving = (async () => {
         const latest = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_catalog_revision WHERE id = 1');
         if (latest?.value !== counter?.value) { perfMark('catalog-save-skipped', started, { counter: counter?.value ?? 0, latest: latest?.value ?? 0 }, 'live'); return; }
         const savingAt = Date.now();
