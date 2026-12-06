@@ -83,9 +83,10 @@ const LANGUAGE_INTENTS: [string, RegExp][] = [
   ['pt', /\b(?:PT|PORTUGUESE|PORTUGAIS(?:ES?)?)\b/iu], ['ru', /\b(?:RU|RUSSIAN|RUSSES?)\b/iu],
 ];
 
+// `\b` only knows ASCII letters, so it never matches before `É`: names starting with one use letter lookarounds.
 const COUNTRY_INTENTS: [string, RegExp][] = [
   ['DZ', /\b(?:ALGERIA|ALG[EÉ]RIE|ALG[EÉ]RIEN(?:NE|S|NES)?)\b|الجزائر/iu], ['MA', /\b(?:MOROCCO|MAROC|MAROCAIN(?:E|S|ES)?)\b|المغرب/iu],
-  ['TN', /\b(?:TUNISIA|TUNISIE|TUNISIEN(?:NE|S|NES)?)\b|تونس/iu], ['EG', /\b(?:EGYPT|EGYPTE|ÉGYPTE|EGYPTIEN(?:NE|S|NES)?)\b|مصر/iu], ['SA', /\b(?:SAUDI|ARABIE SAOUDITE|SAOUDIEN(?:NE|S|NES)?)\b|السعودية/iu], ['FR', /\bFRANCE\b/iu], ['GB', /\b(?:UK|UNITED KINGDOM|ROYAUME UNI)\b/iu], ['US', /\b(?:USA|UNITED STATES|ETATS UNIS|ÉTATS UNIS)\b/iu], ['TR', /\b(?:TURKEY|TURQUIE|TURKIYE)\b/iu], ['ES', /\b(?:SPAIN|ESPAGNE)\b/iu], ['IT', /\b(?:ITALY|ITALIE)\b/iu],
+  ['TN', /\b(?:TUNISIA|TUNISIE|TUNISIEN(?:NE|S|NES)?)\b|تونس/iu], ['EG', /(?:^|[^\p{L}\p{N}])[EÉ]GYPT(?:E|IEN(?:NE|S|NES)?)?(?![\p{L}\p{N}])|مصر/iu], ['SA', /\b(?:SAUDI|ARABIE SAOUDITE|SAOUDIEN(?:NE|S|NES)?)\b|السعودية/iu], ['FR', /\bFRANCE\b/iu], ['GB', /\b(?:UK|UNITED KINGDOM|ROYAUME[ -]UNI)\b/iu], ['US', /(?:^|[^\p{L}\p{N}])(?:USA|UNITED STATES|[EÉ]TATS[ -]UNIS)(?![\p{L}\p{N}])/iu], ['TR', /\b(?:TURKEY|TURQUIE|TURKIYE)\b/iu], ['ES', /\b(?:SPAIN|ESPAGNE)\b/iu], ['IT', /\b(?:ITALY|ITALIE)\b/iu],
 ];
 
 export function contentThemeLabel(id: ContentThemeId, language: Language) { return THEME_LABELS[id][language === 'fr' ? 0 : 1]; }

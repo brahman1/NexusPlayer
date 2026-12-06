@@ -13,6 +13,13 @@ describe('content taxonomy', () => {
     expect(parseContentSearchIntent('la casa de papel')).toMatchObject({ text: 'la casa de papel', language: null });
     expect(parseContentSearchIntent('match en direct')).toMatchObject({ language: null });
     expect(parseContentSearchIntent('actualité Algérie')).toMatchObject({ theme: 'news', country: 'DZ' });
+    // Names starting with an accent, typed with or without it, and with a dash.
+    expect(parseContentSearchIntent('Égypte')).toMatchObject({ text: '', country: 'EG' });
+    expect(parseContentSearchIntent('films égyptiens')).toMatchObject({ text: '', country: 'EG' });
+    expect(parseContentSearchIntent('séries États-Unis')).toMatchObject({ text: '', country: 'US', kind: 'series' });
+    expect(parseContentSearchIntent('chaînes etats unis')).toMatchObject({ text: '', country: 'US' });
+    expect(parseContentSearchIntent('Royaume-Uni')).toMatchObject({ text: '', country: 'GB' });
+    expect(parseContentSearchIntent('légypte')).toMatchObject({ country: null });
   });
 
   it('localizes labels while keeping canonical ids', () => {
