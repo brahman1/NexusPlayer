@@ -254,6 +254,8 @@ export function HomeScreen() {
     onConfirm: () => {
       experience.lessOften(station.id);
       setStations((current) => current.filter((item) => item.id !== station.id));
+      // The featured item showed it: back to the first one.
+      setFocused(null);
       showToast(tx(`Compris : ${station.name} sera moins proposée`, `Got it: ${station.name} will be suggested less`));
     },
   });

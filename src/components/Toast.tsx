@@ -50,6 +50,6 @@ export function ToastHost() {
 
 const styles = StyleSheet.create({
   host: { alignItems: 'center', left: 0, position: 'absolute', right: 0 },
-  pill: { alignItems: 'center', backgroundColor: 'rgba(8,10,16,0.92)', borderColor: 'rgba(255,255,255,0.12)', borderRadius: 999, borderWidth: 1, flexDirection: 'row', gap: 10, maxWidth: '86%', paddingHorizontal: 22, paddingVertical: Platform.isTV ? 14 : 10 },
+  pill: { alignItems: 'center', backgroundColor: colors.background, borderColor: colors.border, borderRadius: 999, borderWidth: 1, flexDirection: 'row', gap: 10, maxWidth: '86%', paddingHorizontal: 22, paddingVertical: Platform.isTV ? 14 : 10 },
   text: { color: colors.text, flexShrink: 1, fontSize: Platform.isTV ? typography.tv.body : typography.mobile.label, fontWeight: '600' },
 });
