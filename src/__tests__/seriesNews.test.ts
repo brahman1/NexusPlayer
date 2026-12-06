@@ -1,9 +1,9 @@
 import * as migrations from '../storage/migrations';
 import { coordinateDatabaseWrites } from '../storage/databaseWrites';
-import { syncXtreamCatalog } from '../repositories/XtreamSyncRepository';
+import { seriesToReadAgain, syncXtreamCatalog } from '../repositories/XtreamSyncRepository';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { episodesAfter } from '../services/seriesNews';
-import type { XtreamEpisode } from '../services/xtreamClient';
+import type { XtreamCatalog, XtreamEpisode } from '../services/xtreamClient';
 import { xtreamId } from '../utils/ids';
 
 type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): { changes: number | bigint } } };
@@ -34,10 +34,10 @@ jest.mock('../storage/database', () => ({ getDatabase: async () => mockDatabase 
 
 const SERIES = xtreamId('series', 'p:9');
 const episode = (id: string, season: number, number: number): XtreamEpisode => ({ id, season, episode: number, name: `Épisode ${number}`, extension: 'mkv', durationSeconds: 2400 });
-const sync = (items: XtreamEpisode[]) => syncXtreamCatalog('p', {
-  liveCategories: [], liveStreams: [], vodCategories: [], vodStreams: [],
-  seriesCategories: [{ category_id: '3', category_name: 'Séries' }], series: [{ series_id: 9, name: 'La série', category_id: '3' }],
-}, new Map([[SERIES, items]]));
+const listing = (series: XtreamCatalog['series'] = [{ series_id: 9, name: 'La série', category_id: '3' }]): XtreamCatalog => ({
+  liveCategories: [], liveStreams: [], vodCategories: [], vodStreams: [], seriesCategories: [{ category_id: '3', category_name: 'Séries' }], series,
+});
+const sync = (items: XtreamEpisode[]) => syncXtreamCatalog('p', listing(), new Map([[SERIES, items]]));
 const finished = (episodeId: string, daysAgo: number) => main.prepare("INSERT INTO watch_history(media_id, media_kind, watched_at, max_position, duration, completed, plays) VALUES (?, 'episode', ?, 2400, 2400, 1, 1)")
   .run(xtreamId('episode', `${SERIES}:${episodeId}`), new Date(Date.now() - daysAgo * 86_400_000).toISOString());
 const news = () => main.prepare('SELECT season, episode, count FROM series_news WHERE series_id = ?').get(SERIES);
@@ -91,5 +91,30 @@ describe('new episodes of a followed series', () => {
     const [item] = await new WatchProgressRepository().continueWatching();
     expect(item).toMatchObject({ mediaId: xtreamId('episode', `${SERIES}:2`), upNext: true });
     expect(item?.newEpisode).toBeUndefined();
+  });
+
+  it('are looked for again only in series whose date moved in the list or that the viewer watched', async () => {
+    const other = xtreamId('series', 'p:10');
+    const dated = (lastModified: string) => [{ series_id: 9, name: 'La série', category_id: '3', last_modified: lastModified }, { series_id: 10, name: 'Une autre', category_id: '3', last_modified: '1700000000' }];
+    await syncXtreamCatalog('p', listing(dated('1700000000')), new Map([[SERIES, [episode('1', 1, 1)]], [other, [episode('a', 1, 1)]]]));
+    const episodes = (series: string) => (main.prepare('SELECT id FROM episodes WHERE series_id = ? ORDER BY id').all(series) as { id: string }[]).map((row) => row.id);
+    const reread = async (series: XtreamCatalog['series'] = dated('1700000000')) => (await seriesToReadAgain('p', listing(series))).map((item) => item.id);
+
+    await expect(reread()).resolves.toEqual([]);
+    // A refresh that read no series keeps every episode read before.
+    await syncXtreamCatalog('p', listing(dated('1700000000')), new Map());
+    expect(episodes(SERIES)).toHaveLength(1);
+    expect(episodes(other)).toHaveLength(1);
+    // A new date in the list, or no date at all: read again.
+    await expect(reread(dated('1800000000'))).resolves.toEqual([SERIES]);
+    await expect(reread([{ series_id: 9, name: 'La série', category_id: '3' }])).resolves.toEqual([SERIES]);
+    // Watched, however long ago: read again for its new episodes.
+    finished('1', 400);
+    await expect(reread()).resolves.toEqual([SERIES]);
+    // A series gone from the list is not read, and loses its episodes.
+    await expect(reread(dated('1700000000').slice(1))).resolves.toEqual([]);
+    await syncXtreamCatalog('p', listing(dated('1700000000').slice(1)), new Map());
+    expect(episodes(SERIES)).toEqual([]);
+    expect(episodes(other)).toHaveLength(1);
   });
 });

@@ -1,5 +1,5 @@
 import { finishXtreamStagedImport, storeXtreamLiveSource, storeXtreamSection } from '../repositories/XtreamImportRepository';
-import { syncXtreamCatalog } from '../repositories/XtreamSyncRepository';
+import { seriesToReadAgain, syncXtreamCatalog } from '../repositories/XtreamSyncRepository';
 import { Platform } from 'react-native';
 import { deleteCredentials, loadCredentials, saveCredentials } from '../storage/credentialVault';
 import { getDatabase } from '../storage/database';
@@ -109,15 +109,9 @@ export async function refreshXtreamPlaylist(playlist: Playlist) {
   await database.runAsync(`UPDATE playlists SET sync_status = 'syncing', last_error = NULL WHERE id = ?`, playlist.id);
   try {
     const catalog = await fetchXtreamCatalog(playlist.endpoint, credentials, (status) => subscriptions.set(playlist.id, status));
-    const cachedSeries = await database.getAllAsync<{ id: string; external_id: string | null }>(
-      `SELECT DISTINCT s.id, s.external_id FROM series s JOIN episodes ep ON ep.series_id = s.id WHERE s.playlist_id = ?`,
-      playlist.id,
-    );
-    const incomingSeriesIds = new Set(catalog.series.map((item) => xtreamId('series', `${playlist.id}:${item.series_id}`)));
     const episodeCatalogs = new Map<string, Awaited<ReturnType<typeof fetchXtreamSeriesEpisodes>>>();
-    for (const item of cachedSeries) {
-      if (!item.external_id || !incomingSeriesIds.has(item.id)) continue;
-      episodeCatalogs.set(item.id, await fetchXtreamSeriesEpisodes(playlist.endpoint, credentials, item.external_id));
+    for (const item of await seriesToReadAgain(playlist.id, catalog)) {
+      episodeCatalogs.set(item.id, await fetchXtreamSeriesEpisodes(playlist.endpoint, credentials, item.externalId));
     }
     const result = await syncXtreamCatalog(playlist.id, catalog, episodeCatalogs);
     invalidateCatalogData();

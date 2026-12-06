@@ -17,6 +17,26 @@ const signature = (...values: unknown[]) => JSON.stringify(values);
 // Kept on each movie row (`list_signature`): a short digest, not the whole list entry again.
 const listDigest = (...values: unknown[]) => stableId('l', signature(...values));
 
+/**
+ * The series whose episodes a refresh reads again, among those read once and still listed. One
+ * request each, and providers throttle: only those whose date in the list moved (or that have none),
+ * and those the viewer watched, for their new episodes.
+ */
+export async function seriesToReadAgain(playlistId: string, catalog: Pick<XtreamCatalog, 'series'>) {
+  const database = await getDatabase();
+  const listed = new Map(catalog.series.map((item) => [xtreamId('series', `${playlistId}:${item.series_id}`), xtreamTimestamp(item.last_modified)]));
+  const stored = await database.getAllAsync<{ id: string; external_id: string | null; added_at: string | null; watched: number }>(
+    `SELECT s.id, s.external_id, s.added_at, EXISTS(SELECT 1 FROM episodes ep JOIN watch_history h ON h.media_kind = 'episode' AND h.media_id = ep.id
+      WHERE ep.series_id = s.id) AS watched FROM series s WHERE s.playlist_id = ? AND EXISTS(SELECT 1 FROM episodes ep WHERE ep.series_id = s.id)`,
+    playlistId,
+  );
+  return stored.flatMap((item) => {
+    const modified = listed.get(item.id);
+    if (!item.external_id || modified === undefined) return [];
+    return item.watched || !modified || modified !== item.added_at ? [{ id: item.id, externalId: item.external_id }] : [];
+  });
+}
+
 export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatalog, episodeCatalogs: Map<string, XtreamEpisode[]>): Promise<XtreamSyncReport> {
   const clean = deduplicateXtreamCatalog(catalog);
   const database = await getDatabase();
@@ -69,13 +89,17 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
     database.getAllAsync<{ id: string; category_id: string | null; name: string; poster_url: string | null; plot: string | null; external_id: string | null; genre: string | null; rating: number | null; backdrop_url: string | null; release_year: number | null; added_at: string | null }>('SELECT id, category_id, name, poster_url, plot, external_id, genre, rating, backdrop_url, release_year, added_at FROM series WHERE playlist_id = ?', playlistId),
     database.getAllAsync<{ id: string; series_id: string; season_number: number; episode_number: number; name: string; stream_url: string; duration_seconds: number | null }>('SELECT ep.* FROM episodes ep JOIN series s ON s.id = ep.series_id WHERE s.playlist_id = ?', playlistId),
   ]);
+  // Episodes are compared for the series read again; a series gone from the list loses its own, and
+  // the others keep the episodes read earlier.
+  const listedSeries = new Set(series.map((item) => item.id));
+  const comparedEpisodes = existingEpisodes.filter((item) => episodeCatalogs.has(item.series_id) || !listedSeries.has(item.series_id));
   const snapshots = {
     categories: existingCategories.map((x) => ({ id: x.id, signature: signature(x.name, x.kind, x.position) })),
     channels: existingChannels.map((x) => ({ id: x.id, signature: signature(x.category_id, x.name, x.stream_url, x.tvg_id, x.tvg_name, x.logo_url) })),
     // What the list said last: details read since (genre, plot...) are not a change of the list.
     movies: existingMovies.map((x) => ({ id: x.id, signature: x.list_signature ?? listDigest(x.category_id, x.name, x.stream_url, x.poster_url, x.plot, x.release_year, x.external_id, x.genre, x.rating, x.backdrop_url, x.added_at) })),
     series: existingSeries.map((x) => ({ id: x.id, signature: signature(x.category_id, x.name, x.poster_url, x.plot, x.external_id, x.genre, x.rating, x.backdrop_url, x.release_year, x.added_at) })),
-    episodes: existingEpisodes.map((x) => ({ id: x.id, signature: signature(x.series_id, x.season_number, x.episode_number, x.name, x.stream_url, x.duration_seconds) })),
+    episodes: comparedEpisodes.map((x) => ({ id: x.id, signature: signature(x.series_id, x.season_number, x.episode_number, x.name, x.stream_url, x.duration_seconds) })),
   };
   const report: XtreamSyncReport = {
     categories: createEntitySyncReport(snapshots.categories, categories),
@@ -87,7 +111,7 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
   const incomingEpisodeIds = new Set(episodes.map((item) => item.id));
   // Episodes after the last one known: the series signals them to whoever follows it.
   const knownEpisodes = new Map<string, EpisodeNumber[]>();
-  for (const item of existingEpisodes) knownEpisodes.set(item.series_id, [...knownEpisodes.get(item.series_id) ?? [], { season: item.season_number, episode: item.episode_number }]);
+  for (const item of comparedEpisodes) knownEpisodes.set(item.series_id, [...knownEpisodes.get(item.series_id) ?? [], { season: item.season_number, episode: item.episode_number }]);
   const news = [...episodeCatalogs.entries()].flatMap(([seriesId, items]) => {
     const found = episodesAfter(knownEpisodes.get(seriesId) ?? [], items);
     return found ? [{ seriesId, ...found }] : [];
