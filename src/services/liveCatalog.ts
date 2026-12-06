@@ -11,7 +11,15 @@ export type LiveRecord = {
 export type CatalogEvidence = { origin: 'personal' | 'directory' | 'name' | 'folder' | 'import' | 'unknown'; confidence: 'strong' | 'hint' | 'unknown' };
 export type LiveVariant = LiveRecord & { quality: ContentQuality | null; displayName: string; searchText: string;
   /** Five compact evidence codes, avoiding five nested objects per imported stream. */
-  classification?: string };
+  classification?: string;
+  /** What the build derived the channel from and into, saved with the catalog: see `VariantDerivation`. */
+  derivation?: VariantDerivation };
+/**
+ * Station key, the row's own country and language, theme, network, search key, sort key and personal
+ * correction: with the variant itself, all a later build needs to take an unchanged channel as it is
+ * instead of deriving it again (a session's first build after a synchronization).
+ */
+export type VariantDerivation = [key: string, country: string | null, language: string | null, theme: ContentThemeId, network: string | null, searchText: string, sortKey: string, correction: string];
 const EVIDENCE_ORIGINS = ['personal', 'directory', 'name', 'folder', 'import', 'unknown'] as const;
 export function classificationEvidence(variant: LiveVariant, field: 'name' | 'language' | 'country' | 'theme' | 'quality'): CatalogEvidence {
   const index = ['name', 'language', 'country', 'theme', 'quality'].indexOf(field);
@@ -68,11 +76,34 @@ type DerivedChannel = { inputs: unknown[]; correction: string; variant: LiveVari
 export type LiveCatalogMemo = Map<string, DerivedChannel>;
 const RECORD_INPUTS = ['playlistId', 'sourceName', 'sourceKind', 'categoryName', 'name', 'tvgId', 'tvgName', 'logoUrl', 'country', 'language', 'isFavorite', 'lastWatchedAt'] as const;
 
-export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, memo?: LiveCatalogMemo) {
+// Called for every channel of every build: no closure, no destructuring (each one costs a helper
+// call once compiled for the TV, millions of them on a large catalog).
+function networkOf(name: string) {
+  for (const network of NETWORKS) if (network[0].test(name)) return network;
+  return undefined;
+}
+function evidence(origin: CatalogEvidence['origin']) { return String(EVIDENCE_ORIGINS.indexOf(origin)); }
+function inputsChanged(derived: DerivedChannel, record: LiveRecord) {
+  for (let at = 0; at < RECORD_INPUTS.length; at++) if (derived.inputs[at] !== (record[RECORD_INPUTS[at]!] ?? null)) return true;
+  return false;
+}
+function inputsOf(record: LiveRecord) { return RECORD_INPUTS.map((field) => record[field] ?? null); }
+/** A channel saved by an earlier build, taken as it was when its row and correction have not changed. */
+function restored(seed: LiveVariant | undefined, record: LiveRecord, correction: string): Omit<DerivedChannel, 'inputs' | 'correction'> | null {
+  const derivation = seed?.derivation;
+  if (!seed || !Array.isArray(derivation) || derivation.length !== 8 || derivation[7] !== correction) return null;
+  // The variant carries the derived country and language: the row's own are in the derivation.
+  if (derivation[1] !== (record.country ?? null) || derivation[2] !== (record.language ?? null)) return null;
+  for (const field of RECORD_INPUTS) if (field !== 'country' && field !== 'language' && (seed[field] ?? null) !== (record[field] ?? null)) return null;
+  return { variant: seed, id: derivation[0], name: seed.displayName, network: derivation[4], theme: derivation[3], country: seed.country, searchText: derivation[5], sortKey: derivation[6] };
+}
+
+/** `seeds`: variants of a catalog saved by this version with the same sources and corrections, by channel id. */
+export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, memo?: LiveCatalogMemo, seeds?: ReadonlyMap<string, LiveVariant>) {
   const stations = new Map<string, LiveStation>();
   const seenIds = new Set<string>();
   const categories = new Map<string, { country: string | null; language: string | null; quality: ContentQuality | null; theme: ContentThemeId; network: typeof NETWORKS[number] | undefined; search: string }>();
-  function derive(record: LiveRecord, correction: ChannelCorrections[string] | undefined): Omit<DerivedChannel, 'inputs' | 'correction'> {
+  function derive(record: LiveRecord, correction: ChannelCorrections[string] | undefined, correctionText: string): Omit<DerivedChannel, 'inputs' | 'correction'> {
     // Backup/codec labels are technical variants, while +1, regions and editions survive.
     const cleanName = channelDisplayName(record.name.replace(/\b(?:BACK[ -]?UP|HEVC|H\.?26[45])\b/gi, ' '));
     const reference = lookupChannel(cleanName);
@@ -82,7 +113,7 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, mem
       const categoryName = channelDisplayName(record.categoryName);
       const metadata = inferChannelMetadata('', record.categoryName);
       category = { ...metadata, theme: classifyContentText(record.categoryName).theme,
-        quality: detectQuality(record.categoryName), network: NETWORKS.find(([pattern]) => pattern.test(categoryName)), search: liveSearchKey(record.categoryName) };
+        quality: detectQuality(record.categoryName), network: networkOf(categoryName), search: liveSearchKey(record.categoryName) };
       categories.set(record.categoryName, category);
     }
     const metadata = inferChannelMetadata(record.name, '');
@@ -94,7 +125,7 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, mem
     const language = correction?.language !== undefined ? correction.language
       : namedLanguage ?? category.language ?? (record.sourceKind === 'xtream' ? null : storedLanguage) ?? metadata.language;
     const quality = namedQuality ?? category.quality;
-    const network = NETWORKS.find(([pattern]) => pattern.test(name)) ?? (country === 'DZ' && /^TV\s*[1-9]\b/i.test(name) ? [/./, 'EPTV', 'general'] as typeof NETWORKS[number] : category.network);
+    const network = networkOf(name) ?? (country === 'DZ' && /^TV\s*[1-9]\b/i.test(name) ? [/./, 'EPTV', 'general'] as typeof NETWORKS[number] : category.network);
     const namedTheme = classifyLiveTheme(name);
     const categoryTheme = category.theme;
     const theme = correction?.theme ?? reference?.theme ?? (namedTheme !== 'other' ? namedTheme : categoryTheme !== 'other' ? categoryTheme : network?.[2] ?? 'other');
@@ -108,7 +139,6 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, mem
       correction?.separate || name === 'Chaîne sans nom' ? record.id : null,
       // Unrecognized names only coalesce inside their original provider folder/source.
       reference ? null : [record.playlistId, record.categoryName]]);
-    const evidence = (origin: CatalogEvidence['origin']) => String(EVIDENCE_ORIGINS.indexOf(origin));
     const variant: LiveVariant = { ...record, country, language, quality, displayName: name,
       classification: [
         evidence(correction?.name ? 'personal' : reference ? 'directory' : 'name'),
@@ -118,8 +148,9 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, mem
         evidence(namedQuality ? 'name' : category.quality ? 'folder' : 'unknown'),
       ].join(''),
       searchText: `${liveSearchKey(`${name} ${record.name} ${record.tvgName ?? ''} ${record.tvgId ?? ''} ${reference?.network ?? network?.[1] ?? ''}`)} ${category.search}` };
-    return { variant, id, name, network: reference?.network ?? network?.[1] ?? null, theme, country,
-      searchText: liveSearchKey(`${name} ${network?.[1] ?? ''}`), sortKey: naturalSortKey(name) };
+    const derivedNetwork = reference?.network ?? network?.[1] ?? null, searchText = liveSearchKey(`${name} ${network?.[1] ?? ''}`), sortKey = naturalSortKey(name);
+    variant.derivation = [id, record.country ?? null, record.language ?? null, theme, derivedNetwork, searchText, sortKey, correctionText];
+    return { variant, id, name, network: derivedNetwork, theme, country, searchText, sortKey };
   }
   function add(records: LiveRecord[]) {
    for (const record of records) {
@@ -128,8 +159,8 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, mem
     const correction = corrections[correctionKey(record.playlistId, record.id)];
     const correctionText = correction ? JSON.stringify(correction) : '';
     let derived = memo?.get(record.id);
-    if (!derived || derived.correction !== correctionText || RECORD_INPUTS.some((field, at) => derived!.inputs[at] !== (record[field] ?? null))) {
-      derived = { ...derive(record, correction), inputs: RECORD_INPUTS.map((field) => record[field] ?? null), correction: correctionText };
+    if (!derived || derived.correction !== correctionText || inputsChanged(derived, record)) {
+      derived = { ...restored(seeds?.get(record.id), record, correctionText) ?? derive(record, correction, correctionText), inputs: inputsOf(record), correction: correctionText };
       memo?.set(record.id, derived);
     }
     const { variant, id, theme } = derived;

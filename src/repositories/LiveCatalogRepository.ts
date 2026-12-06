@@ -17,11 +17,13 @@ type MetadataRow = Omit<LiveRecord, 'isFavorite'> & { isFavorite: number; canoni
 
 let cached: { revision: string; resolved?: LiveCatalog; pending: Promise<LiveCatalog> } | null = null;
 let previous: LiveCatalog | null = null;
+/** The saved catalog being read: the screen and a rebuild asking at once share one read. */
+let staleRead: Promise<LiveCatalog | null> | null = null;
 /** Channels derived by the last build: a rebuild after an import derives only new or changed channels. */
 const derived: LiveCatalogMemo = new Map();
 
 export function staleLiveCatalog() { return cached?.resolved ?? previous; }
-export function clearLiveCatalogCache() { cached = null; previous = null; derived.clear(); }
+export function clearLiveCatalogCache() { cached = null; previous = null; staleRead = null; derived.clear(); }
 const INDEX_VERSION = 6;
 /**
  * What the channels saved for the home screen must have been built with to be shown at startup: the
@@ -121,6 +123,12 @@ export class LiveCatalogRepository {
   async stale(): Promise<LiveCatalog | null> {
     const inMemory = staleLiveCatalog();
     if (inMemory) return inMemory;
+    const reading = staleRead ?? this.readStale();
+    staleRead = reading;
+    try { return await reading; } finally { if (staleRead === reading) staleRead = null; }
+  }
+
+  private async readStale(): Promise<LiveCatalog | null> {
     try {
       const db = await getDatabase();
       const { revision, stableKey } = await catalogRevision(db);
@@ -150,14 +158,24 @@ export class LiveCatalogRepository {
     const rebuild = async () => {
       const counts = new Map<string, number>();
       const corrections = liveCatalogPreferences.read();
-      const index = createLiveCatalogIndex(corrections, derived);
+      // A session's first build (after a synchronization changed channels) takes the unchanged channels
+      // from the catalog saved last, for the same sources and corrections, instead of deriving them all.
+      const seedAt = Date.now();
+      const seedCatalog = derived.size ? null : staleLiveCatalog() ?? await this.stale();
+      const seeds = seedCatalog ? new Map(seedCatalog.stations.flatMap((station) => station.variants.map((variant) => [variant.id, variant] as const))) : undefined;
+      const seeding = Date.now() - seedAt;
+      superseded();
+      const index = createLiveCatalogIndex(corrections, derived, seeds);
       const canonical = new Map<string, { id: string; genres: string[] }>();
       let streamCount = 0;
       let cursor: string | null = null;
       let sliceStarted = Date.now();
+      // Where the time goes, for the logs: reading pages, grouping names, handing the thread back, finishing.
+      const spent = { read: 0, group: 0, yields: 0, pages: 0 };
       // SQLite would pick the unique index, which reads each whole aggregation row: name the narrow one.
       const identityJoin = await hasChannelIdentityIndex(db) ? 'INDEXED BY aggregation_channel_identity ' : '';
       while (true) {
+        const readAt = Date.now();
         const rows: MetadataRow[] = await db.getAllAsync<MetadataRow>(
           `SELECT ch.id, ch.playlist_id AS playlistId, p.name AS sourceName, p.source_kind AS sourceKind,
        COALESCE(c.name, '') AS categoryName, ch.name, ch.tvg_id AS tvgId,
@@ -174,20 +192,23 @@ export class LiveCatalogRepository {
           ...(cursor === null ? [METADATA_PAGE_SIZE] : [cursor, METADATA_PAGE_SIZE]),
         );
         sliceStarted = Date.now();
+        spent.read += sliceStarted - readAt; spent.pages++;
         if (!streamCount) onProgress?.('grouping');
         for (const row of rows) counts.set(row.playlistId, (counts.get(row.playlistId) ?? 0) + 1);
         const liveRows = rows.filter(row => (!row.canonicalKind || row.canonicalKind === 'live' || row.canonicalKind === 'unresolved') && !row.hidden && !hiddenBySystem(row.canonicalGenres) && (catalogParental.allowed() || !row.adult && !/(?:^|[\s|:/_-])(?:XXX|ADULTS?|ADULTES?|18\+)(?:$|[\s|:/_-])/i.test(row.categoryName)));
         for (const row of liveRows) if (row.canonicalId) canonical.set(row.id, { id: row.canonicalId, genres: row.canonicalGenres?.split(',') ?? [] });
         streamCount += liveRows.length;
         for (let offset = 0; offset < liveRows.length; offset += 32) {
+          const groupAt = Date.now();
           index.add(liveRows.slice(offset, offset + 32).map((row) => ({ ...row, isFavorite: Boolean(row.isFavorite) })));
+          spent.group += Date.now() - groupAt;
           // Use a time budget, not 750 records (~hundreds of ms on a small TV). Each yield costs a
           // native timer round trip (8-14 ms on a TV): 12 ms slices spent as long waiting as working.
           // Limit native-to-JS transfers too: never materialize the entire raw catalog.
           if (Date.now() - sliceStarted >= 24 && offset + 32 < rows.length) {
             await new Promise<void>((resolve) => setTimeout(resolve, 0));
             superseded();
-            sliceStarted = Date.now();
+            sliceStarted = Date.now(); spent.yields++;
           }
         }
         if (rows.length < METADATA_PAGE_SIZE) break;
@@ -195,6 +216,7 @@ export class LiveCatalogRepository {
         // No timer here: reading the next page already hands the JS thread back.
         superseded();
       }
+      const finishAt = Date.now();
       const grouped = new Map<string, LiveStation>();
       for (const station of index.finish()) for (const variant of station.variants) {
         const identity = canonical.get(variant.id);
@@ -207,7 +229,7 @@ export class LiveCatalogRepository {
           theme: custom?.theme ?? identity?.genres.filter(isContentThemeId).find(genre => genre !== 'other') ?? station.theme });
       }
       const stations = [...grouped.values()];
-      perfMark('catalog-built', started, { stations: stations.length, streams: streamCount }, 'live');
+      perfMark('catalog-built', started, { stations: stations.length, streams: streamCount, ...spent, finish: Date.now() - finishAt, seeds: seeds?.size ?? 0, seeding }, 'live');
       return { stations, streamCount,
         sources: sources.map((source) => ({ id: source.id, name: source.name,
           expected: source.channel_count, imported: counts.get(source.id) ?? 0 })) };

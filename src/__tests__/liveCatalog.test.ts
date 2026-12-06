@@ -123,4 +123,24 @@ describe('Live channel catalog', () => {
     build([tf1, m6]);
     expect([...memo.keys()].sort()).toEqual(['a', 'b']);
   });
+  it('takes unchanged channels from the catalog saved last, as a fresh build would derive them', () => {
+    const corrections = { [correctionKey('source', 'c')]: { theme: 'news' as const } };
+    const records = [record('a', 'TF1 HD', 'FR | GENERAL'), record('b', 'M6 FHD', 'FR | GENERAL'), record('c', 'CNEWS', 'FR | INFO'),
+      record('d', 'AR: MBC 1', 'AR | GENERAL', { country: 'AE', language: 'ar' })];
+    // Saved to disk and read back in the next session.
+    const saved = JSON.parse(JSON.stringify(buildLiveCatalog(records, corrections))) as ReturnType<typeof buildLiveCatalog>;
+    const seeds = new Map(saved.flatMap((station) => station.variants).map((variant) => [variant.id, variant]));
+    const build = (rows: LiveRecord[], fix: typeof corrections | Record<string, never> = corrections) => { const index = createLiveCatalogIndex(fix, new Map(), seeds); index.add(rows); return index.finish(); };
+    const variant = (stations: ReturnType<typeof build>, id: string) => stations.flatMap((station) => station.variants).find((item) => item.id === id)!;
+
+    const unchanged = build(records.map((item) => ({ ...item })));
+    expect(unchanged).toEqual(buildLiveCatalog(records, corrections));
+    expect(variant(unchanged, 'a')).toBe(seeds.get('a'));
+    // A renamed row, another country on the row, a correction removed: derived again.
+    const changed = [records[0]!, { ...records[1]!, name: 'W9 HD' }, records[2]!, { ...records[3]!, country: 'SA' }];
+    const rebuilt = build(changed, {});
+    expect(rebuilt).toEqual(buildLiveCatalog(changed, {}));
+    expect(variant(rebuilt, 'a')).toBe(seeds.get('a'));
+    for (const id of ['b', 'c', 'd']) expect(variant(rebuilt, id)).not.toBe(seeds.get(id));
+  });
 });
