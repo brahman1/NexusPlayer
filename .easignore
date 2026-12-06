@@ -41,3 +41,5 @@ CLAUDE.md
 *.db-wal
 /ios
 /android
+# Local copies of a generated native project (several GB).
+android.bak-*/
