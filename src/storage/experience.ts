@@ -13,6 +13,8 @@ export type TrackChoice = { language?: string; name?: string };
 export type SeriesTracks = { audio?: TrackChoice; subtitle?: TrackChoice | 'off'; at: number };
 const SERIES_TRACKS = 'series-tracks';
 const SERIES_TRACKS_KEPT = 200;
+const RECENT_SEARCHES = 'recent-searches';
+const RECENT_SEARCHES_KEPT = 8;
 const strings = (value: unknown, fallback: string[] = []) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').slice(0, 100) : fallback;
 
 export const experience = {
@@ -57,7 +59,17 @@ export const experience = {
     // The series watched lately: an old series forgets its choice before a recent one.
     storage().set(SERIES_TRACKS, JSON.stringify(Object.fromEntries(Object.entries(next).sort((a, b) => (b[1].at ?? 0) - (a[1].at ?? 0)).slice(0, SERIES_TRACKS_KEPT))));
   },
-  clearLearning() { storage().remove('history'); storage().remove('less'); storage().remove(SERIES_TRACKS); invalidateCatalogData(); },
+  /** Searches that led to a result, latest first: offered again before anything is typed. */
+  recentSearches(): string[] { return strings(read<unknown>(RECENT_SEARCHES, [])).slice(0, RECENT_SEARCHES_KEPT); },
+  rememberSearch(query: string) {
+    if (!this.get().learnFromHistory) return;
+    const text = query.trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (text.length < 2) return;
+    const same = text.toLocaleLowerCase();
+    storage().set(RECENT_SEARCHES, JSON.stringify([text, ...this.recentSearches().filter((item) => item.toLocaleLowerCase() !== same)].slice(0, RECENT_SEARCHES_KEPT)));
+  },
+  forgetSearches() { storage().remove(RECENT_SEARCHES); },
+  clearLearning() { storage().remove('history'); storage().remove('less'); storage().remove(SERIES_TRACKS); storage().remove(RECENT_SEARCHES); invalidateCatalogData(); },
   reset() {
     storage().remove('choices'); this.clearLearning();
     preferences.setPreferredCountries([]); preferences.setPreferredLanguages([]); preferences.setPreferredThemes([]);

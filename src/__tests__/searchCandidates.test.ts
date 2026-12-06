@@ -46,6 +46,8 @@ beforeAll(async () => {
   identity('tf1-de', 'live', 'TF1', [{ country: 'DE' }]);
   identity('film-fr', 'movie', 'Les Visiteurs', [{ language: 'fr' }], ['cinema']);
   identity('film-en', 'movie', 'The Visitors', [{ language: 'en' }], ['cinema']);
+  identity('dizi', 'series', 'Diriliş Ertuğrul', [{ language: 'tr' }]);
+  identity('trt', 'live', 'TRT 1', [{ language: 'tr', country: 'TR' }]);
   await refreshSearchTerms(store(), (db.prepare('SELECT id FROM canonical_contents').all() as { id: string }[]).map((row) => row.id));
   db.exec('UPDATE search_index_state SET ready=1');
   await ensureCatalogIndexes();
@@ -76,6 +78,11 @@ describe('search candidates', () => {
     expect(france2.find((row) => row.canonical === 'm6-2')).toMatchObject({ intentOnly: true });
     const french = await aggregationRepository.search('films français');
     expect(french.map((row) => [row.canonical, row.intentOnly])).toEqual([['film-fr', true]]);
+  });
+
+  it('reads channels or series asked for by name', async () => {
+    expect((await aggregationRepository.search('séries turques')).map((row) => [row.canonical, row.intentOnly])).toEqual([['dizi', true]]);
+    expect((await aggregationRepository.search('chaînes turques')).map((row) => row.canonical)).toEqual(['trt']);
   });
 
   it('marks a channel of another country\'s package', async () => {

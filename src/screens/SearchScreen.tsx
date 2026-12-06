@@ -8,6 +8,9 @@ import { FocusableCard } from '../components/FocusableCard';
 import { perfMark } from '../services/perfMarkers';
 import { airingLabel } from '../services/airingTime';
 import { groupSearchResults } from '../services/searchRanking';
+import { searchIdeas } from '../services/searchIdeas';
+import { experience } from '../storage/experience';
+import { preferences } from '../storage/preferences';
 import { MediaPoster } from '../components/MediaCards';
 import { Text } from '../components/NexusText';
 import { ContentRail, EmptyState, FilterChip, LoadingSkeleton } from '../components/NexusUI';
@@ -26,11 +29,7 @@ const textScale = Platform.isTV ? typography.tv : typography.mobile;
 export const KEYBOARD_KEYS = [...'abcdefghijklmnopqrstuvwxyz0123456789'];
 const KEYS_PER_ROW = 6;
 
-/** Searches the search understands (genre, sport, language, quality), offered before anything is typed. */
-export const SEARCH_SUGGESTIONS: readonly (readonly [string, string])[] = [
-  ['football', 'football'], ['films français', 'french movies'], ['séries 4K', '4K series'], ['animation', 'animation'],
-  ['documentaire', 'documentary'], ['chaînes arabes', 'arabic channels'], ['thriller', 'thriller'], ['comédie', 'comedy'],
-];
+const ideasForViewer = () => searchIdeas({ themes: preferences.getPreferredThemes(), languages: preferences.getPreferredLanguages() });
 
 export function SearchScreen() {
   const { tx } = useI18n();
@@ -52,7 +51,10 @@ export function SearchScreen() {
   const { anchor, reveal } = useFocusReveal(scroll);
   // One search at a time: words typed during a search replace each other, only the last one runs.
   const search = useMemo(() => latestOnly((text: string) => repository.search(text)), []);
-  useEffect(() => subscribeCatalogInvalidation(() => setRevision((value) => value + 1)), []);
+  // Before anything is typed: the searches that led somewhere, then ideas from the viewer's languages and tastes.
+  const [recent, setRecent] = useState(() => experience.recentSearches());
+  const [ideas, setIdeas] = useState(ideasForViewer);
+  useEffect(() => subscribeCatalogInvalidation(() => { setRevision((value) => value + 1); setRecent(experience.recentSearches()); setIdeas(ideasForViewer()); }), []);
   useEffect(() => {
     if (query.trim().length < 2) return;
     let active = true;
@@ -67,7 +69,10 @@ export function SearchScreen() {
 
   const changeQuery = (value: string) => { setQuery(value); if (value.trim().length < 2) { setResults([]); setLoading(false); } };
   const typeKey = (key: string) => { setFocusResults(false); changeQuery(`${query}${key}`); };
+  const remember = () => { experience.rememberSearch(query); setRecent(experience.recentSearches()); };
+  const pick = (text: string) => { setFocusResults(tv); changeQuery(text); };
   const openResult = (item: SearchResult) => {
+    remember();
     if (item.kind === 'programme') {
       if (item.channelId) router.push({ pathname: '/player/[channelId]', params: { channelId: item.channelId } });
       else router.push('/(tabs)/guide');
@@ -86,13 +91,22 @@ export function SearchScreen() {
   const tileWidth = tv ? 200 : compact ? 168 : 200;
   const searching = query.trim().length >= 2;
 
-  const input = <TextInput accessibilityLabel={tx('Rechercher', 'Search')} autoCapitalize="none" autoCorrect={false} autoFocus={!tv} onChangeText={changeQuery}
+  const input = <TextInput accessibilityLabel={tx('Rechercher', 'Search')} autoCapitalize="none" autoCorrect={false} autoFocus={!tv} onChangeText={changeQuery} onSubmitEditing={remember}
     placeholder={tx('Titre, chaîne, sport, langue…', 'Title, channel, sport, language…')} placeholderTextColor={colors.textMuted} returnKeyType="search" style={styles.input} value={query} />;
 
-  const suggestions = <View style={styles.suggestions}>
-    <Text style={styles.groupTitle}>{tx('Idées de recherche', 'Search ideas')}</Text>
-    <View style={styles.chips}>{SEARCH_SUGGESTIONS.map(([french, english]) => { const label = tx(french, english); return <FilterChip active={false} key={french} label={label} onPress={() => { setFocusResults(tv); changeQuery(label); }} />; })}</View>
-  </View>;
+  const suggestions = <>
+    {recent.length > 0 && <View style={styles.suggestions}>
+      <Text style={styles.groupTitle}>{tx('Recherches récentes', 'Recent searches')}</Text>
+      <View style={styles.chips}>
+        {recent.map((text) => <FilterChip active={false} key={text} label={text} onPress={() => pick(text)} />)}
+        <FilterChip active={false} label={tx('Effacer', 'Clear')} onPress={() => { experience.forgetSearches(); setRecent([]); }} />
+      </View>
+    </View>}
+    <View style={styles.suggestions}>
+      <Text style={styles.groupTitle}>{tx('Idées de recherche', 'Search ideas')}</Text>
+      <View style={styles.chips}>{ideas.map(([french, english]) => { const label = tx(french, english); return <FilterChip active={false} key={french} label={label} onPress={() => pick(label)} />; })}</View>
+    </View>
+  </>;
 
   const body = error ? <EmptyState icon="alert-circle-outline" title={tx('Recherche indisponible', 'Search unavailable')} detail={tx('Modifiez votre recherche pour réessayer.', 'Edit your search to try again.')} />
     : !searching ? <>{!tv && <EmptyState icon="search-outline" title={tx('Que voulez-vous regarder ?', 'What would you like to watch?')} detail={tx('Tapez au moins deux lettres : chaînes, programmes, films et séries s’affichent au fil de la saisie.', 'Type at least two letters: channels, programmes, movies and series appear as you type.')} />}{suggestions}</>

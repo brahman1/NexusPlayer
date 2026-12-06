@@ -75,12 +75,17 @@ const TOPIC_LABELS: Record<ContentTopicId, [string, string]> = {
   football: ['Football', 'Football'], basketball: ['Basketball', 'Basketball'], tennis: ['Tennis', 'Tennis'], motorsport: ['Sports automobiles', 'Motorsports'], combat: ['Sports de combat', 'Combat sports'], rugby: ['Rugby', 'Rugby'], cycling: ['Cyclisme', 'Cycling'], golf: ['Golf', 'Golf'], animation: ['Animation', 'Animation'], family: ['Famille', 'Family'], action: ['Action', 'Action'], adventure: ['Aventure', 'Adventure'], comedy: ['Comédie', 'Comedy'], drama: ['Drame', 'Drama'], thriller: ['Thriller', 'Thriller'], horror: ['Horreur', 'Horror'], scifi: ['Science-fiction', 'Science fiction'], fantasy: ['Fantastique', 'Fantasy'], romance: ['Romance', 'Romance'], crime: ['Policier', 'Crime'], mystery: ['Mystère', 'Mystery'], history: ['Historique', 'History'], war: ['Guerre', 'War'], western: ['Western', 'Western'], reality: ['Téléréalité', 'Reality TV'], cooking: ['Cuisine', 'Cooking'], travel: ['Voyage', 'Travel'],
 };
 
+// Languages and countries as typed, adjectives agreeing (`chaînes arabes`, `séries turques`). The codes
+// `de`, `en`, `es` and `it` are also everyday words (`la casa de papel`, `match en direct`): not read.
 const LANGUAGE_INTENTS: [string, RegExp][] = [
-  ['ar', /\b(?:AR|ARABIC|ARABE)\b|عربي/iu], ['fr', /\b(?:FR|FRENCH|FRANCAIS|FRANÇAIS)\b/iu], ['en', /\b(?:EN|ENGLISH|ANGLAIS)\b/iu], ['tr', /\b(?:TR|TURKISH|TURC|TURKCE)\b/iu], ['es', /\b(?:ES|SPANISH|ESPAGNOL|ESPANOL)\b/iu], ['de', /\b(?:DE|GERMAN|ALLEMAND|DEUTSCH)\b/iu], ['it', /\b(?:IT|ITALIAN|ITALIEN)\b/iu], ['pt', /\b(?:PT|PORTUGUESE|PORTUGAIS)\b/iu], ['ru', /\b(?:RU|RUSSIAN|RUSSE)\b/iu],
+  ['ar', /\b(?:AR|ARABIC|ARABES?)\b|عربي/iu], ['fr', /\b(?:FR|FRENCH|FRAN[CÇ]AIS(?:ES?)?)\b/iu], ['en', /\b(?:ENGLISH|ANGLAIS(?:ES?)?)\b/iu], ['tr', /\b(?:TR|TURKISH|TURCS?|TURQUES?|TURKCE)\b/iu],
+  ['es', /\b(?:SPANISH|ESPAGNOL(?:E|S|ES)?|ESPANOL)\b/iu], ['de', /\b(?:GERMAN|ALLEMAND(?:E|S|ES)?|DEUTSCH)\b/iu], ['it', /\b(?:ITALIAN|ITALIEN(?:NE|S|NES)?)\b/iu],
+  ['pt', /\b(?:PT|PORTUGUESE|PORTUGAIS(?:ES?)?)\b/iu], ['ru', /\b(?:RU|RUSSIAN|RUSSES?)\b/iu],
 ];
 
 const COUNTRY_INTENTS: [string, RegExp][] = [
-  ['DZ', /\b(?:ALGERIA|ALGERIE|ALGÉRIE)\b|الجزائر/iu], ['MA', /\b(?:MOROCCO|MAROC)\b|المغرب/iu], ['TN', /\b(?:TUNISIA|TUNISIE)\b|تونس/iu], ['EG', /\b(?:EGYPT|EGYPTE|ÉGYPTE)\b|مصر/iu], ['SA', /\b(?:SAUDI|ARABIE SAOUDITE)\b|السعودية/iu], ['FR', /\bFRANCE\b/iu], ['GB', /\b(?:UK|UNITED KINGDOM|ROYAUME UNI)\b/iu], ['US', /\b(?:USA|UNITED STATES|ETATS UNIS|ÉTATS UNIS)\b/iu], ['TR', /\b(?:TURKEY|TURQUIE|TURKIYE)\b/iu], ['ES', /\b(?:SPAIN|ESPAGNE)\b/iu], ['IT', /\b(?:ITALY|ITALIE)\b/iu],
+  ['DZ', /\b(?:ALGERIA|ALG[EÉ]RIE|ALG[EÉ]RIEN(?:NE|S|NES)?)\b|الجزائر/iu], ['MA', /\b(?:MOROCCO|MAROC|MAROCAIN(?:E|S|ES)?)\b|المغرب/iu],
+  ['TN', /\b(?:TUNISIA|TUNISIE|TUNISIEN(?:NE|S|NES)?)\b|تونس/iu], ['EG', /\b(?:EGYPT|EGYPTE|ÉGYPTE|EGYPTIEN(?:NE|S|NES)?)\b|مصر/iu], ['SA', /\b(?:SAUDI|ARABIE SAOUDITE|SAOUDIEN(?:NE|S|NES)?)\b|السعودية/iu], ['FR', /\bFRANCE\b/iu], ['GB', /\b(?:UK|UNITED KINGDOM|ROYAUME UNI)\b/iu], ['US', /\b(?:USA|UNITED STATES|ETATS UNIS|ÉTATS UNIS)\b/iu], ['TR', /\b(?:TURKEY|TURQUIE|TURKIYE)\b/iu], ['ES', /\b(?:SPAIN|ESPAGNE)\b/iu], ['IT', /\b(?:ITALY|ITALIE)\b/iu],
 ];
 
 export function contentThemeLabel(id: ContentThemeId, language: Language) { return THEME_LABELS[id][language === 'fr' ? 0 : 1]; }
@@ -109,7 +114,10 @@ export function classifyContentText(value: string) {
   return { theme, topic, competition, quality: detectQuality(value) };
 }
 
-export type ContentSearchIntent = { text: string; theme: ContentThemeId | null; topic: ContentTopicId | null; language: string | null; country: string | null; quality: ContentQuality | null };
+/** `kind`: channels or series asked for by name (`chaînes arabes`, `séries turques`); films are the cinema theme. */
+export type ContentSearchIntent = { text: string; theme: ContentThemeId | null; topic: ContentTopicId | null; language: string | null; country: string | null; quality: ContentQuality | null;
+  kind: 'channel' | 'series' | null };
+const KIND_INTENTS: ['channel' | 'series', RegExp][] = [['channel', /(?:^|\s)(?:CHA[IÎ]NES?|CHANNELS?)(?=\s|$)/iu], ['series', /(?:^|\s)(?:S[EÉ]RIES?|SERIES)(?=\s|$)/iu]];
 
 // Indexing live channels needs a broad theme, not every movie topic and competition.
 export function classifyLiveTheme(value: string): ContentThemeId {
@@ -121,15 +129,16 @@ export function parseContentSearchIntent(query: string): ContentSearchIntent {
   const classified = classifyContentText(text);
   const languageRule = LANGUAGE_INTENTS.find(([, pattern]) => pattern.test(text));
   const countryRule = COUNTRY_INTENTS.find(([, pattern]) => pattern.test(text));
+  const kindRule = KIND_INTENTS.find(([, pattern]) => pattern.test(text));
   const matchedPatterns = [
     THEME_RULES.find((rule) => rule.id === classified.theme)?.pattern,
     TOPIC_RULES.find((rule) => rule.id === classified.topic)?.pattern,
-    languageRule?.[1], countryRule?.[1],
+    languageRule?.[1], countryRule?.[1], kindRule?.[1],
     /(?:^|\W)(?:4K|UHD|2160P?|FHD|FULL ?HD|1080P?|HD|720P?|SD|480P?)(?:\W|$)/iu,
   ].filter((pattern): pattern is RegExp => Boolean(pattern));
   for (const pattern of matchedPatterns) text = text.replace(pattern, ' ');
   text = text.replace(/\s+/g, ' ').trim();
-  return { text, theme: classified.theme === 'other' ? null : classified.theme, topic: classified.topic, language: languageRule?.[0] ?? null, country: countryRule?.[0] ?? null, quality: classified.quality };
+  return { text, theme: classified.theme === 'other' ? null : classified.theme, topic: classified.topic, language: languageRule?.[0] ?? null, country: countryRule?.[0] ?? null, quality: classified.quality, kind: kindRule?.[0] ?? null };
 }
 
 export function categorySearchTerms(theme: ContentThemeId | null, topic: ContentTopicId | null) {

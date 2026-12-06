@@ -1071,8 +1071,10 @@ export class AggregationRepository {
       }
     }
     const genre = aggregationRules.categories.some(c => c.id === intent.topic) ? intent.topic : intent.theme;
-    if (genre || SEARCH_FACETS.some(field => intent[field])) {
+    if (genre || intent.kind || SEARCH_FACETS.some(field => intent[field])) {
       const clauses: string[] = [], params: Bind[] = [];
+      const kinds = intent.kind === 'channel' ? "'live','unresolved'" : intent.kind === 'series' ? "'series'" : null;
+      if (kinds) clauses.push(`c.kind IN(${kinds})`);
       const text = indexed ? [] : requiredSearchWords(intent.text).slice(0, 10);
       if (text.length) { const scan = like(text); clauses.push(...scan.sql); params.push(...scan.params); }
       // Candidates read from the word index: the other words, the language, country or quality asked for
@@ -1087,7 +1089,7 @@ export class AggregationRepository {
       if (sourceClauses.length > 2) clauses.push(`EXISTS(SELECT 1 FROM aggregation_sources f WHERE ${sourceClauses.join(' AND ')})`);
       const m = sets.length ? { sql: sets.map(set => set.sql).join(' INTERSECT '), params: sets.flatMap(set => set.params) }
         : genre ? { sql: 'SELECT a.canonical_id,c.search_key FROM canonical_assignments a JOIN canonical_contents c ON c.id=a.canonical_id WHERE a.category_id=?', params: [genre] }
-        : { sql: 'SELECT id,search_key FROM canonical_contents', params: [] };
+        : { sql: `SELECT id,search_key FROM canonical_contents${kinds ? ` WHERE kind IN(${kinds})` : ''}`, params: [] };
       readings.push(read(m, { sql: '0', params: [] }, clauses, params).then(rows => rows.map(row => ({ ...row, intentOnly: true }))));
     }
     const found = new Map<string, SearchCandidate>();

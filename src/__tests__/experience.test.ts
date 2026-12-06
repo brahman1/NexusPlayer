@@ -45,3 +45,16 @@ it('keeps the tracks chosen per series, for the series watched lately, and forge
   experience.rememberSeriesTrack('show', 'audio', { language: 'en' });
   expect(experience.seriesTracks('show')).toBeNull();
 });
+
+it('keeps the latest searches once each, and forgets them with the rest of the learning', () => {
+  for (const query of ['tf1', 'avatar', '  Avatar ', 'a']) experience.rememberSearch(query);
+  expect(experience.recentSearches()).toEqual(['Avatar', 'tf1']);
+  for (let n = 0; n < 10; n++) experience.rememberSearch(`search ${n}`);
+  expect(experience.recentSearches()).toHaveLength(8);
+  expect(experience.recentSearches()[0]).toBe('search 9');
+  experience.clearLearning();
+  expect(experience.recentSearches()).toEqual([]);
+  experience.set({ learnFromHistory: false });
+  experience.rememberSearch('lupin');
+  expect(experience.recentSearches()).toEqual([]);
+});
