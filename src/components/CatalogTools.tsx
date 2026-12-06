@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Platform, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
+import { Platform, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from './NexusText';
 import { useI18n } from '../i18n';
 import { aggregationRepository } from '../repositories/AggregationRepository';
@@ -7,7 +7,7 @@ import type { CatalogFilter } from '../repositories/CatalogRepository';
 import { catalogParental } from '../storage/catalogParental';
 import { localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
 import { colors, typography } from '../theme/tokens';
-import { ActionButton, FilterChip } from './NexusUI';
+import { ActionButton, FilterChip, useConfirm } from './NexusUI';
 import { LiveModal } from './LiveCatalogUI';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
@@ -29,7 +29,9 @@ export function CatalogTools({ kind, filter = {}, onApply, onClose }: { kind: 'm
   useEffect(() => { let active = true; void Promise.all([aggregationRepository.toolsData(kind, language), catalogParental.configured()]).then(([value, ready]) => { if (active) { setData(value); setConfigured(ready); } }).catch(() => { if (active) setError(true); }); return () => { active = false; }; }, [kind, language]);
   const run = async (action: () => Promise<unknown>) => { if (busy) return; setBusy(true); setError(false); try { await action(); await reload(); } catch { setError(true); } finally { setBusy(false); } };
   const category = data?.categories.find(c => c.id === selected);
+  const { confirm, dialog } = useConfirm();
   return <LiveModal title={tx('Organiser le catalogue', 'Organize the catalog')} onClose={onClose}>
+    {dialog}
     <View style={styles.row}>{(['filters','categories','privacy'] as const).map(value => <FilterChip key={value} active={tab === value} label={value === 'filters' ? tx('Filtres', 'Filters') : value === 'categories' ? tx('Catégories', 'Categories') : tx('Protection et diagnostic', 'Protection and diagnostics')} onPress={() => setTab(value)} />)}</View>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
       {error && <Text accessibilityRole="alert" style={styles.error}>{tx('Opération impossible. Vérifiez les informations et réessayez.', 'Unable to complete. Check the information and retry.')}</Text>}
@@ -51,7 +53,7 @@ export function CatalogTools({ kind, filter = {}, onApply, onClose }: { kind: 'm
         <TextInput accessibilityLabel={tx('Nom de catégorie','Category name')} placeholder={tx('Nom de catégorie','Category name')} placeholderTextColor={colors.textMuted} style={styles.input} value={name} onChangeText={setName} maxLength={100} />
         <View style={styles.row}><ActionButton disabled={busy || !name.trim()} label={tx('Renommer','Rename')} onPress={() => void run(() => aggregationRepository.category('rename',selected,name.trim()))} /><ActionButton disabled={busy || !name.trim()} variant="secondary" label={tx('Créer','Create')} onPress={() => void run(() => aggregationRepository.category('create',String(Date.now()),name.trim()))} /><ActionButton disabled={busy} variant="secondary" label={category?.hidden ? tx('Afficher','Show') : tx('Masquer','Hide')} onPress={() => void run(() => aggregationRepository.category('hide',selected,category?.hidden ? 'false' : 'true'))} /></View>
         <Text style={styles.label}>{tx('Fusionner cette catégorie avec','Merge this category into')}</Text><View style={styles.row}>{data?.categories.filter(c => c.id!==selected && !c.mergedInto).map(c => <FilterChip key={c.id} label={c.name} active={target===c.id} onPress={() => setTarget(c.id)} />)}</View>
-        <ActionButton disabled={busy || !target} label={tx('Fusionner les catégories','Merge categories')} onPress={() => Alert.alert(tx('Confirmer la fusion','Confirm merge'),tx('Les titres garderont leurs sources et leurs historiques.','Titles retain their sources and history.'),[{text:tx('Annuler','Cancel'),style:'cancel'},{text:tx('Fusionner','Merge'),onPress:()=>void run(()=>aggregationRepository.category('merge',selected,target))}])} />
+        <ActionButton disabled={busy || !target} label={tx('Fusionner les catégories','Merge categories')} onPress={() => confirm({ title: tx('Fusionner ces catégories ?','Merge these categories?'), message: tx('Les titres garderont leurs sources et leurs historiques.','Titles retain their sources and history.'), confirmLabel: tx('Fusionner','Merge'), onConfirm: () => void run(() => aggregationRepository.category('merge',selected,target)) })} />
       </>}
       {tab === 'privacy' && <>
         <Text style={styles.label}>{tx('Contrôle parental','Parental controls')}</Text><Text style={styles.caption}>{tx('Les contenus signalés adultes sont masqués par défaut et protégés à la lecture. Le déverrouillage dure 15 minutes. Un contenu mal étiqueté peut nécessiter une correction.','Content flagged as adult is hidden by default and protected during playback. Unlocking lasts 15 minutes. Incorrectly labeled content may need a correction.')}</Text>
