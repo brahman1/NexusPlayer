@@ -3,7 +3,7 @@ import { render } from '@testing-library/react-native';
 import { HomeHero, type HomeFeature } from '../components/HomeHero';
 import { LiveNowCard } from '../components/LiveNowCard';
 import { guideNowNext, type StationGuide } from '../repositories/LiveProgrammeRepository';
-import { airedShare, featuredLiveTile, homeLiveRows, plausibleYear } from '../services/homeFeed';
+import { airedShare, featuredLiveTile, homeLiveRows, homeRowsShown, plausibleYear } from '../services/homeFeed';
 import type { LiveStation } from '../services/liveCatalog';
 import { getDatabase } from '../storage/database';
 
@@ -112,4 +112,16 @@ describe('home cards', () => {
     expect(view.getByLabelText('Regarder en direct')).toBeTruthy();
     await view.unmount();
   });
+});
+
+it('shows eight home rows at most, a movie row and a series row among them', () => {
+  const priority = ['live', 'resume', 'matches', 'mine', ['moviesForYou', 'movies'], 'sport', ['seriesForYou', 'series'], 'because', 'country', 'movies', 'series'] as const;
+  type Row = 'live' | 'resume' | 'matches' | 'mine' | 'moviesForYou' | 'movies' | 'sport' | 'seriesForYou' | 'series' | 'because' | 'country';
+  const all: Row[] = ['live', 'resume', 'matches', 'mine', 'moviesForYou', 'movies', 'sport', 'seriesForYou', 'series', 'because', 'country'];
+  const full = homeRowsShown(all, priority);
+  expect(full.size).toBe(8);
+  expect([...full]).toEqual(['live', 'resume', 'matches', 'mine', 'moviesForYou', 'sport', 'seriesForYou', 'because']);
+  // Without suggestions, the featured rows take their place; empty rows leave room to the next ones.
+  expect([...homeRowsShown<Row>(['live', 'movies', 'series', 'sport', 'country'], priority)]).toEqual(['live', 'movies', 'sport', 'series', 'country']);
+  expect(homeRowsShown<Row>([], priority).size).toBe(0);
 });

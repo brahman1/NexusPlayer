@@ -25,7 +25,7 @@ import { airingLabel } from '../services/airingTime';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { localizedCountryName } from '../services/channelPresentation';
 import { contentThemeLabel, type ContentThemeId } from '../services/contentTaxonomy';
-import { airedShare, featuredLiveTile, homeLiveRows, plausibleYear, type LiveTile } from '../services/homeFeed';
+import { airedShare, featuredLiveTile, homeLiveRows, homeRowsShown, plausibleYear, type LiveTile } from '../services/homeFeed';
 import { bestLiveVariant, type LiveStation } from '../services/liveCatalog';
 import { perfMark, startupMark } from '../services/perfMarkers';
 import { localGreeting, rankLiveStations, routineStations, type ViewingPreferences } from '../services/personalization';
@@ -50,6 +50,11 @@ const NO_STATIONS: ReadonlySet<string> = new Set();
 const MATCH_HOURS = 12;
 /** The provider's event channels of a catalog, read once (tens of thousands of names on a TV). */
 const eventsByCatalog = new WeakMap<LiveStation[], SportEventStation[]>();
+
+type HomeRow = 'onNow' | 'channels' | 'resume' | 'matches' | 'sport' | 'mine' | 'fromHome' | 'moviesForYou' | 'seriesForYou' | 'because' | 'moviesFeatured' | 'seriesFeatured';
+/** Live first, then what was started, tonight's matches and the viewer's channels; then a movie row and a series row. */
+const HOME_ROW_PRIORITY: readonly (HomeRow | readonly HomeRow[])[] = ['onNow', 'channels', 'resume', 'matches', 'mine', ['moviesForYou', 'moviesFeatured'], 'sport',
+  ['seriesForYou', 'seriesFeatured'], 'because', 'fromHome', 'moviesFeatured', 'seriesFeatured'];
 
 /** The viewer's channels first, without those asked to be shown less often. */
 function rankHome(stations: LiveStation[], choices: ViewingPreferences) {
@@ -242,6 +247,12 @@ export function HomeScreen() {
     : rows.onNow[0] ? liveFeature(rows.onNow[0]) : null;
   const hero = focused ?? initial;
   const showSuggestions = hasPersonalization || learnedSuggestions;
+  // Eight rows at most: those with something in them, the most useful first.
+  const rowSizes: Record<HomeRow, number> = { onNow: rows.onNow.length, channels: stations.length === 0 ? fallbackChannels.length : 0, resume: continueWatching.length,
+    matches: matches.length, sport: rows.sport.length, mine: rows.mine.length, fromHome: rows.fromHome.length, moviesForYou: showSuggestions ? suggestedMovies.length : 0,
+    seriesForYou: showSuggestions ? suggestedSeries.length : 0, because: because?.items.length ?? 0, moviesFeatured: featuredMovies.length, seriesFeatured: featuredSeries.length };
+  const shownRows = homeRowsShown((Object.keys(rowSizes) as HomeRow[]).filter((key) => rowSizes[key] > 0), HOME_ROW_PRIORITY);
+  const show = (key: HomeRow) => shownRows.has(key);
   const countryNames = choices.countries.slice(0, 2).map((code) => localizedCountryName(code, language));
   const cardWidth = compact ? 160 : Platform.isTV ? layout.tvCard.medium + 24 : 240;
   const posterWidth = compact ? 132 : Platform.isTV ? 140 : 168;
@@ -288,20 +299,20 @@ export function HomeScreen() {
         {endingNotice && <Text accessibilityRole="alert" style={[styles.reminder, ending?.status.state !== 'active' && styles.reminderOver]}>{endingNotice}</Text>}
         {error && <Text accessibilityRole="alert" style={styles.notice}>{tx('Actualisation impossible. Vos données locales restent conservées.', 'Unable to refresh. Your local data is preserved.')}</Text>}
         {hero && !pinned && <HomeHero autoFocus bleed={compact ? 0 : gutter} feature={hero} />}
-        {liveRow(rows.onNow, tx('En direct maintenant', 'On now'), rows.onNow.some((item) => item.routine) ? tx('Vos habitudes à cette heure d’abord', 'What you usually watch at this time first') : rows.onNow.some((item) => item.station.isFavorite) ? tx('Vos favoris d’abord', 'Your favorites first') : null)}
-        {stations.length === 0 && fallbackChannels.length > 0 && <ContentRail data={fallbackChannels} keyExtractor={(item) => item.id} renderItem={({ item, index }) => <ChannelTile autoFocus={Platform.isTV && index === 0} channel={item} onPress={() => play(item)} />} title={tx('Vos chaînes', 'Your channels')} />}
-        {continueWatching.length > 0 && <ContentRail data={continueWatching} keyExtractor={(item) => `${item.mediaKind}:${item.mediaId}`} renderItem={({ item }) => <WideCard badge={item.newEpisode ? tx('Nouvel épisode', 'New episode') : item.upNext ? tx('Épisode suivant', 'Next episode') : null} imageUrl={item.imageUrl} onFocus={feature(resumeFeature(item))} onPress={() => resume(item)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined} subtitle={item.upNext ? item.subtitle : `${item.subtitle ? `${item.subtitle} · ` : ''}${tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}`} title={item.title} />} title={tx('Reprendre', 'Continue watching')} />}
+        {show('onNow') && liveRow(rows.onNow, tx('En direct maintenant', 'On now'), rows.onNow.some((item) => item.routine) ? tx('Vos habitudes à cette heure d’abord', 'What you usually watch at this time first') : rows.onNow.some((item) => item.station.isFavorite) ? tx('Vos favoris d’abord', 'Your favorites first') : null)}
+        {show('channels') && <ContentRail data={fallbackChannels} keyExtractor={(item) => item.id} renderItem={({ item, index }) => <ChannelTile autoFocus={Platform.isTV && index === 0} channel={item} onPress={() => play(item)} />} title={tx('Vos chaînes', 'Your channels')} />}
+        {show('resume') && <ContentRail data={continueWatching} keyExtractor={(item) => `${item.mediaKind}:${item.mediaId}`} renderItem={({ item }) => <WideCard badge={item.newEpisode ? tx('Nouvel épisode', 'New episode') : item.upNext ? tx('Épisode suivant', 'Next episode') : null} imageUrl={item.imageUrl} onFocus={feature(resumeFeature(item))} onPress={() => resume(item)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined} subtitle={item.upNext ? item.subtitle : `${item.subtitle ? `${item.subtitle} · ` : ''}${tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}`} title={item.title} />} title={tx('Reprendre', 'Continue watching')} />}
         {!hasPersonalization && <Panel style={styles.welcomePanel}><View style={styles.welcomeCopy}><Text style={styles.welcomeTitle}>{tx('Créez votre univers en moins d’une minute', 'Build your world in under a minute')}</Text><Text style={styles.notice}>{tx('Choisissez vos sports, genres, langues et pays : l’accueil met en avant leurs chaînes et leurs programmes.', 'Choose your sports, genres, languages and countries: home puts their channels and programmes first.')}</Text></View><ActionButton icon="sparkles-outline" label={tx('Personnaliser', 'Personalize')} onPress={() => router.push('/(tabs)/content-preferences' as Href)} /></Panel>}
-        {matches.length > 0 && <ContentRail data={matches} keyExtractor={(item) => item.key} subtitle={matches.some((item) => item.live) ? tx('En direct d’abord, puis les prochaines heures', 'Live first, then the next hours') : tx('Dans les prochaines heures', 'In the next hours')}
+        {show('matches') && <ContentRail data={matches} keyExtractor={(item) => item.key} subtitle={matches.some((item) => item.live) ? tx('En direct d’abord, puis les prochaines heures', 'Live first, then the next hours') : tx('Dans les prochaines heures', 'In the next hours')}
           renderItem={({ item }) => <MatchCard match={item} now={clock} onFocus={feature(matchFeature(item))} onPress={() => playStation(item.station)} width={cardWidth} />} title={tx('Matchs en direct et ce soir', 'Live and upcoming matches')} />}
-        {liveRow(rows.sport, tx('Sport en direct', 'Live sport'))}
-        {liveRow(rows.mine, tx('Mes chaînes', 'My channels'))}
-        {liveRow(rows.fromHome, countryNames.length ? tx(`Chaînes : ${countryNames.join(', ')}`, `Channels: ${countryNames.join(', ')}`) : tx('Chaînes de vos pays', 'Channels from your countries'))}
-        {showSuggestions && posterRow('movie', suggestedMovies, tx('Films pour vous', 'Movies for you'), tx('FILM · POUR VOUS', 'MOVIE · FOR YOU'))}
-        {showSuggestions && posterRow('series', suggestedSeries, tx('Séries pour vous', 'Series for you'), tx('SÉRIE · POUR VOUS', 'SERIES · FOR YOU'))}
-        {because && posterRow(because.kind, because.items, tx(`Parce que vous avez regardé « ${because.title} »`, `Because you watched “${because.title}”`), tx('DANS LA MÊME VEINE', 'MORE LIKE THIS'))}
-        {posterRow('movie', featuredMovies, tx('Films à l’affiche', 'Movies now showing'), tx('FILM · À L’AFFICHE', 'MOVIE · NOW SHOWING'))}
-        {posterRow('series', featuredSeries, tx('Séries à découvrir', 'Series to discover'), tx('SÉRIE · À DÉCOUVRIR', 'SERIES · TO DISCOVER'))}
+        {show('sport') && liveRow(rows.sport, tx('Sport en direct', 'Live sport'))}
+        {show('mine') && liveRow(rows.mine, tx('Mes chaînes', 'My channels'))}
+        {show('fromHome') && liveRow(rows.fromHome, countryNames.length ? tx(`Chaînes : ${countryNames.join(', ')}`, `Channels: ${countryNames.join(', ')}`) : tx('Chaînes de vos pays', 'Channels from your countries'))}
+        {show('moviesForYou') && posterRow('movie', suggestedMovies, tx('Films pour vous', 'Movies for you'), tx('FILM · POUR VOUS', 'MOVIE · FOR YOU'))}
+        {show('seriesForYou') && posterRow('series', suggestedSeries, tx('Séries pour vous', 'Series for you'), tx('SÉRIE · POUR VOUS', 'SERIES · FOR YOU'))}
+        {because && show('because') && posterRow(because.kind, because.items, tx(`Parce que vous avez regardé « ${because.title} »`, `Because you watched “${because.title}”`), tx('DANS LA MÊME VEINE', 'MORE LIKE THIS'))}
+        {show('moviesFeatured') && posterRow('movie', featuredMovies, tx('Films à l’affiche', 'Movies now showing'), tx('FILM · À L’AFFICHE', 'MOVIE · NOW SHOWING'))}
+        {show('seriesFeatured') && posterRow('series', featuredSeries, tx('Séries à découvrir', 'Series to discover'), tx('SÉRIE · À DÉCOUVRIR', 'SERIES · TO DISCOVER'))}
       </>}
   </ScrollView></Screen>;
 }

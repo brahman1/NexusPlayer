@@ -54,6 +54,24 @@ export function featuredLiveTile(rows: HomeLiveRows): LiveTile | null {
     ?? null;
 }
 
+/** Fewer choices, a faster decision: the home shows this many rows at most. */
+export const HOME_ROW_LIMIT = 8;
+
+/**
+ * The rows the home shows among those with something in them. `priority` lists them from the most
+ * useful; a group (`['moviesForYou', 'moviesFeatured']`) takes its first row present, so a movie row
+ * and a series row make the cut whichever kind they are. The rows keep their order on screen.
+ */
+export function homeRowsShown<K extends string>(present: readonly K[], priority: readonly (K | readonly K[])[], limit = HOME_ROW_LIMIT): ReadonlySet<K> {
+  const shown = new Set<K>();
+  for (const entry of priority) {
+    if (shown.size >= limit) break;
+    const key = (typeof entry === 'string' ? [entry as K] : entry as readonly K[]).find((option) => present.includes(option) && !shown.has(option));
+    if (key) shown.add(key);
+  }
+  return shown;
+}
+
 /** Share of a programme already aired, between 0 and 1. */
 export function airedShare(slot: { startsAt: string; endsAt: string }, now: number) {
   const start = Date.parse(slot.startsAt);
