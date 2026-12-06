@@ -18,7 +18,7 @@ export function ExploreScreen() {
     { title: tx('Films', 'Movies'), detail: tx('Genres, découvertes et ajouts récents', 'Genres, discoveries and recent additions'), icon: 'film-outline', path: '/(tabs)/movies' },
     { title: tx('Séries', 'Series'), detail: tx('Vos histoires, saison après saison', 'Your stories, season after season'), icon: 'albums-outline', path: '/(tabs)/series' },
     { title: tx('Sports en direct', 'Live sports'), detail: tx('Croisez sport, langue et groupe de chaînes', 'Combine sports, language and channel networks'), icon: 'football-outline', path: '/(tabs)/live?theme=sports' },
-    { title: tx('Guide TV', 'TV guide'), detail: tx('Maintenant et à suivre, selon votre EPG', 'Now and next, using your EPG'), icon: 'calendar-outline', path: '/(tabs)/guide' },
+    { title: tx('Guide TV', 'TV guide'), detail: tx('Ce qui passe maintenant et ensuite, chaîne par chaîne', 'What is on now and next, channel by channel'), icon: 'calendar-outline', path: '/(tabs)/guide' },
   ] as const;
   return <Screen navigation><ScrollView contentContainerStyle={styles.container}>
     <PageHeader eyebrow={tx('À VOTRE FAÇON', 'YOUR WAY')} title={tx('Films & Séries', 'Movies & Series')} subtitle={tx('Une envie, un univers. Retrouvez tout votre catalogue sans filtre imposé.', 'Find your next watch. Your entire catalog, with no imposed filters.')} action={<SearchShortcut />} />

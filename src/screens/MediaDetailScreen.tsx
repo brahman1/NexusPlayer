@@ -173,7 +173,6 @@ export function MediaDetailScreen() {
               {versions.map((version) => <FilterChip active={version.legacyId === id} key={version.id} label={versionLabel(version, language)} onPress={() => { if (version.legacyId !== id) router.replace({ pathname: '/media/[kind]/[id]', params: { kind, id: version.legacyId } }); }} />)}
             </ScrollView>
           </View>}
-          {identity?.status === 'unresolved' && <Text style={styles.note}>{tx('Identité non vérifiée · les informations de la source restent accessibles.', 'Unverified identity · source information remains accessible.')}</Text>}
         </View>
         {!compact && poster && <Image accessible={false} contentFit="cover" source={{ uri: poster }} style={[styles.poster, { width: posterWidth }]} />}
       </View>
@@ -227,7 +226,6 @@ const styles = StyleSheet.create({
   versions: { gap: spacing.xs },
   label: { color: colors.textMuted, fontSize: textScale.meta, fontWeight: '600' },
   chips: { gap: spacing.sm, paddingRight: spacing.lg },
-  note: { color: colors.textMuted, fontSize: textScale.meta },
   poster: { aspectRatio: 2 / 3, borderRadius: radii.lg, flexShrink: 0 },
   episodesHeader: { gap: spacing.sm, marginBottom: spacing.sm, marginTop: spacing.md },
   sectionTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },

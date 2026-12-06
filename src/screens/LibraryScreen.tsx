@@ -145,7 +145,7 @@ export function LibraryScreen() {
         {error && <StatusBanner kind="error" title={error} />}
 
         {loading ? <ActivityIndicator color={colors.accentStrong} size="large" /> : playlists.length === 0 ? (
-          <EmptyState icon="server-outline" title={tx('Aucune source importée', 'No source imported')} detail={tx('Ajoutez un lien M3U, un fichier local ou un abonnement Xtream pour commencer.', 'Add an M3U link, local file or Xtream subscription to get started.')} action={<PrimaryButton label={tx('Ajouter une source', 'Add a source')} onPress={() => router.push('/add-playlist')} />} />
+          <EmptyState icon="server-outline" title={tx('Aucune source importée', 'No source imported')} detail={tx('Collez le lien reçu de votre fournisseur, ou saisissez serveur, identifiant et mot de passe.', 'Paste the link from your provider, or enter server, username and password.')} action={<PrimaryButton label={tx('Ajouter une source', 'Add a source')} onPress={() => router.push('/add-playlist')} />} />
         ) : (
           // Not a FlatList: on TV, react-native-tvos wraps vertical lists in an unstyled focus guide sized to
           // its content, so the list overflows the screen and never scrolls (last source out of reach).
