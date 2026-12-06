@@ -77,11 +77,11 @@ const styles = StyleSheet.create({
   programme: { backgroundColor: colors.surface, gap: spacing.sm, minHeight: 150, padding: spacing.md },
   programmeTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   time: { color: colors.accent, fontSize: textScale.sectionTitle, fontWeight: '700' },
-  onAir: { backgroundColor: colors.live, borderRadius: radii.sm, color: colors.onAccent, fontSize: 11, fontWeight: '700', letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2 },
+  onAir: { backgroundColor: colors.live, borderRadius: radii.sm, color: colors.onAccent, fontSize: textScale.badge, fontWeight: '700', letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2 },
   programmeTitle: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600', minHeight: 40 },
   channel: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, marginTop: 'auto' },
   logoBox: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radii.sm, height: 28, justifyContent: 'center', width: 40 },
   logo: { height: 22, width: 34 },
-  logoText: { color: colors.text, fontSize: 10, fontWeight: '700' },
+  logoText: { color: colors.text, fontSize: textScale.badge, fontWeight: '700' },
   meta: { color: colors.textMuted, flexShrink: 1, fontSize: textScale.meta },
 });

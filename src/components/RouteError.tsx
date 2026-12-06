@@ -1,9 +1,11 @@
 import type { ErrorBoundaryProps } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Text } from './NexusText';
 import { useI18n } from '../i18n';
-import { colors, spacing } from '../theme/tokens';
+import { colors, spacing, typography } from '../theme/tokens';
 import { PrimaryButton } from './PrimaryButton';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 // Do not render error.message: native failures can include credential URLs.
 export function RouteError({ retry }: ErrorBoundaryProps) {
@@ -16,6 +18,6 @@ export function RouteError({ retry }: ErrorBoundaryProps) {
 }
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center', padding: spacing.xl, gap: spacing.lg },
-  title: { color: colors.text, fontSize: 24, fontWeight: '800', textAlign: 'center' },
-  message: { color: colors.textMuted, fontSize: 16, lineHeight: 24, textAlign: 'center', maxWidth: 520 },
+  title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '800', textAlign: 'center' },
+  message: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 24, textAlign: 'center', maxWidth: 520 },
 });

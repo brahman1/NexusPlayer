@@ -1,19 +1,21 @@
 import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './NexusText';
 
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { describePlaybackError } from '../services/playbackError';
 import { mediaExtension } from '../services/playbackStrategy';
-import { colors, spacing } from '../theme/tokens';
+import { colors, spacing, typography } from '../theme/tokens';
 import type { TrackedVideoPlayerProps } from './TrackedVideoPlayer';
 import { useI18n } from '../i18n';
 import { experience } from '../storage/experience';
 import { preferredTrack, rememberedTrack, trackChoice } from '../services/trackPreferences';
 import { preferences } from '../storage/preferences';
 import { setNativeAudio, setNativeSubtitle } from '../services/nativeTrackSelection';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 const progressRepository = new WatchProgressRepository();
 
@@ -115,10 +117,10 @@ const styles = StyleSheet.create({
   frame: { backgroundColor: '#000', position: 'relative', width: '100%' },
   video: { height: '100%', width: '100%' },
   details: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, justifyContent: 'space-between', marginTop: spacing.sm },
-  title: { color: colors.text, flex: 1, fontSize: 20, fontWeight: '800', minWidth: 0 },
+  title: { color: colors.text, flex: 1, fontSize: textScale.sectionTitle, fontWeight: '800', minWidth: 0 },
   nextButton: { backgroundColor: colors.surface, borderColor: colors.accentStrong, borderRadius: 999, borderWidth: 1, minHeight: 48, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
-  nextLabel: { color: colors.text, fontSize: 14, fontWeight: '800' },
+  nextLabel: { color: colors.text, fontSize: textScale.label, fontWeight: '800' },
   error: { alignSelf: 'center', backgroundColor: 'rgba(24, 12, 18, 0.96)', padding: spacing.lg, position: 'absolute', top: '30%', width: '80%' },
-  errorTitle: { color: colors.danger, fontSize: 20, fontWeight: '900', textAlign: 'center' },
+  errorTitle: { color: colors.danger, fontSize: textScale.sectionTitle, fontWeight: '900', textAlign: 'center' },
   errorDetail: { color: colors.text, marginTop: spacing.sm, textAlign: 'center' },
 });

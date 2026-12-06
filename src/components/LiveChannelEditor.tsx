@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from './NexusText';
 import { useI18n } from '../i18n';
 import { allContentThemes, contentThemeLabel, type ContentThemeId } from '../services/contentTaxonomy';
@@ -7,9 +7,11 @@ import { localizedCountryName, localizedLanguageName } from '../services/channel
 import { classificationEvidence, type LiveStation } from '../services/liveCatalog';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import { correctionKey } from '../services/channelDirectory';
-import { colors } from '../theme/tokens';
+import { colors, typography } from '../theme/tokens';
 import { ActionButton, FilterChip } from './NexusUI';
 import { LiveModal } from './LiveCatalogUI';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 export function LiveChannelEditor({ station, onClose, onSaved, countries = [], languages = [] }: {
   station: LiveStation; onClose: () => void; onSaved: () => void; countries?: string[]; languages?: string[];
@@ -54,4 +56,4 @@ export function LiveChannelEditor({ station, onClose, onSaved, countries = [], l
     </ScrollView>
   </LiveModal>;
 }
-const styles = StyleSheet.create({ body: { gap: 14, paddingBottom: 30 }, choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, label: { color: colors.text, fontWeight: '800', fontSize: 16 }, caption: { color: colors.textMuted, lineHeight: 21 }, input: { color: colors.text, backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: 14, minHeight: 48 }, error: { color: colors.danger } });
+const styles = StyleSheet.create({ body: { gap: 14, paddingBottom: 30 }, choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, label: { color: colors.text, fontWeight: '800', fontSize: textScale.body }, caption: { color: colors.textMuted, lineHeight: 21 }, input: { color: colors.text, backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: 14, minHeight: 48 }, error: { color: colors.danger } });

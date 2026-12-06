@@ -43,7 +43,7 @@ const styles = StyleSheet.create({
   art: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderTopLeftRadius: radii.md, borderTopRightRadius: radii.md, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: spacing.lg },
   logo: { height: '58%', width: '70%' },
   channel: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600', textAlign: 'center' },
-  badge: { borderRadius: radii.sm, fontSize: 11, fontWeight: '700', left: spacing.sm, letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: spacing.sm },
+  badge: { borderRadius: radii.sm, fontSize: textScale.badge, fontWeight: '700', left: spacing.sm, letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: spacing.sm },
   live: { backgroundColor: colors.live, color: colors.onAccent },
   later: { backgroundColor: colors.background, color: colors.text },
   body: { gap: 6, padding: spacing.md, paddingTop: 12 },

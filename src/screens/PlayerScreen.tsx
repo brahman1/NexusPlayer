@@ -19,7 +19,7 @@ import { livePlayerTitle } from '../services/livePlayerPresentation';
 import { bestLiveVariant, buildLiveCatalog, classificationEvidence, type LiveStation, type LiveVariant } from '../services/liveCatalog';
 import { preferences } from '../storage/preferences';
 import { translate, useI18n } from '../i18n';
-import { colors } from '../theme/tokens';
+import { colors, typography } from '../theme/tokens';
 import type { Channel, EpgProgramme } from '../types/domain';
 import { experience } from '../storage/experience';
 import { PictureFitPanel, PlaybackTrackPanel, type PictureFit, type PlaybackTrackOptions } from '../components/PlaybackTrackOptions';
@@ -37,6 +37,8 @@ import { LiveFailurePanel } from '../components/LiveFailurePanel';
 import { accountBlocksPlayback, liveFailureReason, type PlaybackProblem } from '../services/playerDiagnostics';
 import { perfMark } from '../services/perfMarkers';
 import { playbackPresence } from '../services/playbackPresence';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 const repository = new SQLiteChannelRepository();
 const epgRepository = new EpgRepository();
@@ -379,4 +381,4 @@ export function PlayerScreen() {
 }
 
 const styles = StyleSheet.create({
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 18 }, loadingText: { color: colors.textMuted, fontSize: 16, textAlign: 'center' } });
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 18 }, loadingText: { color: colors.textMuted, fontSize: textScale.body, textAlign: 'center' } });

@@ -95,7 +95,7 @@ const styles = StyleSheet.create({
   number: { color: colors.accent, fontSize: textScale.pageTitle, fontVariant: ['tabular-nums'], fontWeight: '700' },
   logoBox: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radii.md, justifyContent: 'center' },
   logo: { height: '78%', width: '80%' },
-  logoText: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  logoText: { color: colors.text, fontSize: textScale.meta, fontWeight: '700' },
   bannerCopy: { flex: 1, gap: 4, minWidth: 0 },
   channel: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
   programme: { color: colors.text, fontSize: textScale.body, fontWeight: '600' },

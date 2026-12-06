@@ -1,8 +1,10 @@
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './NexusText';
 import { useI18n } from '../i18n';
-import { colors } from '../theme/tokens';
+import { colors, typography } from '../theme/tokens';
 import { FilterChip } from './NexusUI';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 export type PictureFit = 'contain' | 'cover' | 'fill';
 
@@ -33,4 +35,4 @@ export function PlaybackTrackPanel({ options }: { options: PlaybackTrackOptions 
     {!options?.subtitles.length && <Text style={styles.caption}>{tx('Aucun sous-titre intégré détecté. Les versions de chaîne ci-dessous ne sont pas des pistes de sous-titres.', 'No embedded subtitles detected. Channel versions below are not subtitle tracks.')}</Text>}
   </View>;
 }
-const styles = StyleSheet.create({ panel: { gap: 8, paddingVertical: 12, borderBottomWidth: 1, borderColor: colors.border }, title: { color: colors.text, fontSize: 17, fontWeight: '800' }, caption: { color: colors.textMuted, fontSize: 13, lineHeight: 19 }, chips: { gap: 8, padding: 3 } });
+const styles = StyleSheet.create({ panel: { gap: 8, paddingVertical: 12, borderBottomWidth: 1, borderColor: colors.border }, title: { color: colors.text, fontSize: textScale.body, fontWeight: '800' }, caption: { color: colors.textMuted, fontSize: textScale.meta, lineHeight: 19 }, chips: { gap: 8, padding: 3 } });

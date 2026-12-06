@@ -1,15 +1,17 @@
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Text } from './NexusText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { engineOrder, playbackPreferenceKey, type PlaybackEngine } from '../services/playbackStrategy';
 import { playbackRuntimePlatform } from '../services/runtimeDevice';
 import { preferences } from '../storage/preferences';
-import { colors, spacing } from '../theme/tokens';
+import { colors, spacing, typography } from '../theme/tokens';
 import { NativeTrackedVideoPlayer } from './NativeTrackedVideoPlayer';
 import { TrackedVideoPlayer, type TrackedVideoPlayerProps } from './TrackedVideoPlayer';
 import { translate } from '../i18n';
 import { ActionButton } from './NexusUI';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 const NATIVE_STARTUP_TIMEOUT_MS = 10_000;
 const VLC_STARTUP_TIMEOUT_MS = 25_000;
@@ -87,7 +89,7 @@ export function preferredEngineLabel(engine: PlaybackEngine) { return engine ===
 const styles = StyleSheet.create({
   container: { flex: 1 },
   failure: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg, gap: spacing.lg },
-  failureTitle: { color: colors.text, fontSize: 24, fontWeight: '800', textAlign: 'center' },
-  failureDetail: { color: colors.textMuted, fontSize: 16, lineHeight: 24, maxWidth: 600, textAlign: 'center' },
-  notice: { color: colors.warning, fontSize: 14, fontWeight: '800', paddingHorizontal: spacing.md, paddingTop: spacing.sm, textAlign: 'center' },
+  failureTitle: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '800', textAlign: 'center' },
+  failureDetail: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 24, maxWidth: 600, textAlign: 'center' },
+  notice: { color: colors.warning, fontSize: textScale.label, fontWeight: '800', paddingHorizontal: spacing.md, paddingTop: spacing.sm, textAlign: 'center' },
 });

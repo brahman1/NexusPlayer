@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from 'react';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, type NativeEventSubscription, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, type NativeEventSubscription, Platform, StyleSheet, View } from 'react-native';
 import { Text } from './NexusText';
 
 import { runAutomaticSourceSync } from '../services/automaticSourceSync';
@@ -8,7 +8,7 @@ import { startupMark } from '../services/perfMarkers';
 import { initializeAppLanguage, useI18n } from '../i18n';
 import { initializeDatabase } from '../storage/database';
 import { preferences } from '../storage/preferences';
-import { colors, spacing } from '../theme/tokens';
+import { colors, spacing, typography } from '../theme/tokens';
 import { PrimaryButton } from './PrimaryButton';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import { buildChannelIdentityIndex } from '../repositories/LiveCatalogRepository';
@@ -18,6 +18,8 @@ import { finishSourceRemovals } from '../repositories/sourceRemoval';
 import { syncXtreamGuides } from '../services/xtreamGuide';
 import { checkXtreamSubscriptions } from '../services/xtreamImportService';
 import { vodEnrichment } from '../services/vodEnrichment';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 type BootstrapStatus = 'loading' | 'ready' | 'error';
 
@@ -119,14 +121,14 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.text,
-    fontSize: 26,
+    fontSize: textScale.pageTitle,
     fontWeight: '800',
     marginBottom: spacing.sm,
     textAlign: 'center',
   },
   message: {
     color: colors.textMuted,
-    fontSize: 16,
+    fontSize: textScale.body,
     lineHeight: 24,
     marginBottom: spacing.lg,
     marginTop: spacing.md,

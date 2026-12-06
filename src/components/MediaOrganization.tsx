@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from './NexusText';
 import { useRouter } from 'expo-router';
 import { useI18n } from '../i18n';
 import { aggregationRepository as repository } from '../repositories/AggregationRepository';
-import { colors } from '../theme/tokens';
+import { colors, typography } from '../theme/tokens';
 import { localizedLanguageName } from '../services/channelPresentation';
 import { ActionButton, FilterChip } from './NexusUI';
 import { LiveModal } from './LiveCatalogUI';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 export function MediaOrganization({kind,id,onClose,onChanged}:{kind:'movie'|'series';id:string;onClose:()=>void;onChanged:()=>void}) {
   const {tx,language}=useI18n(); const router=useRouter();
@@ -38,4 +40,4 @@ export function MediaOrganization({kind,id,onClose,onChanged}:{kind:'movie'|'ser
     </>}
   </ScrollView></LiveModal>;
 }
-const styles=StyleSheet.create({body:{gap:14,paddingBottom:24},box:{gap:8,borderWidth:1,borderColor:colors.border,borderRadius:12,padding:14},row:{flexDirection:'row',flexWrap:'wrap',gap:8},label:{color:colors.text,fontSize:16,fontWeight:'800'},caption:{color:colors.textMuted,lineHeight:21},error:{color:colors.danger},input:{color:colors.text,backgroundColor:colors.surfaceRaised,borderColor:colors.border,borderWidth:1,borderRadius:12,padding:14,minHeight:48}});
+const styles=StyleSheet.create({body:{gap:14,paddingBottom:24},box:{gap:8,borderWidth:1,borderColor:colors.border,borderRadius:12,padding:14},row:{flexDirection:'row',flexWrap:'wrap',gap:8},label:{color:colors.text,fontSize: textScale.body,fontWeight:'800'},caption:{color:colors.textMuted,lineHeight:21},error:{color:colors.danger},input:{color:colors.text,backgroundColor:colors.surfaceRaised,borderColor:colors.border,borderWidth:1,borderRadius:12,padding:14,minHeight:48}});

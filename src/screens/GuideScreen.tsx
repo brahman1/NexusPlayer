@@ -223,7 +223,7 @@ const styles = StyleSheet.create({
   channel: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, paddingRight: spacing.sm },
   logoBox: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radii.sm, height: 36, justifyContent: 'center', width: 52 },
   logo: { height: 28, width: 44 },
-  logoText: { color: colors.text, fontSize: 11, fontWeight: '700' },
+  logoText: { color: colors.text, fontSize: textScale.badge, fontWeight: '700' },
   channelName: { color: colors.text, flexShrink: 1, fontSize: textScale.label, fontWeight: '600' },
   placeholder: { backgroundColor: colors.surface, borderRadius: radii.sm, bottom: 8, left: 0, opacity: 0.6, position: 'absolute', right: 0, top: 8 },
   empty: { color: colors.textMuted, fontSize: textScale.meta, left: spacing.sm, position: 'absolute', top: ROW_HEIGHT / 2 - 9 },

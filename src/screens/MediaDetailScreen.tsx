@@ -217,7 +217,7 @@ const styles = StyleSheet.create({
   heroCopy: { flex: 1, gap: spacing.md, maxWidth: 760, minWidth: 0 },
   eyebrow: { color: colors.accent, fontSize: textScale.label, fontWeight: '700', letterSpacing: 1.5 },
   title: { color: colors.text, fontSize: textScale.display, fontWeight: '700', letterSpacing: -0.5 },
-  titleCompact: { fontSize: 30, lineHeight: 35 },
+  titleCompact: { fontSize: typography.mobile.display, lineHeight: 38 },
   meta: { color: colors.text, fontSize: textScale.label, fontWeight: '600' },
   plot: { color: colors.textMuted, fontSize: textScale.body, lineHeight: textScale.body * 1.45 },
   credits: { color: colors.textMuted, fontSize: textScale.label, lineHeight: textScale.label * 1.4 },

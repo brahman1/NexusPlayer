@@ -1,6 +1,6 @@
 import { Platform, StyleSheet, View } from 'react-native';
 import { Text } from './NexusText';
-import { colors } from '../theme/tokens';
+import { colors, typography } from '../theme/tokens';
 
 /** A short line over the picture when playback moved to another copy or version of what is watched. */
 export function CopyNotice({ text }: { text: string }) {
@@ -9,5 +9,5 @@ export function CopyNotice({ text }: { text: string }) {
 
 const styles = StyleSheet.create({
   pill: { position: 'absolute', top: 28, alignSelf: 'center', backgroundColor: 'rgba(8,10,16,0.82)', borderRadius: 999, paddingHorizontal: 22, paddingVertical: 10 },
-  text: { color: colors.text, fontSize: Platform.isTV ? 22 : 15, fontWeight: '600' },
+  text: { color: colors.text, fontSize: Platform.isTV ? typography.tv.sectionTitle : typography.mobile.label, fontWeight: '600' },
 });

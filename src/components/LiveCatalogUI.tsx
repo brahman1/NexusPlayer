@@ -9,16 +9,18 @@ import { EpgRepository } from '../repositories/EpgRepository';
 import { localizedCountryName, localizedLanguageName, localizePresentationName } from '../services/channelPresentation';
 import { contentThemeLabel, type ContentQuality, type ContentThemeId } from '../services/contentTaxonomy';
 import { bestLiveVariant, contextualLiveFacets, filterLiveCatalog, liveSearchKey, type LiveFacet, type LiveFacets, type LiveFilters, type LiveStation, type LiveVariant } from '../services/liveCatalog';
-import { colors, radii, spacing } from '../theme/tokens';
+import { colors, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
 import { ActionButton, FilterChip } from './NexusUI';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 export function LiveLogo({ name, uri, compact = false }: { name: string; uri: string | null; compact?: boolean }) {
   const [failedUri, setFailedUri] = useState<string | null>(null);
   return <View accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.logo, compact && { width: 44, height: 44 }]}>{uri && uri !== failedUri
     ? <Image accessibilityIgnoresInvertColors onError={() => setFailedUri(uri)} contentFit="contain" source={{ uri }} style={[styles.logoImage, compact && { width: 36, height: 36 }]} />
-    : <Text style={[styles.logoText, compact && { fontSize: 14 }]}>{name.slice(0, 3).toUpperCase()}</Text>}</View>;
+    : <Text style={[styles.logoText, compact && { fontSize: textScale.label }]}>{name.slice(0, 3).toUpperCase()}</Text>}</View>;
 }
 
 export function LiveStationCard({ station, width, onPress }: { station: LiveStation; width: number; onPress: () => void }) {
@@ -134,25 +136,25 @@ export function LiveStationSheet({ station, preferredLanguages, onPlay, onFavori
 const styles = StyleSheet.create({
   card: { gap: 7, padding: 14, minHeight: 240, overflow: 'hidden' },
   cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 22 },
-  cardTitle: { color: colors.text, fontSize: Platform.isTV ? 21 : 17, fontWeight: '900', minHeight: 42 },
-  cardBottom: { gap: 5, marginTop: 'auto' }, live: { color: colors.live, fontWeight: '900', fontSize: 11, letterSpacing: 1 },
-  caption: { color: colors.textMuted, fontSize: 13, lineHeight: 19 }, quality: { color: colors.accentStrong, fontSize: 12, fontWeight: '800' },
-  versionCount: { color: colors.textMuted, fontSize: 12 },
+  cardTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '900', minHeight: 42 },
+  cardBottom: { gap: 5, marginTop: 'auto' }, live: { color: colors.live, fontWeight: '900', fontSize: textScale.badge, letterSpacing: 1 },
+  caption: { color: colors.textMuted, fontSize: textScale.meta, lineHeight: 19 }, quality: { color: colors.accentStrong, fontSize: textScale.badge, fontWeight: '800' },
+  versionCount: { color: colors.textMuted, fontSize: textScale.badge },
   logo: { backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', width: 86, height: 60, overflow: 'hidden' },
-  logoImage: { height: 48, width: 72 }, logoText: { color: colors.text, fontWeight: '900', fontSize: 23 },
+  logoImage: { height: 48, width: 72 }, logoText: { color: colors.text, fontWeight: '900', fontSize: textScale.pageTitle },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', alignItems: 'center', justifyContent: 'center', padding: 12 },
   modalSafe: { flex: 1 },
   sheet: { backgroundColor: colors.background, borderColor: colors.border, borderWidth: 1, borderRadius: radii.lg, width: '100%', maxWidth: 820, maxHeight: '96%', flex: 1, padding: 18, gap: 12 },
   sheetHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, justifyContent: 'space-between' },
-  sheetTitle: { color: colors.text, fontWeight: '900', fontSize: Platform.isTV ? 30 : 23, flex: 1, minWidth: 150 },
+  sheetTitle: { color: colors.text, fontWeight: '900', fontSize: textScale.pageTitle, flex: 1, minWidth: 150 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   sectionTabs: { flexGrow: 0, minHeight: 48, maxHeight: 70 }, chips: { gap: 8, alignItems: 'center', paddingVertical: 3, paddingHorizontal: 3 },
-  search: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderWidth: 1, borderRadius: radii.md, padding: 14, minHeight: 48, color: colors.text, fontSize: 16 },
+  search: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderWidth: 1, borderRadius: radii.md, padding: 14, minHeight: 48, color: colors.text, fontSize: textScale.body },
   listViewport: { flex: 1, minHeight: 60 },
   option: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 13, marginBottom: 8, minHeight: 58 },
-  optionText: { color: colors.text, fontWeight: '800', fontSize: 16, flexShrink: 1 },
+  optionText: { color: colors.text, fontWeight: '800', fontSize: textScale.body, flexShrink: 1 },
   stationHeading: { flexDirection: 'row', alignItems: 'center', gap: spacing.md }, stationCopy: { flex: 1, minWidth: 0, gap: 4 },
   stationHeader: { gap: 12, marginBottom: 12 },
-  programme: { color: colors.text, fontSize: 16, fontWeight: '700' }, recommended: { color: colors.accent, fontSize: 10, fontWeight: '900', flexShrink: 1 },
-  error: { color: colors.danger, fontSize: 14 },
+  programme: { color: colors.text, fontSize: textScale.body, fontWeight: '700' }, recommended: { color: colors.accent, fontSize: textScale.badge, fontWeight: '900', flexShrink: 1 },
+  error: { color: colors.danger, fontSize: textScale.label },
 });

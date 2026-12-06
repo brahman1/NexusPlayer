@@ -8,7 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppBootstrap } from '../components/AppBootstrap';
 import { fontFor } from '../components/NexusText';
 import { setCurrentScreen } from '../navigation/focusMemory';
-import { colors } from '../theme/tokens';
+import { colors, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { startupMark } from '../services/perfMarkers';
 export { RouteError as ErrorBoundary } from '../components/RouteError';
@@ -45,7 +45,7 @@ export default function RootLayout() {
                 headerStyle: { backgroundColor: colors.surface },
                 headerTintColor: colors.text,
                 headerBackButtonDisplayMode: 'minimal',
-                headerTitleStyle: { fontSize: 18, ...fontFor('700') },
+                headerTitleStyle: { fontSize: typography.mobile.sectionTitle, ...fontFor('700') },
               }}
             >
               <Stack.Screen name="index" options={{ headerShown: false }} />

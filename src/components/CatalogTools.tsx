@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Platform, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from './NexusText';
 import { useI18n } from '../i18n';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import type { CatalogFilter } from '../repositories/CatalogRepository';
 import { catalogParental } from '../storage/catalogParental';
 import { localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
-import { colors } from '../theme/tokens';
+import { colors, typography } from '../theme/tokens';
 import { ActionButton, FilterChip } from './NexusUI';
 import { LiveModal } from './LiveCatalogUI';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 type Data = Awaited<ReturnType<typeof aggregationRepository.toolsData>>;
 export function CatalogTools({ kind, filter = {}, onApply, onClose }: { kind: 'movie' | 'series'; filter?: CatalogFilter; onApply: (value: CatalogFilter) => void; onClose: () => void }) {
@@ -63,4 +65,4 @@ export function CatalogTools({ kind, filter = {}, onApply, onClose }: { kind: 'm
     <View style={styles.row}><ActionButton variant="secondary" label={tx('Réinitialiser les filtres','Reset filters')} onPress={()=>setDraft({})} /><ActionButton label={tx('Afficher les titres','Show titles')} onPress={()=>{onApply(draft);onClose();}} /></View>
   </LiveModal>;
 }
-const styles = StyleSheet.create({body:{gap:14,paddingBottom:24},row:{flexDirection:'row',flexWrap:'wrap',gap:8},label:{color:colors.text,fontSize:16,fontWeight:'800'},caption:{color:colors.textMuted,lineHeight:21},error:{color:colors.danger},input:{color:colors.text,backgroundColor:colors.surfaceRaised,borderColor:colors.border,borderWidth:1,borderRadius:12,padding:14,minHeight:48}});
+const styles = StyleSheet.create({body:{gap:14,paddingBottom:24},row:{flexDirection:'row',flexWrap:'wrap',gap:8},label:{color:colors.text,fontSize: textScale.body,fontWeight:'800'},caption:{color:colors.textMuted,lineHeight:21},error:{color:colors.danger},input:{color:colors.text,backgroundColor:colors.surfaceRaised,borderColor:colors.border,borderWidth:1,borderRadius:12,padding:14,minHeight:48}});

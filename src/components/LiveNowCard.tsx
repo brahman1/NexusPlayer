@@ -56,7 +56,7 @@ const styles = StyleSheet.create({
   art: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderTopLeftRadius: radii.md, borderTopRightRadius: radii.md, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: spacing.lg },
   logo: { height: '58%', width: '70%' },
   name: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700', textAlign: 'center' },
-  badge: { backgroundColor: colors.live, borderRadius: radii.sm, color: colors.onAccent, fontSize: 11, fontWeight: '700', left: spacing.sm, letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: spacing.sm },
+  badge: { backgroundColor: colors.live, borderRadius: radii.sm, color: colors.onAccent, fontSize: textScale.badge, fontWeight: '700', left: spacing.sm, letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: spacing.sm },
   body: { gap: 6, padding: spacing.md, paddingTop: 12 },
   title: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600' },
   unknown: { color: colors.textMuted, fontWeight: '500' },

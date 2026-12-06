@@ -7,9 +7,11 @@ import Animated, { Easing, useAnimatedStyle, withTiming } from 'react-native-rea
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useRailLayout } from '../hooks/useRailLayout';
 import { useI18n } from '../i18n';
-import { colors, layout, motion, radii, spacing } from '../theme/tokens';
+import { colors, layout, motion, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
 import { Text } from './NexusText';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 type Destination = { french: string; english: string; icon: keyof typeof Ionicons.glyphMap; href: string; paths: RegExp };
 
@@ -116,6 +118,6 @@ const styles = StyleSheet.create({
   item: { alignItems: 'center', backgroundColor: 'transparent', flexDirection: 'row', gap: spacing.md, height: 52, paddingHorizontal: 10, paddingVertical: 0 },
   itemFocused: { backgroundColor: colors.surfaceRaised },
   active: { backgroundColor: colors.accentSurface },
-  label: { color: colors.textMuted, flexShrink: 1, fontSize: 16, fontWeight: '600' },
+  label: { color: colors.textMuted, flexShrink: 1, fontSize: textScale.body, fontWeight: '600' },
   activeLabel: { color: colors.text },
 });

@@ -113,8 +113,8 @@ const styles = StyleSheet.create({
   // Narrow enough to stay clear of the artwork on the right.
   copy: { gap: 10, maxWidth: Platform.isTV ? 520 : 600, paddingBottom: spacing.md, paddingRight: spacing.xl, paddingTop: spacing.lg },
   eyebrowRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
-  live: { backgroundColor: colors.live, borderRadius: radii.sm, color: colors.onAccent, fontSize: 12, fontWeight: '700', letterSpacing: 0.7, overflow: 'hidden', paddingHorizontal: 7, paddingVertical: 3 },
-  liveCompact: { fontSize: 11 },
+  live: { backgroundColor: colors.live, borderRadius: radii.sm, color: colors.onAccent, fontSize: textScale.badge, fontWeight: '700', letterSpacing: 0.7, overflow: 'hidden', paddingHorizontal: 7, paddingVertical: 3 },
+  liveCompact: { fontSize: textScale.badge },
   eyebrow: { color: colors.textMuted, flexShrink: 1, fontSize: textScale.label, fontWeight: '500' },
   title: { color: colors.text, fontSize: textScale.display, fontWeight: '700', letterSpacing: -0.8, lineHeight: Math.round(textScale.display * 1.08) },
   metaRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
@@ -128,5 +128,5 @@ const styles = StyleSheet.create({
   cardLogo: { height: '50%', width: '60%' },
   cardBadge: { left: spacing.sm + 4, position: 'absolute', top: spacing.sm + 4 },
   cardCopy: { gap: spacing.sm, padding: spacing.md },
-  titleCompact: { color: colors.text, fontSize: 20, fontWeight: '700', lineHeight: 25 },
+  titleCompact: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700', lineHeight: 25 },
 });

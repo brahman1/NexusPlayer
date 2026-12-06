@@ -9,13 +9,15 @@ import { Text } from './NexusText';
 
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { describePlaybackError } from '../services/playbackError';
-import { colors, radii, spacing } from '../theme/tokens';
+import { colors, radii, spacing, typography } from '../theme/tokens';
 import { reachedSeekTarget } from '../services/playbackActivity';
 import { vlcDecoderOptions } from '../services/runtimeDevice';
 import { useI18n } from '../i18n';
 import { experience } from '../storage/experience';
 import { preferredTrack, rememberedTrack, trackChoice, trackInLanguage, tracksInLanguageOrder } from '../services/trackPreferences';
 import { preferences } from '../storage/preferences';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 const progressRepository = new WatchProgressRepository();
 const VOD_PLAYER_OPTIONS = ['--network-caching=750', '--input-fast-seek', '--http-reconnect', ...vlcDecoderOptions()];
@@ -465,7 +467,7 @@ const styles = StyleSheet.create({
   timeline: { marginTop: spacing.sm },
   slider: { height: 38, width: '100%' },
   timeRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -spacing.xs },
-  time: { color: colors.textMuted, fontSize: 13, fontVariant: ['tabular-nums'] },
+  time: { color: colors.textMuted, fontSize: textScale.meta, fontVariant: ['tabular-nums'] },
   transportControls: { alignItems: 'stretch', flexDirection: 'row', gap: spacing.sm, justifyContent: 'center', paddingVertical: spacing.sm },
   transportButton: { flex: 1, minWidth: 0 },
   secondaryControls: { alignItems: 'stretch', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'center', paddingBottom: spacing.sm },
@@ -476,20 +478,20 @@ const styles = StyleSheet.create({
   controlButtonCompact: { gap: spacing.xs, minWidth: 0, paddingHorizontal: spacing.sm },
   controlButtonPrimary: { backgroundColor: colors.accent, borderColor: colors.accentStrong },
   controlButtonFocused: { borderColor: colors.focus, borderWidth: 3, transform: [{ scale: 1.04 }] },
-  controlLabel: { color: colors.text, fontSize: 14, fontWeight: '800' },
-  controlLabelCompact: { fontSize: 12 },
+  controlLabel: { color: colors.text, fontSize: textScale.label, fontWeight: '800' },
+  controlLabelCompact: { fontSize: textScale.badge },
   trackPanel: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, marginTop: spacing.sm, padding: spacing.sm },
-  trackTitle: { color: colors.text, fontSize: 15, fontWeight: '900', marginBottom: spacing.xs },
+  trackTitle: { color: colors.text, fontSize: textScale.label, fontWeight: '900', marginBottom: spacing.xs },
   trackList: { alignItems: 'center', gap: spacing.sm },
-  trackMark: { backgroundColor: colors.accent, borderRadius: radii.sm, color: colors.onAccent, fontSize: 11, fontWeight: '700', overflow: 'hidden', paddingHorizontal: 5, paddingVertical: 1 },
+  trackMark: { backgroundColor: colors.accent, borderRadius: radii.sm, color: colors.onAccent, fontSize: textScale.badge, fontWeight: '700', overflow: 'hidden', paddingHorizontal: 5, paddingVertical: 1 },
   trackButton: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.pill, borderWidth: 1, minHeight: 42, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   trackButtonActive: { backgroundColor: colors.accentSurface, borderColor: colors.accentStrong },
   trackButtonText: { color: colors.text, fontWeight: '700' },
   trackEmpty: { color: colors.textMuted, paddingVertical: spacing.sm },
-  notice: { color: colors.warning, fontSize: 13, marginTop: spacing.xs, textAlign: 'center' },
-  title: { color: colors.text, fontSize: 22, fontWeight: '800', marginTop: spacing.sm },
-  resume: { color: colors.accentStrong, fontSize: 14, marginTop: spacing.xs },
+  notice: { color: colors.warning, fontSize: textScale.meta, marginTop: spacing.xs, textAlign: 'center' },
+  title: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '800', marginTop: spacing.sm },
+  resume: { color: colors.accentStrong, fontSize: textScale.label, marginTop: spacing.xs },
   errorPanel: { alignSelf: 'center', backgroundColor: 'rgba(24, 12, 18, 0.96)', borderColor: colors.danger, borderRadius: 12, borderWidth: 1, maxWidth: 760, padding: spacing.lg, position: 'absolute', top: '28%', width: '78%' },
-  errorTitle: { color: colors.danger, fontSize: 21, fontWeight: '900', textAlign: 'center' },
-  errorDetail: { color: colors.text, fontSize: 16, lineHeight: 24, marginTop: spacing.sm, textAlign: 'center' },
+  errorTitle: { color: colors.danger, fontSize: textScale.sectionTitle, fontWeight: '900', textAlign: 'center' },
+  errorDetail: { color: colors.text, fontSize: textScale.body, lineHeight: 24, marginTop: spacing.sm, textAlign: 'center' },
 });

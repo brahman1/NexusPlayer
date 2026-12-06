@@ -50,8 +50,8 @@ export const radii = {
 
 // In dp. TV sizes are read at three metres on a 960×540 dp grid: the smallest is 12 dp (24 px in 1080p).
 export const typography = {
-  tv: { display: 40, pageTitle: 28, sectionTitle: 20, cardTitle: 16, body: 16, label: 14, meta: 13 },
-  mobile: { display: 32, pageTitle: 24, sectionTitle: 18, cardTitle: 16, body: 16, label: 14, meta: 12 },
+  tv: { display: 40, pageTitle: 28, sectionTitle: 20, cardTitle: 16, body: 16, label: 14, meta: 13, badge: 12 },
+  mobile: { display: 32, pageTitle: 24, sectionTitle: 18, cardTitle: 16, body: 16, label: 14, meta: 12, badge: 11 },
 } as const;
 
 export const layout = {

@@ -10,12 +10,14 @@ import { explainPlaybackError } from '../services/playerDiagnostics';
 import { isRecoverableLiveError, liveReconnectDelay, MAX_LIVE_RECONNECT_ATTEMPTS } from '../services/liveReconnect';
 import { vlcDecoderOptions } from '../services/runtimeDevice';
 import type { Channel } from '../types/domain';
-import { colors } from '../theme/tokens';
+import { colors, typography } from '../theme/tokens';
 import { ActionButton } from './NexusUI';
 import { experience } from '../storage/experience';
 import { preferredTrack } from '../services/trackPreferences';
 import type { PictureFit, PlaybackTrackOptions } from './PlaybackTrackOptions';
 import { setNativeAudio, setNativeSubtitle } from '../services/nativeTrackSelection';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 const LIVE_VLC_OPTIONS = ['--network-caching=1200', '--http-reconnect', '--clock-jitter=0', '--http-user-agent=VLC/3.0.20 LibVLC/3.0.20', ...vlcDecoderOptions()];
 type Props = { channel: Channel; paused: boolean; muted: boolean; retryAttempt: number;
@@ -140,7 +142,7 @@ export function VlcLiveSurface({ channel, paused, muted, onEngineFailure, onEngi
 
 const styles = StyleSheet.create({
   surface: { flex: 1, width: '100%', height: '100%' }, video: { width: '100%', height: '100%' },
-  loading: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: 'rgba(0,0,0,0.25)' }, loadingText: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  loading: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: 'rgba(0,0,0,0.25)' }, loadingText: { color: colors.text, fontSize: textScale.meta, fontWeight: '700' },
   problem: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 60, backgroundColor: 'rgba(11,13,18,0.92)' }, problemContent: { padding: 18, gap: 10 },
-  problemTitle: { color: colors.text, fontSize: 17, fontWeight: '800' }, problemDetail: { color: colors.textMuted, fontSize: 13, lineHeight: 19 }, reconnect: { color: colors.warning, fontSize: 13 },
+  problemTitle: { color: colors.text, fontSize: textScale.body, fontWeight: '800' }, problemDetail: { color: colors.textMuted, fontSize: textScale.meta, lineHeight: 19 }, reconnect: { color: colors.warning, fontSize: textScale.meta },
 });

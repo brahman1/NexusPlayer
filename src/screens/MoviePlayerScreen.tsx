@@ -9,7 +9,7 @@ import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { resolveXtreamMedia } from '../services/xtreamImportService';
 import { PlaybackLaunchTrace } from '../services/playbackPerformance';
-import { colors, spacing } from '../theme/tokens';
+import { colors, spacing, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { safeErrorMessage } from '../services/safeError';
 import { aggregationRepository } from '../repositories/AggregationRepository';
@@ -17,6 +17,8 @@ import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
 import { useCopyFailover } from '../hooks/useCopyFailover';
 import { CopyNotice } from '../components/CopyNotice';
 import { playbackPresence } from '../services/playbackPresence';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 const discovery = new DiscoveryRepository();
 const progressRepository = new WatchProgressRepository();
@@ -76,4 +78,4 @@ export function MoviePlayerScreen() {
   </Screen>;
 }
 
-const styles = StyleSheet.create({ failure: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg }, error: { color: colors.danger, fontSize: 17, padding: spacing.xl, textAlign: 'center' } });
+const styles = StyleSheet.create({ failure: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg }, error: { color: colors.danger, fontSize: textScale.body, padding: spacing.xl, textAlign: 'center' } });

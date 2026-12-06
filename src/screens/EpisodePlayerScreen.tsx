@@ -133,5 +133,5 @@ const styles = StyleSheet.create({
   upcomingEyebrow: { color: colors.accent, fontSize: textScale.label, fontVariant: ['tabular-nums'], fontWeight: '700' },
   upcomingName: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600', marginTop: spacing.xs },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.md },
-  error: { color: colors.danger, fontSize: 17, padding: spacing.xl, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: textScale.body, padding: spacing.xl, textAlign: 'center' },
 });

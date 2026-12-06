@@ -1,8 +1,10 @@
-import { StyleSheet, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, type PressableProps, type StyleProp, StyleSheet, type ViewStyle } from 'react-native';
 import { Text } from './NexusText';
 
-import { colors, radii, spacing } from '../theme/tokens';
+import { colors, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 type PrimaryButtonProps = Omit<PressableProps, 'style'> & {
   label: string;
@@ -36,7 +38,7 @@ const styles = StyleSheet.create({
   label: {
     color: colors.onAccent,
     flexShrink: 1,
-    fontSize: 16,
+    fontSize: textScale.body,
     fontWeight: '700',
     textAlign: 'center',
     flexWrap: 'wrap',

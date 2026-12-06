@@ -5,7 +5,9 @@ import { AccessibilityInfo, BackHandler, Platform, Pressable, StyleSheet, useTVE
 import { Text } from './NexusText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
-import { colors } from '../theme/tokens';
+import { colors, typography } from '../theme/tokens';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 type Props = {
   title: string; fullscreen: boolean; paused: boolean; muted: boolean; disabled?: boolean; blocked?: boolean; channelId: string;
@@ -105,5 +107,5 @@ const styles = StyleSheet.create({
   button: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, borderWidth: 2, borderColor: 'transparent' },
   primary: { backgroundColor: 'rgba(255,255,255,0.14)' }, focused: { borderColor: colors.focus, backgroundColor: colors.accentSurface }, pressed: { opacity: 0.7 },
   live: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4 }, liveButton: { height: 44, paddingHorizontal: 14, borderRadius: 22, borderWidth: 2, borderColor: 'transparent', backgroundColor: 'rgba(255,255,255,0.14)' }, dotBehind: { backgroundColor: colors.textMuted }, dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.live },
-  liveText: { color: colors.text, fontSize: 10, fontWeight: '900', letterSpacing: 1 }, title: { flex: 1, color: colors.text, fontSize: 18, fontWeight: '800' },
+  liveText: { color: colors.text, fontSize: textScale.badge, fontWeight: '900', letterSpacing: 1 }, title: { flex: 1, color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '800' },
 });
