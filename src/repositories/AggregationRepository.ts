@@ -14,10 +14,10 @@ import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import type { CatalogOverview } from './CatalogRepository';
 import { parseContentSearchIntent } from '../services/contentTaxonomy';
 import { perfMark } from '../services/perfMarkers';
-import { ensureCatalogIndexes } from '../storage/catalogIndexes';
+import { ensureCatalogIndexes, JOINED_TITLE_INDEX } from '../storage/catalogIndexes';
 import { NORMALIZE_PAYLOAD_FIELDS } from '../aggregation/normalize';
 import { getAppLanguage } from '../i18n';
-import { buildProgrammeIndex, buildSearchIndex, facetTerm, refreshSearchTerms, SEARCH_FACETS, searchIndexReady, termRanges } from './searchIndex';
+import { buildProgrammeIndex, buildSearchIndex, facetTerm, joinedTitleKey, prefixRange, refreshSearchTerms, requiredSearchWords, SEARCH_FACETS, searchIndexReady, termRanges, titleKey } from './searchIndex';
 
 type DB = Awaited<ReturnType<typeof getDatabase>>;
 const STALE_REBUILD_DELAY_MS = 1500;
@@ -53,6 +53,20 @@ const AGGREGATION_BATCH = 512;
 const pause = backgroundTurn;
 /** Search checks visibility on this many first candidates (title order) before checking them all. */
 const SEARCH_PREFILTER = 400;
+const SEARCH_KEPT = 200;
+/** The viewer's languages and countries: their identities come first among equals. */
+export type SearchViewer = { languages: readonly string[]; countries: readonly string[] };
+const NO_SEARCH_VIEWER: SearchViewer = { languages: [], countries: [] };
+/** An identity a search found, with what ranks it: `id` is its preferred available source's catalog id. */
+export type SearchCandidate = { id: string; canonical: string; parent: string | null; kind: 'channel' | 'movie' | 'series' | 'episode'; title: string;
+  subtitle: string | null; country: string | null; copies: number; preferred: number; favorite: number; watched: number; intentOnly?: boolean };
+let joinedTitles = false;
+/** The index of titles without spaces is built in the background (`ensureCatalogIndexes`): without it, that reading would scan every title. */
+async function joinedTitleIndexReady(db: DB) {
+  if (!joinedTitles) joinedTitles = Boolean(await db.getFirstAsync<{ found: number }>("SELECT 1 AS found FROM sqlite_master WHERE type='index' AND name=?", JOINED_TITLE_INDEX).catch(() => null));
+  if (!joinedTitles) void ensureCatalogIndexes().catch(() => undefined);
+  return joinedTitles;
+}
 const tmdbGenreIds:Record<number,string>={28:'action',12:'adventure',16:'animation',35:'comedy',80:'crime',99:'documentary',18:'drama',10751:'family',14:'fantasy',36:'history',27:'horror',10402:'music',9648:'thriller',10749:'romance',878:'scifi',53:'thriller',10752:'war',10759:'action',10762:'kids',10765:'scifi',10768:'war'};
 async function assignVerifiedGenres(db:DB,id:string,genres:unknown){
   if(Array.isArray(genres))for(const genre of genres)if(genre&&typeof genre==='object'&&'id'in genre){const category=tmdbGenreIds[Number(genre.id)];if(category)await db.runAsync("INSERT OR IGNORE INTO canonical_assignments VALUES(?,?,'tmdb',100)",id,category);}
@@ -989,53 +1003,96 @@ export class AggregationRepository {
     return {title:row.title,genres:assignments.map(a=>a.id),adult:normalized.adult,override:row.value_json ? JSON.parse(row.value_json) as UserOverride : {},decision:JSON.parse(row.decision_json) as MatchDecision,
       rules:normalized.trace.map(t=>t.rule),evidence:Object.entries(normalized.metadata).filter(([key])=>['title','year','categories','country','language','quality'].includes(key)).map(([field,value])=>({field,origin:value.origin,confidence:value.confidence,verified:value.verified}))};
   }
-  async search(query: string) {
+  /**
+   * Identities a search finds, with what ranks them (`searchRanking`), read twice:
+   * - as typed: every word starts a word of the title or of a source name, or the title without its
+   *   spaces starts with the typed text (`spiderman`, `canal plus`);
+   * - as asked (`films fran\u00e7ais`, `nba`, `france 2`): the genre, language, country or quality the words
+   *   name, and the other words. Those found only this way are `intentOnly`.
+   * Many identities can match a short word: each reading checks visibility on the 400 likeliest first
+   * (exact title, title start, title words, then source names only; the viewer's languages and
+   * countries first) and keeps 200, instead of the first ones in title order.
+   */
+  async search(query: string, viewer: SearchViewer = NO_SEARCH_VIEWER): Promise<SearchCandidate[]> {
     const db = await getDatabase();
-    const clauses: string[] = [], params: string[] = [];
-    const intent=parseContentSearchIntent(query);
+    const intent = parseContentSearchIntent(query);
     // Word index when built (typed words start words of the title or of a source name), else a scan.
     const indexed = await searchIndexReady(db);
-    const ranges = indexed ? termRanges(intent.text) : null;
-    const terms = ranges ? [] : intent.text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().split(/\s+/).filter(Boolean).slice(0, 10);
-    if (!ranges?.length&&!terms.length&&!intent.theme&&!intent.topic&&!intent.language&&!intent.country&&!intent.quality) return [];
-    for (const term of terms) {
-      clauses.push(`(c.search_key LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM aggregation_sources original WHERE original.canonical_id=c.id AND json_extract(original.raw_json,'$.name') LIKE ? ESCAPE '\\'))`);
-      const binding = `%${term.replace(/[\\%_]/g,'\\$&')}%`; params.push(binding, binding);
-    }
-    const genre=aggregationRules.categories.some(c=>c.id===intent.topic)?intent.topic:intent.theme;
-    // Candidate identities read from the word index: the typed words, the language, country or quality
-    // asked for (identities with any source carrying it) and the genre, each with the identity's title
-    // key. Before the index is built: the genre's assignments. The genre is then checked per identity.
-    const facets=indexed?[...SEARCH_FACETS.filter(field=>intent[field]).map(field=>facetTerm(field,intent[field]!)),...genre?[facetTerm('category',genre)]:[]]:[];
-    const words=[...ranges??[],...facets.map(term=>({sql:'term=?',params:[term]}))];
-    const sets=words.length?words.map(range=>({sql:`SELECT canonical_id,search_key FROM search_terms WHERE ${range.sql}`,params:range.params}))
-      :genre?[{sql:'SELECT canonical_id,NULL FROM canonical_assignments WHERE category_id=?',params:[genre]}]:[];
-    if(words.length&&genre){clauses.push('EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id=?)');params.push(genre);}
-    // Exact check: one available source carries all of them.
-    const sourceClauses=['f.canonical_id=c.id','f.available=1'];
-    for(const field of SEARCH_FACETS)if(intent[field]){sourceClauses.push(`json_extract(f.normalized_json,'$.${field}')=?`);params.push(intent[field]!);}
-    if(sourceClauses.length>2)clauses.push(`EXISTS(SELECT 1 FROM aggregation_sources f WHERE ${sourceClauses.join(' AND ')})`);
-    const run=(top:number|null)=>{
-      // Short words (`ph`) match tens of thousands of identities: the visibility checks then run on
-      // the first `top` of them in title order only, instead of on every one before sorting.
-      const head=sets.length?`WITH m(id,key) AS (${sets.map(set=>set.sql).join(' INTERSECT ')})${top?`,
-        top(id) AS (SELECT id FROM m ORDER BY key,id LIMIT ${top})`:''} `:'';
-      const from=!head?'canonical_contents c':`${top?'top':'m'} CROSS JOIN canonical_contents c ON c.id=${top?'top':'m'}.id`;
-      // Then the preferred available source of the 80 kept: the one the former per-identity ranking picked.
-      return db.getAllAsync<{ id: string; kind: 'channel' | 'movie' | 'series' | 'episode'; title: string; subtitle: string | null }>(`${head}SELECT s.legacy_id AS id,CASE WHEN c.kind IN('live','unresolved') THEN 'channel' ELSE c.kind END AS kind,
-        c.title AS title,CASE WHEN c.kind='episode' AND c.season_number>=0 AND c.episode_number>0 THEN 'S'||c.season_number||' E'||c.episode_number ELSE NULL END AS subtitle
-        FROM (SELECT c.id,c.kind,c.title,c.search_key,c.season_number,c.episode_number FROM ${from}
+    const preferredTerms = [...viewer.countries.map(code => facetTerm('country', code)), ...viewer.languages.map(code => facetTerm('language', code))];
+    const preferred = indexed && preferredTerms.length ? `EXISTS(SELECT 1 FROM search_terms p WHERE p.term IN(${preferredTerms.map(() => '?').join(',')}) AND p.search_key=m.key AND p.canonical_id=m.id)` : '0';
+    const like = (words: string[]) => ({
+      sql: words.map(() => `(c.search_key LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM aggregation_sources original WHERE original.canonical_id=c.id AND json_extract(original.raw_json,'$.name') LIKE ? ESCAPE '\\'))`),
+      params: words.flatMap(word => { const binding = `%${word.replace(/[\\%_]/g, '\\$&')}%`; return [binding, binding]; }),
+    });
+    const terms = (sql: string, params: Bind[]) => ({ sql: `SELECT canonical_id,search_key FROM search_terms WHERE ${sql}`, params });
+    const read = async (m: { sql: string; params: Bind[] }, tier: { sql: string; params: Bind[] }, clauses: string[], params: Bind[]) => {
+      const once = (limited: boolean) => db.getAllAsync<SearchCandidate & { seen: number }>(`WITH m(id,key) AS (${m.sql}),
+        top(id,tier,preferred,len) AS (SELECT id,${tier.sql},${preferred},length(key) FROM m ORDER BY 2,3 DESC,4,key,id${limited ? ` LIMIT ${SEARCH_PREFILTER}` : ''})
+        SELECT s.legacy_id AS id,c.id AS canonical,c.parent_id AS parent,CASE WHEN c.kind IN('live','unresolved') THEN 'channel' ELSE c.kind END AS kind,c.title AS title,
+        CASE WHEN c.kind='episode' AND c.season_number>=0 AND c.episode_number>0 THEN 'S'||c.season_number||' E'||c.episode_number ELSE NULL END AS subtitle,
+        json_extract(s.normalized_json,'$.country') AS country,c.preferred AS preferred,
+        (SELECT COUNT(*) FROM aggregation_sources a WHERE a.canonical_id=c.id AND a.available=1) AS copies,
+        EXISTS(SELECT 1 FROM canonical_user_state u WHERE u.canonical_id=c.id AND u.is_favorite=1) OR EXISTS(SELECT 1 FROM aggregation_sources a
+          LEFT JOIN channels ch ON a.legacy_kind='channel' AND ch.id=a.legacy_id LEFT JOIN movies mv ON a.legacy_kind='movie' AND mv.id=a.legacy_id
+          LEFT JOIN series se ON a.legacy_kind='series' AND se.id=a.legacy_id WHERE a.canonical_id=c.id AND (ch.is_favorite=1 OR mv.is_favorite=1 OR se.is_favorite=1)) AS favorite,
+        EXISTS(SELECT 1 FROM canonical_user_state u WHERE u.canonical_id=c.id AND u.progress_updated_at IS NOT NULL) OR EXISTS(SELECT 1 FROM aggregation_sources a
+          WHERE a.canonical_id=c.id AND (EXISTS(SELECT 1 FROM watch_history h WHERE h.media_id=a.legacy_id)
+          OR a.legacy_kind='series' AND EXISTS(SELECT 1 FROM episodes e JOIN watch_history h ON h.media_id=e.id WHERE e.series_id=a.legacy_id))) AS watched,
+        (SELECT COUNT(*) FROM top) AS seen
+        FROM (SELECT c.id,c.kind,c.title,c.search_key,c.parent_id,c.season_number,c.episode_number,top.tier,top.preferred,top.len FROM top CROSS JOIN canonical_contents c ON c.id=top.id
         WHERE ${catalogParental.allowed() ? '1=1' : 'c.adult=0 AND NOT EXISTS(SELECT 1 FROM canonical_contents parent WHERE parent.id=c.parent_id AND parent.adult=1)'}
         AND NOT EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)
         AND EXISTS(SELECT 1 FROM aggregation_sources a WHERE a.canonical_id=c.id AND a.available=1)
-        AND (${clauses.length ? clauses.join(' AND ') : '1=1'}) ORDER BY c.search_key,c.id LIMIT 80) c
+        AND (${clauses.length ? clauses.join(' AND ') : '1=1'}) ORDER BY top.tier,top.preferred DESC,top.len,c.search_key,c.id LIMIT ${SEARCH_KEPT}) c
         CROSS JOIN aggregation_sources s ON s.id=(SELECT pick.id FROM aggregation_sources pick WHERE pick.canonical_id=c.id AND pick.available=1 ORDER BY pick.priority DESC,pick.id LIMIT 1)
-        ORDER BY c.search_key,c.id`, ...sets.flatMap(set => set.params), ...params);
+        ORDER BY c.tier,c.preferred DESC,c.len,c.search_key,c.id`, ...m.params, ...tier.params, ...(preferred === '0' ? [] : preferredTerms), ...params);
+      // Exact: when fewer identities than kept pass the checks among the first 400, every candidate is checked.
+      const first = await once(true);
+      const rows = first.length === 0 || (first.length < SEARCH_KEPT && first[0]!.seen >= SEARCH_PREFILTER) ? await once(false) : first;
+      return rows.map(({ seen: _seen, ...row }) => row);
     };
-    if(!words.length)return run(null);
-    // Exact: when fewer than 80 of the first identities pass the checks, every candidate is checked.
-    const first=await run(SEARCH_PREFILTER);
-    return first.length>=80?first:run(null);
+
+    const readings: Promise<SearchCandidate[]>[] = [];
+    const literal = requiredSearchWords(query);
+    if (literal.length) {
+      const key = titleKey(query), merged = key.replace(/(\S) plus(?= |$)/g, '$1+'), joined = joinedTitleKey(query);
+      const byJoined = indexed && [...joined].length >= 3 && await joinedTitleIndexReady(db);
+      const words = literal.map(() => `instr(' '||key,' '||?)>0`).join(' AND ');
+      const tier = { sql: `CASE WHEN key IN(?,?) THEN 0 WHEN (key>=? AND key<?) OR (key>=? AND key<?)${byJoined ? ` OR (replace(key,' ','')>=? AND replace(key,' ','')<?)` : ''} THEN 1 WHEN ${words} THEN 2 ELSE 3 END`,
+        params: [key, merged, ...prefixRange(key), ...prefixRange(merged), ...byJoined ? prefixRange(joined) : [], ...literal] };
+      if (indexed) {
+        const ranges = termRanges(literal.join(' '), 12).map(range => terms(range.sql, range.params));
+        // Compound selects run left to right: (word \u2229 word \u2229 \u2026) \u222a titles without spaces.
+        const sql = ranges.map(range => range.sql).join(' INTERSECT ') + (byJoined ? ` UNION SELECT id,search_key FROM canonical_contents WHERE replace(search_key,' ','')>=? AND replace(search_key,' ','')<?` : '');
+        readings.push(read({ sql, params: [...ranges.flatMap(range => range.params), ...byJoined ? prefixRange(joined) : []] }, tier, [], []));
+      } else {
+        const scan = like(literal.slice(0, 10));
+        readings.push(read({ sql: `SELECT c.id,c.search_key FROM canonical_contents c WHERE ${scan.sql.join(' AND ')}`, params: scan.params }, tier, [], []));
+      }
+    }
+    const genre = aggregationRules.categories.some(c => c.id === intent.topic) ? intent.topic : intent.theme;
+    if (genre || SEARCH_FACETS.some(field => intent[field])) {
+      const clauses: string[] = [], params: Bind[] = [];
+      const text = indexed ? [] : requiredSearchWords(intent.text).slice(0, 10);
+      if (text.length) { const scan = like(text); clauses.push(...scan.sql); params.push(...scan.params); }
+      // Candidates read from the word index: the other words, the language, country or quality asked for
+      // (identities with any source carrying it) and the genre. Before the index is built: the genre's
+      // assignments. The genre is then checked per identity.
+      const facets = indexed ? [...SEARCH_FACETS.filter(field => intent[field]).map(field => facetTerm(field, intent[field]!)), ...genre ? [facetTerm('category', genre)] : []] : [];
+      const sets = [...indexed ? termRanges(requiredSearchWords(intent.text).join(' ')).map(range => terms(range.sql, range.params)) : [], ...facets.map(term => terms('term=?', [term]))];
+      if (sets.length && genre) { clauses.push('EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id=?)'); params.push(genre); }
+      // Exact check: one available source carries all of them.
+      const sourceClauses = ['f.canonical_id=c.id', 'f.available=1'];
+      for (const field of SEARCH_FACETS) if (intent[field]) { sourceClauses.push(`json_extract(f.normalized_json,'$.${field}')=?`); params.push(intent[field]!); }
+      if (sourceClauses.length > 2) clauses.push(`EXISTS(SELECT 1 FROM aggregation_sources f WHERE ${sourceClauses.join(' AND ')})`);
+      const m = sets.length ? { sql: sets.map(set => set.sql).join(' INTERSECT '), params: sets.flatMap(set => set.params) }
+        : genre ? { sql: 'SELECT a.canonical_id,c.search_key FROM canonical_assignments a JOIN canonical_contents c ON c.id=a.canonical_id WHERE a.category_id=?', params: [genre] }
+        : { sql: 'SELECT id,search_key FROM canonical_contents', params: [] };
+      readings.push(read(m, { sql: '0', params: [] }, clauses, params).then(rows => rows.map(row => ({ ...row, intentOnly: true }))));
+    }
+    const found = new Map<string, SearchCandidate>();
+    for (const row of (await Promise.all(readings)).flat()) if (!found.has(row.canonical)) found.set(row.canonical, row);
+    return [...found.values()];
   }
   async prioritize(sourceId: string) {
     const db = await getDatabase();

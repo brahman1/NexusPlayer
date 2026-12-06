@@ -1,13 +1,11 @@
 import { withArtwork, type SearchResult } from '../repositories/DiscoveryRepository';
-import { groupSearchResults } from '../screens/SearchScreen';
-
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+import { groupSearchResults } from '../services/searchRanking';
 
 const result = (kind: SearchResult['kind'], id: string, subtitle: string | null = null): SearchResult => ({ id, kind, title: id, subtitle });
 
-it('groups results with what is on air first', () => {
+it('groups results by kind, the group of the most relevant result first', () => {
   const groups = groupSearchResults([result('movie', 'm1'), result('channel', 'c1'), result('series', 's1'), result('programme', 'p1'), result('movie', 'm2')]);
-  expect(groups.map((group) => [group.kind, group.items.length])).toEqual([['channel', 1], ['programme', 1], ['movie', 2], ['series', 1]]);
+  expect(groups.map((group) => [group.kind, group.items.length])).toEqual([['movie', 2], ['channel', 1], ['series', 1], ['programme', 1]]);
 });
 
 it('adds posters and logos, and names the channel airing a programme', async () => {

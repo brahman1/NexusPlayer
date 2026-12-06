@@ -18,6 +18,38 @@ export function searchWords(text: string) {
     .split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(word => word.slice(0, MAX_LENGTH));
 }
 
+/** A title as aggregation stores it in `search_key` (`CANAL+ Sport` → `canal+ sport`): same folding as aggregation keys. */
+export function titleKey(text: string) {
+  return text.normalize('NFKD').replace(/[̀-ًͯ-ٰٟ]/g, '').replace(/[أإآ]/g, 'ا').toLowerCase()
+    .replace(/[^\p{L}\p{N}+]+/gu, ' ').trim().replace(/\s+/g, ' ');
+}
+
+/** Words viewers type that titles often leave out or write otherwise (`Fast & Furious`, `L'Équipe`): never required. */
+export const SEARCH_STOP_WORDS: ReadonlySet<string> = new Set(['a', 'an', 'and', 'the', 'of', 'et', 'le', 'la', 'les', 'l', 'de', 'des', 'du', 'd', 'un', 'une',
+  'el', 'los', 'las', 'il', 'lo', 'di', 'der', 'die', 'das', 'und']);
+
+/**
+ * Typed words a title must carry, for the word index: stop words and a `plus` after another word
+ * (`canal plus` for `CANAL+`) are left out, unless nothing else was typed.
+ */
+export function requiredSearchWords(query: string) {
+  const words = searchWords(query);
+  const required = words.filter((word, at) => !SEARCH_STOP_WORDS.has(word) && !(word === 'plus' && at > 0));
+  return required.length ? required : words;
+}
+
+/** The typed title without spaces, `plus` written `+` (`spider man`, `canal plus` → `spiderman`, `canal+`), compared with `replace(search_key,' ','')`. */
+export function joinedTitleKey(query: string) {
+  return titleKey(query).split(' ').map((word, at) => word === 'plus' && at > 0 ? '+' : word).join('');
+}
+
+/** The keys from `key` (included) to the first key that does not start with it (excluded). */
+export function prefixRange(key: string): [string, string] {
+  const chars = [...key];
+  const last = chars.pop()!.codePointAt(0)!;
+  return [key, chars.join('') + String.fromCodePoint(last + 1)];
+}
+
 export function indexTerms(texts: readonly (string | null | undefined)[]) {
   const terms = new Set<string>();
   for (const text of texts) {
@@ -35,8 +67,7 @@ export function termRanges(query: string, max = 10) {
   return [...new Set(searchWords(query))].slice(0, max).map(word => {
     const chars = [...word];
     if (chars.length < 2) return { sql: 'term=?', params: [word] };
-    const last = chars.pop()!.codePointAt(0)!;
-    return { sql: 'term>=? AND term<?', params: [word, chars.join('') + String.fromCodePoint(last + 1)] };
+    return { sql: 'term>=? AND term<?', params: prefixRange(word) };
   });
 }
 
@@ -137,18 +168,34 @@ async function programmeIndexReady(db: DB) {
   return programmesReady;
 }
 
-/** Guide programmes whose title words start with the typed words (former substring scan until indexed). */
-export async function searchProgrammes(db: DB, text: string) {
-  type Programme = { id: string; title: string; subtitle: string };
+const PROGRAMMES_SHOWN = 20;
+/**
+ * Guide programmes whose title words start with the typed words (former substring scan until indexed),
+ * not yet ended: those on air first, then by start, once per title and channel (a daily show is its
+ * next airing, not a week of them). `subtitle` is the guide's channel id.
+ */
+export async function searchProgrammes(db: DB, text: string, now = new Date().toISOString()) {
+  type Programme = { id: string; title: string; subtitle: string; startsAt: string; endsAt: string };
+  const select = 'SELECT id,title,channel_tvg_id AS subtitle,starts_at AS startsAt,ends_at AS endsAt FROM epg_programmes';
+  const order = `AND ends_at>? ORDER BY starts_at>?,starts_at,id LIMIT ${PROGRAMMES_SHOWN * 3}`;
+  let rows: Programme[];
   if (await programmeIndexReady(db)) {
-    const ranges = termRanges(text);
+    const ranges = termRanges(requiredSearchWords(text).join(' '));
     if (!ranges.length) return [];
-    return db.getAllAsync<Programme>(`SELECT id,title,channel_tvg_id AS subtitle FROM epg_programmes
-      WHERE title IN(${ranges.map(range => `SELECT title FROM epg_title_terms WHERE ${range.sql}`).join(' INTERSECT ')}) ORDER BY starts_at LIMIT 20`,
-    ...ranges.flatMap(range => range.params));
+    rows = await db.getAllAsync<Programme>(`${select} WHERE title IN(${ranges.map(range => `SELECT title FROM epg_title_terms WHERE ${range.sql}`).join(' INTERSECT ')}) ${order}`,
+      ...ranges.flatMap(range => range.params), now, now);
+  } else {
+    const escaped = text.trim().replace(/[\\%_]/g, '\\$&');
+    if (!escaped) return [];
+    rows = await db.getAllAsync<Programme>(`${select} WHERE title LIKE ? ESCAPE '\\' ${order}`, `%${escaped}%`, now, now);
   }
-  const escaped = text.trim().replace(/[\\%_]/g, '\\$&');
-  return escaped ? db.getAllAsync<Programme>(`SELECT id,title,channel_tvg_id AS subtitle FROM epg_programmes WHERE title LIKE ? ESCAPE '\\' ORDER BY starts_at LIMIT 20`, `%${escaped}%`) : [];
+  const seen = new Set<string>();
+  return rows.filter(row => {
+    const airing = `${row.title}\u0000${row.subtitle}`;
+    if (seen.has(airing)) return false;
+    seen.add(airing);
+    return true;
+  }).slice(0, PROGRAMMES_SHOWN);
 }
 
 /** Indexes the titles of a guide stored before the programme word index; returns how many. */

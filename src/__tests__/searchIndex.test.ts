@@ -10,7 +10,7 @@ function database() {
   db.exec(`CREATE TABLE canonical_contents(id TEXT PRIMARY KEY, title TEXT NOT NULL, search_key TEXT NOT NULL);
     CREATE TABLE aggregation_sources(id TEXT PRIMARY KEY, canonical_id TEXT NOT NULL, raw_json TEXT NOT NULL, normalized_json TEXT);
     CREATE TABLE canonical_assignments(canonical_id TEXT NOT NULL, category_id TEXT NOT NULL, origin TEXT NOT NULL, confidence INTEGER NOT NULL);
-    CREATE TABLE epg_programmes(id TEXT PRIMARY KEY, title TEXT NOT NULL, channel_tvg_id TEXT NOT NULL, starts_at TEXT NOT NULL);`);
+    CREATE TABLE epg_programmes(id TEXT PRIMARY KEY, title TEXT NOT NULL, channel_tvg_id TEXT NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL);`);
   db.exec(migrationV21);
   db.exec(migrationV22);
   db.exec(migrationV23);
@@ -90,12 +90,25 @@ describe('catalog word index', () => {
 
   it('finds guide programmes by title words and forgets titles no longer broadcast', async () => {
     const { db, store } = database();
-    db.exec(`INSERT INTO epg_programmes VALUES('p1','Le Journal de 20h','tf1','2026-12-04T20:00'),('p2','Journal télévisé','fr2','2026-12-04T19:00'),('p3','Météo','tf1','2026-12-04T20:40');`);
+    db.exec(`INSERT INTO epg_programmes VALUES('p1','Le Journal de 20h','tf1','2026-12-04T20:00','2026-12-04T20:40'),('p2','Journal télévisé','fr2','2026-12-04T19:00','2026-12-04T19:30'),
+      ('p3','Météo','tf1','2026-12-04T20:40','2026-12-04T20:45');`);
     await indexProgrammeTitles(store, ['Le Journal de 20h', 'Journal télévisé', 'Météo']);
-    expect((await searchProgrammes(store, 'journ')).map(row => row.id)).toEqual(['p2', 'p1']);
-    expect((await searchProgrammes(store, 'meteo')).map(row => row.subtitle)).toEqual(['tf1']);
+    expect((await searchProgrammes(store, 'journ', '2026-12-04T18:00')).map(row => row.id)).toEqual(['p2', 'p1']);
+    expect((await searchProgrammes(store, 'meteo', '2026-12-04T18:00')).map(row => row.subtitle)).toEqual(['tf1']);
     db.exec("DELETE FROM epg_programmes WHERE id='p3'");
     await pruneProgrammeTitles(store);
     expect(db.prepare("SELECT COUNT(*) AS n FROM epg_title_terms WHERE title='Météo'").get()).toEqual({ n: 0 });
+  });
+
+  it('leaves out ended programmes, puts the one on air first and each show once per channel', async () => {
+    const { db, store } = database();
+    db.exec(`INSERT INTO epg_programmes VALUES('old','Ligue 1 : PSG - OM','bein1','2026-12-06T15:00','2026-12-06T17:00'),
+      ('next','Ligue 1 : PSG - OM','bein1','2026-12-07T15:00','2026-12-07T17:00'),('soon','Ligue 1 : PSG - OM','canal','2026-12-06T21:00','2026-12-06T23:00'),
+      ('live','Ligue 1 : Lens - Nice','bein2','2026-12-06T19:00','2026-12-06T21:00'),('again','Ligue 1 : PSG - OM','canal','2026-12-07T21:00','2026-12-07T23:00');`);
+    await indexProgrammeTitles(store, ['Ligue 1 : PSG - OM', 'Ligue 1 : Lens - Nice']);
+    expect((await searchProgrammes(store, 'ligue 1', '2026-12-06T20:00')).map(row => row.id)).toEqual(['live', 'soon', 'next']);
+    expect(await searchProgrammes(store, 'psg', '2026-12-06T20:00')).toEqual([
+      { id: 'soon', title: 'Ligue 1 : PSG - OM', subtitle: 'canal', startsAt: '2026-12-06T21:00', endsAt: '2026-12-06T23:00' },
+      { id: 'next', title: 'Ligue 1 : PSG - OM', subtitle: 'bein1', startsAt: '2026-12-07T15:00', endsAt: '2026-12-07T17:00' }]);
   });
 });

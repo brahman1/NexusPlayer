@@ -1,17 +1,23 @@
 import { getDatabase } from '../storage/database';
-import { translate } from '../i18n';
+import { getAppLanguage, translate } from '../i18n';
 import type { Channel, Movie, Series } from '../types/domain';
 import { channelDisplayName, inferChannelMetadata, localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
 import { categorySearchTerms, parseContentSearchIntent, type ContentThemeId } from '../services/contentTaxonomy';
 import { aggregationRepository,legacyCatalogVisibility } from './AggregationRepository';
 import { searchProgrammes } from './searchIndex';
+import { preferences } from '../storage/preferences';
+import { rankSearchResults } from '../services/searchRanking';
 
 type ChannelRow = { id: string; playlist_id: string; category_id: string | null; name: string; display_name: string; stream_url: string; tvg_id: string | null; tvg_name: string | null; logo_url: string | null; language: string | null; country: string | null; is_favorite: number; last_watched_at: string | null };
 type MovieRow = { id: string; playlist_id: string; category_id: string | null; name: string; display_name: string; stream_url: string; poster_url: string | null; plot: string | null; release_year: number | null; genre: string | null; rating: number | null; backdrop_url: string | null; added_at: string | null; is_favorite: number; cast_names?: string | null; director?: string | null; duration_seconds?: number | null };
 type SeriesRow = { id: string; playlist_id: string; category_id: string | null; name: string; display_name: string; poster_url: string | null; plot: string | null; release_year: number | null; genre: string | null; rating: number | null; backdrop_url: string | null; added_at: string | null; is_favorite: number };
 export type GuideItem = { channelId: string; channelName: string; logoUrl: string | null; title: string; startsAt: string; endsAt: string };
-/** `imageUrl`: poster or channel logo. For a programme, `channelId` is the channel that airs it, when known. */
-export type SearchResult = { id: string; kind: 'channel' | 'programme' | 'movie' | 'series' | 'episode'; title: string; subtitle: string | null; imageUrl?: string | null; channelId?: string | null };
+/**
+ * `imageUrl`: poster or channel logo. For a programme, `channelId` is the channel that airs it, when known,
+ * and `startsAt` / `endsAt` its times.
+ */
+export type SearchResult = { id: string; kind: 'channel' | 'programme' | 'movie' | 'series' | 'episode'; title: string; subtitle: string | null; imageUrl?: string | null; channelId?: string | null;
+  startsAt?: string; endsAt?: string };
 
 type Lookup = { getAllAsync<T>(sql: string, ...params: string[]): Promise<T[]> };
 
@@ -161,11 +167,22 @@ export class DiscoveryRepository {
     const results = await this.searchRaw(query);
     return withArtwork(await getDatabase(), results).catch(() => results);
   }
+  /** Results in the order shown (`rankSearchResults`). */
   private async searchRaw(query: string): Promise<SearchResult[]> {
+    const viewer = { languages: preferences.getPreferredLanguages(), countries: preferences.getPreferredCountries() };
     if (await aggregationRepository.ready()) {
       const db = await getDatabase();
-      const [contents, programmes] = await Promise.all([aggregationRepository.search(query), searchProgrammes(db, query)]);
-      return [...contents,...programmes.map(p => ({...p,kind:'programme' as const}))];
+      const [contents, programmes] = await Promise.all([aggregationRepository.search(query, viewer), searchProgrammes(db, query)]);
+      const countries = new Set(viewer.countries.map((code) => code.toUpperCase()));
+      return rankSearchResults(query, [
+        ...contents.map(({ id, kind, title, subtitle, country, canonical, parent, copies, preferred, favorite, watched, intentOnly }) => ({
+          id, kind, title,
+          // A channel of another country's package says which: one card stands for each channel name.
+          subtitle: kind === 'channel' && country && countries.size && !countries.has(country.toUpperCase()) ? localizedCountryName(country.toUpperCase(), getAppLanguage()) : subtitle,
+          signals: { canonical, parent, copies, preferred: Boolean(preferred), favorite: Boolean(favorite), watched: Boolean(watched), intentOnly },
+        })),
+        ...programmes.map((programme) => ({ ...programme, kind: 'programme' as const })),
+      ]);
     }
     const intent = parseContentSearchIntent(query);
     const escaped = intent.text.replace(/[\\%_]/g, '\\$&');
@@ -199,6 +216,6 @@ export class DiscoveryRepository {
       db.getAllAsync<{ id: string; title: string; subtitle: string | null }>(`SELECT m.id, COALESCE(NULLIF(m.display_name, ''), m.name) AS title, m.plot AS subtitle FROM movies m WHERE ${movieWhere.sql} ORDER BY m.sort_name COLLATE NOCASE LIMIT 20`, ...movieWhere.params),
       db.getAllAsync<{ id: string; title: string; subtitle: string | null }>(`SELECT s.id, COALESCE(NULLIF(s.display_name, ''), s.name) AS title, s.plot AS subtitle FROM series s WHERE ${seriesWhere.sql} ORDER BY s.sort_name COLLATE NOCASE LIMIT 20`, ...seriesWhere.params),
     ]);
-    return [...channels.map((x) => ({ ...x, title: channelDisplayName(x.title), subtitle: translate('Chaîne en direct', 'Live channel'), kind: 'channel' as const })), ...programmes.map((x) => ({ ...x, kind: 'programme' as const })), ...movies.map((x) => ({ ...x, kind: 'movie' as const })), ...series.map((x) => ({ ...x, kind: 'series' as const }))];
+    return rankSearchResults(query, [...channels.map((x) => ({ ...x, title: channelDisplayName(x.title), subtitle: translate('Chaîne en direct', 'Live channel'), kind: 'channel' as const })), ...programmes.map((x) => ({ ...x, kind: 'programme' as const })), ...movies.map((x) => ({ ...x, kind: 'movie' as const })), ...series.map((x) => ({ ...x, kind: 'series' as const }))]);
   }
 }

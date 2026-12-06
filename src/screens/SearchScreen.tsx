@@ -6,6 +6,8 @@ import { Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View 
 
 import { FocusableCard } from '../components/FocusableCard';
 import { perfMark } from '../services/perfMarkers';
+import { airingLabel } from '../services/airingTime';
+import { groupSearchResults } from '../services/searchRanking';
 import { MediaPoster } from '../components/MediaCards';
 import { Text } from '../components/NexusText';
 import { ContentRail, EmptyState, FilterChip, LoadingSkeleton } from '../components/NexusUI';
@@ -30,13 +32,6 @@ export const SEARCH_SUGGESTIONS: readonly (readonly [string, string])[] = [
   ['documentaire', 'documentary'], ['chaînes arabes', 'arabic channels'], ['thriller', 'thriller'], ['comédie', 'comedy'],
 ];
 
-/** Result groups, in the order shown: what is on air first, then the catalog. */
-export const SEARCH_GROUPS: readonly SearchResult['kind'][] = ['channel', 'programme', 'movie', 'series', 'episode'];
-
-export function groupSearchResults(results: SearchResult[]) {
-  return SEARCH_GROUPS.map((kind) => ({ kind, items: results.filter((result) => result.kind === kind) })).filter((group) => group.items.length > 0);
-}
-
 export function SearchScreen() {
   const { tx } = useI18n();
   const router = useRouter();
@@ -46,6 +41,8 @@ export function SearchScreen() {
   const gutter = compact ? layout.phoneGutter : spacing.xl;
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
+  // When the results were read: programmes say `En direct` or their time from then.
+  const [resultsAt, setResultsAt] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -62,7 +59,7 @@ export function SearchScreen() {
     const timer = setTimeout(() => {
       setLoading(true); setError(false);
       const startedAt = Date.now();
-      void search(query.trim()).then((items) => { perfMark('results', startedAt, { letters: query.trim().length }, 'search'); if (active && items) setResults(items); })
+      void search(query.trim()).then((items) => { perfMark('results', startedAt, { letters: query.trim().length }, 'search'); if (active && items) { setResults(items); setResultsAt(Date.now()); } })
         .catch(() => { if (active) setError(true); }).finally(() => { if (active) setLoading(false); });
     }, 220);
     return () => { active = false; clearTimeout(timer); };
@@ -104,7 +101,7 @@ export function SearchScreen() {
     : <>{groups.map((group, groupIndex) => <ContentRail data={group.items} key={group.kind} keyExtractor={(item) => `${item.kind}:${item.id}`} subtitle={tx(`${group.items.length} résultat${group.items.length > 1 ? 's' : ''}`, `${group.items.length} result${group.items.length > 1 ? 's' : ''}`)} title={titles[group.kind]}
       renderItem={({ item, index }) => item.kind === 'movie' || item.kind === 'series'
         ? <MediaPoster autoFocus={focusResults && groupIndex === 0 && index === 0} focusKey={`search:${item.kind}:${item.id}`} imageUrl={item.imageUrl ?? null} onPress={() => openResult(item)} title={item.title} width={posterWidth} />
-        : <ResultTile autoFocus={focusResults && groupIndex === 0 && index === 0} item={item} onPress={() => openResult(item)} width={tileWidth} />} />)}</>;
+        : <ResultTile autoFocus={focusResults && groupIndex === 0 && index === 0} item={item} now={resultsAt} onPress={() => openResult(item)} width={tileWidth} />} />)}</>;
 
   return <Screen navigation>
     <View style={[styles.screen, tv && styles.screenTv, { paddingHorizontal: gutter }]}>
@@ -134,11 +131,14 @@ export function SearchScreen() {
 }
 
 /** A channel, programme or episode result: logo (or icon), title and what it is. */
-function ResultTile({ autoFocus, item, onPress, width }: { autoFocus?: boolean; item: SearchResult; onPress: () => void; width: number }) {
-  const { tx } = useI18n();
+function ResultTile({ autoFocus, item, now, onPress, width }: { autoFocus?: boolean; item: SearchResult; now: number; onPress: () => void; width: number }) {
+  const { language, tx } = useI18n();
   const [failed, setFailed] = useState(false);
   const icon = item.kind === 'programme' ? 'calendar-outline' : item.kind === 'episode' ? 'albums-outline' : 'tv-outline';
-  const detail = item.subtitle ?? (item.kind === 'channel' ? tx('Chaîne en direct', 'Live channel') : item.kind === 'programme' ? tx('Dans le guide', 'In the guide') : null);
+  // A programme says when it airs, then on which channel: `En direct · TF1`, `Demain 21:00 · beIN SPORTS 1`.
+  const airing = item.kind === 'programme' && item.startsAt ? airingLabel(Date.parse(item.startsAt), item.endsAt ? Date.parse(item.endsAt) : null, now, language) : null;
+  const detail = airing ? [airing, item.subtitle].filter(Boolean).join(' · ')
+    : item.subtitle ?? (item.kind === 'channel' ? tx('Chaîne en direct', 'Live channel') : item.kind === 'programme' ? tx('Dans le guide', 'In the guide') : null);
   return <FocusableCard accessibilityLabel={[item.title, detail].filter(Boolean).join(', ')} accessibilityRole="button" autoFocus={autoFocus} focusKey={`search:${item.kind}:${item.id}`} onPress={onPress} style={[styles.tile, { width }]}>
     <View style={styles.tileArt}>{item.imageUrl && !failed ? <Image accessible={false} contentFit="contain" onError={() => setFailed(true)} source={{ uri: item.imageUrl }} style={styles.tileLogo} /> : <Ionicons color={colors.textMuted} name={icon} size={30} />}</View>
     <Text numberOfLines={2} style={styles.tileTitle}>{item.title}</Text>
