@@ -902,7 +902,7 @@ export class AggregationRepository {
     if (!cards.length) return [];
     const db = await getDatabase();
     // CROSS JOIN keeps the listed rows first: without table statistics Android's SQLite may scan every source.
-    const rows = await db.getAllAsync<T>(`SELECT m.*,c.title AS display_name,c.release_year,COALESCE(u.is_favorite,0) AS is_favorite FROM ${kind === 'movie' ? 'movies' : 'series'} m
+    const rows = await db.getAllAsync<T>(`SELECT m.*,c.id AS canonical_id,c.title AS display_name,c.release_year,COALESCE(u.is_favorite,0) AS is_favorite FROM ${kind === 'movie' ? 'movies' : 'series'} m
       CROSS JOIN aggregation_sources s ON s.legacy_kind=? AND s.legacy_id=m.id CROSS JOIN canonical_contents c ON c.id=s.canonical_id
       LEFT JOIN canonical_user_state u ON u.canonical_id=c.id WHERE m.id IN(${cards.map(() => '?').join(',')})`, kind, ...cards.map(c => c.id));
     const byId = new Map(rows.map(r => [r.id,r]));

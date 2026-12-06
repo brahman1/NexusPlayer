@@ -1,4 +1,5 @@
 import * as migrations from '../storage/migrations';
+import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { recommendationRepository } from '../repositories/RecommendationRepository';
 
 type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): { changes: number | bigint } } };
@@ -58,4 +59,14 @@ it('reads sagas saved before they carried their name again', async () => {
   jest.resetModules();
   const { recommendationRepository: fresh } = jest.requireActual<typeof import('../repositories/RecommendationRepository')>('../repositories/RecommendationRepository');
   expect(await fresh.sagas()).toEqual(sagas);
+});
+
+it('finds the film each saga card opens by its identity, not by the id of one of its sources', async () => {
+  for (const id of ['rocky@1976', 'john wick@2014']) {
+    db.prepare("INSERT INTO movies(id, playlist_id, name, stream_url) VALUES (?, 'p', ?, 'xtream://movie/1.mp4')").run(`m:${id}`, id);
+  }
+  const sagas = await recommendationRepository.sagas();
+  const films = await new DiscoveryRepository().moviesByIdentity(sagas.map((saga) => saga.id));
+  expect(sagas.map((saga) => films.get(saga.id)?.id)).toEqual(['m:rocky@1976', 'm:john wick@2014']);
+  expect(films.get('rocky@1976')?.name).toBe('rocky');
 });

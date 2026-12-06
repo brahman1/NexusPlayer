@@ -173,7 +173,7 @@ export function HomeScreen() {
         // Sagas after the suggestions: worked out once per catalog, behind the rows above.
         const sagasAt = Date.now();
         const picks = await recommendationRepository.sagas();
-        const sagaFilms = new Map((picks.length ? await discovery.rankedMovies(picks.map((pick) => pick.id)) : []).map((film) => [film.id, film]));
+        const sagaFilms = await discovery.moviesByIdentity(picks.map((pick) => pick.id));
         perfMark('home-sagas', sagasAt, undefined, 'app');
         if (active) setSagas(picks.flatMap((pick) => { const movie = sagaFilms.get(pick.id); return movie ? [{ movie, name: sagaTitle(movie.name, pick.name), films: pick.films }] : []; }));
       }).catch(() => undefined);

@@ -146,6 +146,11 @@ export class DiscoveryRepository {
   }
   /** Movies or series in the order of local suggestions (identity ids), only those still playable. */
   async rankedMovies(ids: string[], limit = 18) { return ids.length ? (await aggregationRepository.mediaRows<MovieRow>('movie', { canonicalIds: ids }, limit)).map(movie) : []; }
+  /** Movies of these identities, by identity id: a movie carries the id of one of its sources, not its identity's. */
+  async moviesByIdentity(ids: string[]) {
+    const rows = ids.length ? await aggregationRepository.mediaRows<MovieRow & { canonical_id: string }>('movie', { canonicalIds: ids }, ids.length) : [];
+    return new Map(rows.map((row) => [row.canonical_id, movie(row)]));
+  }
   async rankedSeries(ids: string[], limit = 18) { return ids.length ? (await aggregationRepository.mediaRows<SeriesRow>('series', { canonicalIds: ids }, limit)).map(series) : []; }
   async catalogCategories(kind: 'movie' | 'series', limit = 12): Promise<CatalogCategory[]> {
     const db = await getDatabase();
