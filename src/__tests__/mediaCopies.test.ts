@@ -1,4 +1,4 @@
-import { copySwitchNotice, MAX_MEDIA_COPIES, nextCopy, versionLabel } from '../services/mediaCopies';
+import { copySwitchNotice, MAX_MEDIA_COPIES, nextCopy, versionLabel, versionLabels } from '../services/mediaCopies';
 
 const copies = ['vf-hd', 'vostfr', 'vf-sd', 'backup'].map((legacyId) => ({ legacyId }));
 
@@ -25,4 +25,11 @@ describe('media copies', () => {
     expect(copySwitchNotice(copy('fr', null), copy(null, null), 'fr')).toBe('Français indisponible, passage à une autre version');
     expect(copySwitchNotice(null, copy(null, '4k'), 'en')).toBe('This version unavailable, switching to 4K');
   });
+});
+
+it('tells apart two versions that would read the same', () => {
+  const de = (sourceName: string) => ({ language: 'de', quality: null, sourceName });
+  expect(versionLabels([{ language: 'fr', quality: null, sourceName: 'A' }, de('A'), de('A')], 'fr')).toEqual(['Français', 'Allemand', 'Allemand 2']);
+  expect(versionLabels([de('Abonnement 1'), de('Abonnement 2')], 'fr')).toEqual(['Allemand · Abonnement 1', 'Allemand · Abonnement 2']);
+  expect(versionLabels([de('A'), { language: 'de', quality: 'hd', sourceName: 'A' }], 'fr')).toEqual(['Allemand', 'Allemand · HD']);
 });

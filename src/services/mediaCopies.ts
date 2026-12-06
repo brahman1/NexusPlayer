@@ -8,6 +8,26 @@ export function versionLabel(version: Pick<MediaCopy, 'language' | 'quality' | '
   return [version.language ? localizedLanguageName(version.language, language) : null, version.quality?.toUpperCase()].filter(Boolean).join(' · ') || version.sourceName;
 }
 
+/** One label per version, told apart when two read the same: by their source, else by number (« Allemand 2 »). */
+export function versionLabels(versions: readonly Pick<MediaCopy, 'language' | 'quality' | 'sourceName'>[], language: 'fr' | 'en') {
+  const base = versions.map((version) => versionLabel(version, language));
+  const repeated = (labels: string[], label: string) => labels.filter((other) => other === label).length > 1;
+  const sourced = base.map((label, index) => {
+    const source = versions[index]!.sourceName;
+    // The source tells them apart only when the others with this label come from another one.
+    const sameLabel = versions.filter((_, other) => base[other] === label);
+    const ownSource = sameLabel.filter((other) => other.sourceName === source).length === 1;
+    return sameLabel.length > 1 && ownSource && source && source !== label ? `${label} · ${source}` : label;
+  });
+  const seen = new Map<string, number>();
+  return sourced.map((label) => {
+    if (!repeated(sourced, label)) return label;
+    const count = (seen.get(label) ?? 0) + 1;
+    seen.set(label, count);
+    return count === 1 ? label : `${label} ${count}`;
+  });
+}
+
 /** Three copies of a title are tried at most, so a title missing everywhere does not loop. */
 export const MAX_MEDIA_COPIES = 3;
 /** The next copy to open when one cannot play: the first not tried yet, in the order the copies are ranked. */

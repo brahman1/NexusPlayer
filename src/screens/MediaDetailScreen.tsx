@@ -13,7 +13,7 @@ import { Screen } from '../components/Screen';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { prefetchXtreamMedia, syncXtreamMovieDetails, syncXtreamSeriesEpisodes } from '../services/xtreamImportService';
-import { versionLabel } from '../services/mediaCopies';
+import { versionLabel, versionLabels } from '../services/mediaCopies';
 import { plausibleYear, runtimeLabel } from '../services/homeFeed';
 import { colors, gradients, layout, radii, spacing, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
@@ -120,6 +120,7 @@ export function MediaDetailScreen() {
   // Results of the previous title are never shown while the new ones load.
   const similar = similarFor && similarFor.id === identity?.canonicalId ? similarFor.items : [];
   const versions = versionsFor?.id === id ? versionsFor.items : [];
+  const labels = versionLabels(versions, language);
   const headerTitle = item?.name ?? (kind === 'series' ? tx('Série', 'Series') : tx('Film', 'Movie'));
 
   if (loading || item && item.id !== id) return <><Stack.Screen options={{ title: headerTitle }} /><Screen><View style={styles.loading}><ActivityIndicator color={colors.accentStrong} size="large" /></View></Screen></>;
@@ -172,7 +173,7 @@ export function MediaDetailScreen() {
           {versions.length > 1 && <View style={styles.versions}>
             <Text style={styles.label}>{tx('Versions', 'Versions')}</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-              {versions.map((version) => <FilterChip active={version.legacyId === id} key={version.id} label={versionLabel(version, language)} onPress={() => { if (version.legacyId !== id) router.replace({ pathname: '/media/[kind]/[id]', params: { kind, id: version.legacyId } }); }} />)}
+              {versions.map((version, index) => <FilterChip active={version.legacyId === id} key={version.id} label={labels[index]!} onPress={() => { if (version.legacyId !== id) router.replace({ pathname: '/media/[kind]/[id]', params: { kind, id: version.legacyId } }); }} />)}
             </ScrollView>
           </View>}
         </View>
