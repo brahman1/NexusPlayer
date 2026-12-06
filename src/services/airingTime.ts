@@ -4,8 +4,9 @@ const WEEKDAYS = { fr: ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'],
 const startOfDay = (time: number) => { const day = new Date(time); day.setHours(0, 0, 0, 0); return day.getTime(); };
 const clock = (time: number) => { const date = new Date(time); return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`; };
 
-/** `En direct` while it airs, else its local time: today's `21:00`, `Demain 21:00`, then the weekday (`sam. 21:00`). */
+/** `En direct` while it airs, `Terminé` once over, else its local time: today's `21:00`, `Demain 21:00`, then the weekday (`sam. 21:00`). */
 export function airingLabel(startsAt: number, endsAt: number | null, now: number, language: 'fr' | 'en') {
+  if (endsAt !== null && endsAt <= now) return language === 'fr' ? 'Terminé' : 'Ended';
   if (startsAt <= now && (endsAt === null || endsAt > now)) return language === 'fr' ? 'En direct' : 'Live';
   const days = Math.round((startOfDay(startsAt) - startOfDay(now)) / DAY_MS);
   const time = clock(startsAt);

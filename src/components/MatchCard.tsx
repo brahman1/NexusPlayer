@@ -1,0 +1,52 @@
+import { Image } from 'expo-image';
+import { useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+
+import { useI18n } from '../i18n';
+import { airingLabel } from '../services/airingTime';
+import { airedShare } from '../services/homeFeed';
+import type { SportMatch } from '../services/sportEvents';
+import { colors, radii, spacing, typography } from '../theme/tokens';
+import { FocusableCard } from './FocusableCard';
+import { AiredBar } from './LiveNowCard';
+import { Text } from './NexusText';
+
+const textScale = Platform.isTV ? typography.tv : typography.mobile;
+
+/**
+ * A match on air or coming tonight: the channel's logo, `EN DIRECT` or its start time, the two sides
+ * on two lines, then the competition and channel. Pressing it opens the channel.
+ */
+export function MatchCard({ match, width, now, onPress, onFocus }: { match: SportMatch; width: number; now: number; onPress: () => void; onFocus?: () => void }) {
+  const { language, tx } = useI18n();
+  const [failedLogo, setFailedLogo] = useState<string | null>(null);
+  const logo = match.station.logoUrl && match.station.logoUrl !== failedLogo ? match.station.logoUrl : null;
+  const when = match.live ? tx('EN DIRECT', 'LIVE') : airingLabel(match.startsAt, match.endsAt, now, language);
+  const progress = match.live && match.endsAt ? airedShare({ startsAt: new Date(match.startsAt).toISOString(), endsAt: new Date(match.endsAt).toISOString() }, now) : null;
+  return <FocusableCard accessibilityLabel={[match.title, match.live ? tx('en direct', 'live') : when, match.detail].filter(Boolean).join(', ')} accessibilityRole="button"
+    focusKey={`match:${match.key}`} onFocus={onFocus} onPress={onPress} style={[styles.card, { width }]}>
+    <View style={[styles.art, { height: Math.round(width * 0.42) }]}>
+      {logo ? <Image accessible={false} contentFit="contain" onError={() => setFailedLogo(logo)} source={{ uri: logo }} style={styles.logo} />
+        : <Text numberOfLines={2} style={styles.channel}>{match.detail ?? match.station.name}</Text>}
+      <Text style={[styles.badge, match.live ? styles.live : styles.later]}>{when}</Text>
+    </View>
+    <View style={styles.body}>
+      <Text numberOfLines={2} style={styles.title}>{match.title}</Text>
+      {match.detail && <Text numberOfLines={1} style={styles.meta}>{match.detail}</Text>}
+      {progress !== null && <AiredBar share={progress} />}
+    </View>
+  </FocusableCard>;
+}
+
+const styles = StyleSheet.create({
+  card: { backgroundColor: colors.surface, padding: 0 },
+  art: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderTopLeftRadius: radii.md, borderTopRightRadius: radii.md, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: spacing.lg },
+  logo: { height: '58%', width: '70%' },
+  channel: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600', textAlign: 'center' },
+  badge: { borderRadius: radii.sm, fontSize: 11, fontWeight: '700', left: spacing.sm, letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: spacing.sm },
+  live: { backgroundColor: colors.live, color: colors.onAccent },
+  later: { backgroundColor: colors.background, color: colors.text },
+  body: { gap: 6, padding: spacing.md, paddingTop: 12 },
+  title: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600', minHeight: Math.round(textScale.cardTitle * 2.6) },
+  meta: { color: colors.textMuted, fontSize: textScale.meta },
+});

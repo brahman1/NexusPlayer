@@ -45,6 +45,12 @@ describe('home live rows', () => {
     expect(homeLiveRows(ranked, guide, []).fromHome).toEqual([]);
   });
 
+  it('leaves out the stations it is told to hide (event channels with nothing on)', () => {
+    const hidden = homeLiveRows(ranked, guide, ['DZ'], new Set(['bein', 'echourouk']));
+    expect(ids(hidden.sport)).toEqual(['rmc']);
+    expect(ids(hidden.onNow)).not.toContain('echourouk');
+  });
+
   it('features a programme on air, on a favorite before sport', () => {
     expect(featuredLiveTile(rows)?.station.id).toBe('bein');
     const favoriteOnAir = homeLiveRows(ranked, new Map([...guide, ['canal-algerie', onAir('Match')]]), []);

@@ -68,6 +68,31 @@ describe('search relevance', () => {
   });
 });
 
+describe('matches in search', () => {
+  const now = Date.parse('2026-12-06T19:00:00Z');
+  it('reads event channels as the match, leaves empty slots out and puts a live match before one over', () => {
+    const ranked = rankSearchResults('psg', [
+      item('channel', 'NO EVENT STREAMING NOW - | 8K EXCLUSIVE | FR: DAZN PPV 48'),
+      item('channel', 'FÜCHSE BERLIN - PSG | Thu 03 Dec 18:35 CET (NO) | 8K EXCLUSIVE | NO: TV2 PLAY PPV 8'),
+      item('channel', 'Live | PSG vs. OM | Ligue 1 | 2026-12-06 | 18:45 (GMT) | 8K EXCLUSIVE | FR: SOCCER PPV 22'),
+    ], now);
+    expect(ranked.map((result) => [result.title, result.subtitle])).toEqual([['PSG vs. OM', 'Ligue 1 · SOCCER PPV 22'], ['FÜCHSE BERLIN - PSG', 'TV2 PLAY PPV 8']]);
+    expect(ranked[0]).toMatchObject({ startsAt: '2026-12-06T18:45:00.000Z', endsAt: '2026-12-06T21:45:00.000Z' });
+    expect(airingLabel(Date.parse(ranked[1]!.startsAt!), Date.parse(ranked[1]!.endsAt!), now, 'fr')).toBe('Terminé');
+  });
+
+  it('does not say live from a state word without a time', () => {
+    const [stale] = rankSearchResults('caen', [item('channel', 'Live | Caen vs. Cannes | all | 8K EXCLUSIVE | FR: SOCCER PPV 32')], now);
+    expect(stale).toMatchObject({ title: 'Caen vs. Cannes', subtitle: 'SOCCER PPV 32' });
+    expect(stale?.startsAt).toBeUndefined();
+  });
+
+  it('finds a team on either side of a replay, the latest first', () => {
+    const ranked = rankSearchResults('psg', [item('movie', 'PSG - Lens 26.08'), item('movie', 'Bayern Munchen - PSG 26.11'), item('movie', 'Auxerre - PSG 06.12')], now);
+    expect(titles(ranked)).toEqual(['movie:Auxerre - PSG 06.12', 'movie:Bayern Munchen - PSG 26.11', 'movie:PSG - Lens 26.08']);
+  });
+});
+
 describe('airing time', () => {
   const now = new Date(2026, 11, 6, 20, 0).getTime();
   it('says on air, then the time today, tomorrow or the weekday', () => {
@@ -75,5 +100,6 @@ describe('airing time', () => {
     expect(airingLabel(new Date(2026, 11, 6, 21, 5).getTime(), null, now, 'fr')).toBe('21:05');
     expect(airingLabel(new Date(2026, 11, 7, 9, 0).getTime(), null, now, 'en')).toBe('Tomorrow 09:00');
     expect(airingLabel(new Date(2026, 11, 9, 18, 30).getTime(), null, now, 'fr')).toBe('mer. 18:30');
+    expect(airingLabel(now - 3 * 3_600_000, now - 60_000, now, 'en')).toBe('Ended');
   });
 });

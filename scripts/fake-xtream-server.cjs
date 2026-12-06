@@ -27,6 +27,11 @@ const cache = new Map(Object.entries(bodies).map(([action, body]) => [action, Bu
 // A guide like a provider's: every channel id of the catalog, from yesterday to six days ahead, written
 // as it is sent (a real one weighs hundreds of megabytes).
 const guideIds = [...new Set(data.liveStreams.map((item) => item.epg_channel_id).filter(Boolean))];
+// Sports channels show matches, named as guides name them, so the home row of matches has something to offer.
+const SPORTS_GUIDE = /SPORT|BEIN|DAZN|EQUIPE|FOOT/i;
+const FIXTURES = ['Ligue 1 : PSG - OM', 'Premier League : Arsenal - Chelsea', 'Liga : Real Madrid - FC Barcelone', 'NBA : Lakers - Celtics',
+  'Ligue des champions : Inter - Bayern Munich', 'Serie A : Juventus - AC Milan', 'Ligue 1 : Lyon - Lens', 'Top 14 : Toulouse - La Rochelle',
+  'Bundesliga : Dortmund - Leipzig', 'Ligue 1 : Monaco - Nice', 'ATP Finals : Sinner - Alcaraz', 'Premier League : Liverpool - Manchester City'];
 const xmltvTime = (time) => new Date(time).toISOString().replace(/[-:T]/g, '').slice(0, 14) + ' +0000';
 const escapeXml = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 async function sendGuide(response) {
@@ -41,7 +46,9 @@ async function sendGuide(response) {
     let parts = [];
     for (let start = first, slot = 0; start < first + 7 * day; slot++) {
       const length = [30, 45, 60, 90, 120][(index + slot) % 5] * 60 * 1000;
-      parts.push(`<programme start="${xmltvTime(start)}" stop="${xmltvTime(start + length)}" channel="${id}"><title lang="fr">Programme ${slot % 97} de ${id}</title><desc lang="fr">Résumé du programme ${slot} : une description de taille habituelle pour un guide de fournisseur, avec quelques détails.</desc><category lang="fr">Divertissement</category></programme>\n`);
+      const match = SPORTS_GUIDE.test(guideIds[index]) && length >= 90 * 60 * 1000 ? FIXTURES[(index * 7 + slot) % FIXTURES.length] : null;
+      const title = match ?? `Programme ${slot % 97} de ${id}`;
+      parts.push(`<programme start="${xmltvTime(start)}" stop="${xmltvTime(start + length)}" channel="${id}"><title lang="fr">${escapeXml(title)}</title><desc lang="fr">Résumé du programme ${slot} : une description de taille habituelle pour un guide de fournisseur, avec quelques détails.</desc><category lang="fr">${match ? 'Sport' : 'Divertissement'}</category></programme>\n`);
       start += length;
     }
     await write(parts.join(''));

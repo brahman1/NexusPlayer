@@ -4,6 +4,7 @@ import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'rea
 
 import { HomeHero, type HomeFeature } from '../components/HomeHero';
 import { LiveNowCard, slotTime } from '../components/LiveNowCard';
+import { MatchCard } from '../components/MatchCard';
 import { ChannelTile, MediaPoster } from '../components/MediaCards';
 import { ActionButton, ContentRail, EmptyState, LoadingSkeleton, PageHeader, Panel } from '../components/NexusUI';
 import { Text } from '../components/NexusText';
@@ -15,10 +16,11 @@ import { useI18n } from '../i18n';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { homeSnapshotKey, LiveCatalogRepository, staleLiveCatalog, type LiveCatalog } from '../repositories/LiveCatalogRepository';
 import { homeSnapshot } from '../storage/homeSnapshot';
-import { guideNowNext, type StationGuide } from '../repositories/LiveProgrammeRepository';
+import { guideBetween, guideNowNext, type GuideSlot, type StationGuide } from '../repositories/LiveProgrammeRepository';
 import { recommendationRepository } from '../repositories/RecommendationRepository';
 import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
 import { type ContinueWatchingItem, WatchProgressRepository } from '../repositories/WatchProgressRepository';
+import { airingLabel } from '../services/airingTime';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { localizedCountryName } from '../services/channelPresentation';
 import { contentThemeLabel, type ContentThemeId } from '../services/contentTaxonomy';
@@ -26,6 +28,7 @@ import { airedShare, featuredLiveTile, homeLiveRows, plausibleYear, type LiveTil
 import { bestLiveVariant, type LiveStation } from '../services/liveCatalog';
 import { perfMark, startupMark } from '../services/perfMarkers';
 import { localGreeting, rankLiveStations, type ViewingPreferences } from '../services/personalization';
+import { deadEventStations, sportEventStationsInSlices, tonightMatches, type SportEventStation, type SportMatch } from '../services/sportEvents';
 import { experience } from '../storage/experience';
 import { subscriptions } from '../storage/subscriptions';
 import { useSubscriptionsVersion } from '../hooks/useSubscriptions';
@@ -42,6 +45,11 @@ const textScale = Platform.isTV ? typography.tv : typography.mobile;
 const EMPTY_GUIDE: ReadonlyMap<string, StationGuide> = new Map();
 /** The catalog the home channels were last saved from: saved again only when it changes. */
 let savedFrom: LiveCatalog | null = null;
+const NO_STATIONS: ReadonlySet<string> = new Set();
+const MATCH_HOURS = 12;
+/** The provider's event channels of a catalog, read once (tens of thousands of names on a TV). */
+const eventsByCatalog = new WeakMap<LiveStation[], SportEventStation[]>();
+
 /** The viewer's channels first, without those asked to be shown less often. */
 function rankHome(stations: LiveStation[], choices: ViewingPreferences) {
   const less = new Set(experience.less());
@@ -83,6 +91,8 @@ export function HomeScreen() {
     return key ? rankHome(homeSnapshot.read(key), choices) : [];
   });
   const [guide, setGuide] = useState(EMPTY_GUIDE);
+  const [matches, setMatches] = useState<SportMatch[]>([]);
+  const [hiddenEvents, setHiddenEvents] = useState(NO_STATIONS);
   const [clock, setClock] = useState(() => Date.now());
   const [focused, setFocused] = useState<HomeFeature | null>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -104,16 +114,32 @@ export function HomeScreen() {
     }).catch(() => undefined);
     return () => { active = false; };
   }, [generation]));
-  // The guide is read again every minute: programmes end, the progress bars move.
+  // The guide is read again every minute: programmes end, the progress bars move, matches start.
+  const countries = choices.countries;
   useFocusEffect(useCallback(() => {
     let active = true;
+    let events = eventsByCatalog.get(stations) ?? null;
+    let schedule: ReadonlyMap<string, readonly GuideSlot[]> = new Map();
+    const sports = stations.filter((station) => station.theme === 'sports').slice(0, 120);
+    const showEvents = () => {
+      if (!active) return;
+      const now = Date.now();
+      if (events) { const found = events; setHiddenEvents((current) => { const dead = deadEventStations(found, now); return dead.size === current.size && [...dead].every((id) => current.has(id)) ? current : dead; }); }
+      setMatches(tonightMatches(events ?? [], sports, schedule, now, countries, 18, MATCH_HOURS));
+    };
     const refresh = () => {
       const at = new Date();
       void guideNowNext(stations, at).then((found) => { if (active) { setGuide(found); setClock(at.getTime()); } }).catch(() => undefined);
+      void guideBetween(sports, at, new Date(at.getTime() + MATCH_HOURS * 3_600_000)).then((found) => { schedule = found; showEvents(); }).catch(() => undefined);
     };
+    // Read between frames after the rows are shown: the home answers the remote meanwhile.
+    if (!events) void sportEventStationsInSlices(stations, Date.now(), () => active).then((found) => {
+      if (!found) return;
+      eventsByCatalog.set(stations, found); events = found; showEvents();
+    }).catch(() => undefined);
     refresh(); const timer = setInterval(refresh, 60_000);
     return () => { active = false; clearInterval(timer); };
-  }, [stations]));
+  }, [stations, countries]));
   const hasPersonalization = preferences.getPreferredCountries().length + preferences.getPreferredLanguages().length + preferences.getPreferredThemes().length > 0;
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -182,6 +208,13 @@ export function HomeScreen() {
     primary: kind === 'movie' ? { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => router.push({ pathname: '/watch/movie/[id]', params: { id: item.id } }) } : { label: tx('Voir les épisodes', 'See episodes'), icon: 'albums-outline', onPress: () => openMedia(kind, item.id) },
     secondary: kind === 'movie' ? { label: tx('Plus d’infos', 'More info'), icon: 'information-circle-outline', onPress: () => openMedia(kind, item.id) } : undefined,
   });
+  const matchFeature = (match: SportMatch): HomeFeature => ({
+    key: `match:${match.key}`, live: match.live, logoUrl: match.station.logoUrl,
+    eyebrow: [tx('MATCH', 'MATCH'), match.detail].filter(Boolean).join(' · '), title: match.title,
+    meta: [match.live ? tx('En direct', 'Live') : airingLabel(match.startsAt, match.endsAt, clock, language === 'fr' ? 'fr' : 'en'), match.station.name].filter((part, at) => at === 0 || part !== match.detail),
+    progress: match.live && match.endsAt ? airedShare({ startsAt: new Date(match.startsAt).toISOString(), endsAt: new Date(match.endsAt).toISOString() }, clock) : undefined,
+    primary: { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => playStation(match.station) },
+  });
   const resumeFeature = (item: ContinueWatchingItem): HomeFeature => ({
     key: `resume:${item.mediaKind}:${item.mediaId}`, eyebrow: item.newEpisode ? tx('NOUVEL ÉPISODE', 'NEW EPISODE') : item.upNext ? tx('ÉPISODE SUIVANT', 'NEXT EPISODE') : tx('REPRENDRE', 'RESUME'),
     title: item.title, meta: item.subtitle ? [item.subtitle] : [], imageUrl: item.imageUrl,
@@ -196,7 +229,7 @@ export function HomeScreen() {
 
   const hasStations = stations.length > 0;
   useEffect(() => { if (hasStations) startupMark('home-live'); }, [hasStations]);
-  const rows = homeLiveRows(stations, guide, choices.countries);
+  const rows = homeLiveRows(stations, guide, choices.countries, hiddenEvents);
   const featuredTile = featuredLiveTile(rows);
   const firstWithArt = featuredMovies.find((item) => item.posterUrl || item.backdropUrl);
   const initial: HomeFeature | null = featuredTile ? liveFeature(featuredTile)
@@ -241,6 +274,8 @@ export function HomeScreen() {
         {stations.length === 0 && fallbackChannels.length > 0 && <ContentRail data={fallbackChannels} keyExtractor={(item) => item.id} renderItem={({ item, index }) => <ChannelTile autoFocus={Platform.isTV && index === 0} channel={item} onPress={() => play(item)} />} title={tx('Vos chaînes', 'Your channels')} />}
         {continueWatching.length > 0 && <ContentRail data={continueWatching} keyExtractor={(item) => `${item.mediaKind}:${item.mediaId}`} renderItem={({ item }) => <WideCard badge={item.newEpisode ? tx('Nouvel épisode', 'New episode') : item.upNext ? tx('Épisode suivant', 'Next episode') : null} imageUrl={item.imageUrl} onFocus={feature(resumeFeature(item))} onPress={() => resume(item)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined} subtitle={item.upNext ? item.subtitle : `${item.subtitle ? `${item.subtitle} · ` : ''}${tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}`} title={item.title} />} title={tx('Reprendre', 'Continue watching')} />}
         {!hasPersonalization && <Panel style={styles.welcomePanel}><View style={styles.welcomeCopy}><Text style={styles.welcomeTitle}>{tx('Créez votre univers en moins d’une minute', 'Build your world in under a minute')}</Text><Text style={styles.notice}>{tx('Choisissez vos sports, genres, langues et pays : l’accueil met en avant leurs chaînes et leurs programmes.', 'Choose your sports, genres, languages and countries: home puts their channels and programmes first.')}</Text></View><ActionButton icon="sparkles-outline" label={tx('Personnaliser', 'Personalize')} onPress={() => router.push('/(tabs)/content-preferences' as Href)} /></Panel>}
+        {matches.length > 0 && <ContentRail data={matches} keyExtractor={(item) => item.key} subtitle={matches.some((item) => item.live) ? tx('En direct d’abord, puis les prochaines heures', 'Live first, then the next hours') : tx('Dans les prochaines heures', 'In the next hours')}
+          renderItem={({ item }) => <MatchCard match={item} now={clock} onFocus={feature(matchFeature(item))} onPress={() => playStation(item.station)} width={cardWidth} />} title={tx('Matchs en direct et ce soir', 'Live and upcoming matches')} />}
         {liveRow(rows.sport, tx('Sport en direct', 'Live sport'))}
         {liveRow(rows.mine, tx('Mes chaînes', 'My channels'))}
         {liveRow(rows.fromHome, countryNames.length ? tx(`Chaînes : ${countryNames.join(', ')}`, `Channels: ${countryNames.join(', ')}`) : tx('Chaînes de vos pays', 'Channels from your countries'))}

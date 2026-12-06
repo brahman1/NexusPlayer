@@ -1,12 +1,14 @@
 import type { SearchResult } from '../repositories/DiscoveryRepository';
 import { SEARCH_STOP_WORDS, titleKey } from '../repositories/searchIndex';
+import { EVENT_MS, isMatchTitle, matchSides, mayBeSportEvent, readSportEvent, sportTiming } from './sportEvents';
 
 /**
  * Relevance of search results, from what the viewer typed and what they watch.
  * Title first: the exact title, then a title that starts with the typed words, then titles carrying
  * them; a result found only through a source name or the genre asked for comes after. Among equals:
  * favorites, what was watched, titles many sources carry, the viewer's languages and countries, and a
- * channel before a film. A programme on air now, or starting soon, comes before later ones.
+ * channel before a film. A programme on air now, or starting soon, comes before later ones; so does a
+ * match on one of the provider's event channels, while one over goes last and an empty slot is left out.
  */
 
 /** What ranks a result besides its title. */
@@ -26,6 +28,7 @@ export type SearchCandidateResult = SearchResult & { signals?: SearchSignals };
 export const SEARCH_GROUP_SIZE: Readonly<Record<SearchResult['kind'], number>> = { channel: 20, programme: 20, movie: 40, series: 30, episode: 20 };
 
 const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 const unplussed = (word: string) => word.replace(/\+$/, '');
 const titleWords = (text: string) => titleKey(text).split(' ').filter(Boolean);
 const withoutStopWords = (words: string[]) => {
@@ -74,9 +77,9 @@ export function titleMatch(query: string, title: string) {
   return best;
 }
 
-function score(item: SearchCandidateResult, query: string, now: number) {
+function score(item: SearchCandidateResult, match: number, now: number) {
   const signals = item.signals ?? {};
-  let value = titleMatch(query, item.title) || (signals.intentOnly ? 40 : 30);
+  let value = match || (signals.intentOnly ? 40 : 30);
   if (signals.copies && signals.copies > 1) value += Math.min(20, 5 * Math.log2(signals.copies));
   if (signals.favorite) value += 30;
   if (signals.watched) value += 20;
@@ -89,6 +92,36 @@ function score(item: SearchCandidateResult, query: string, now: number) {
     else if (starts - now <= 12 * HOUR_MS) value += 6;
   }
   return value;
+}
+
+type SportReading = { item: SearchCandidateResult; bonus: number; sides: string[] };
+/**
+ * A provider's event channel (`Live | PSG vs. OM | Ligue 1 | … | FR: SOCCER PPV 22`) read as the match:
+ * its title, competition and channel, and when it airs so the screen says `En direct`, `21:00` or
+ * `Terminé`; a dated replay (`Auxerre - PSG 06.12`) is worth more when recent. `null` for an empty slot.
+ */
+function sportReading(item: SearchCandidateResult, now: number): SportReading | null {
+  if ((item.kind !== 'channel' && item.kind !== 'movie') || !mayBeSportEvent(item.title)) return { item, bonus: 0, sides: [] };
+  const event = readSportEvent(item.title, now);
+  if (item.kind === 'movie') {
+    if (event.at === null || !isMatchTitle(event.title)) return { item, bonus: 0, sides: [] };
+    const age = now - event.at;
+    return { item, bonus: age < -DAY_MS ? 0 : age <= 3 * DAY_MS ? 20 : age <= 14 * DAY_MS ? 12 : 0, sides: matchSides(event.title) };
+  }
+  if (event.status === null && event.at === null) return { item, bonus: 0, sides: [] };
+  const timing = sportTiming(event, now);
+  if (timing === 'empty') return null;
+  const sure = event.at !== null && event.exact ? event.at : null;
+  // Without a sure time, only `Terminé` is said: a `Live` written without one may be hours old (the
+  // playlist is read at each synchronization), and an event over does not come back.
+  const startsAt = sure ?? (timing === 'over' ? now - 1 : null);
+  const endsAt = sure !== null ? sure + EVENT_MS : timing === 'over' ? now - 1 : null;
+  const read: SearchCandidateResult = { ...item, title: event.title,
+    subtitle: [event.competition, event.channel, item.subtitle].filter(Boolean).join(' · ') || item.subtitle,
+    ...(startsAt !== null ? { startsAt: new Date(startsAt).toISOString(), endsAt: endsAt !== null ? new Date(endsAt).toISOString() : undefined } : {}) };
+  const bonus = timing === 'over' ? -40 : sure === null ? (timing === 'unknown' ? 0 : 5)
+    : timing === 'live' ? 30 : sure - now > 12 * HOUR_MS ? 5 : 20;
+  return { item: read, bonus, sides: matchSides(event.title) };
 }
 
 /**
@@ -104,8 +137,14 @@ export function rankSearchResults(query: string, items: readonly SearchCandidate
     .map((item) => titleWords(item.title).map(unplussed));
   const namedAfterWork = (item: SearchCandidateResult) => item.kind === 'channel' && works.length > 0
     && works.some((work) => { const name = titleWords(item.title).map(unplussed); return name.length <= work.length && name.every((word, at) => work[at] === word); });
-  const scored = items.map((item, index) => ({ item, index, value: score(item, query, now) - (namedAfterWork(item) ? 20 : 0) }))
-    .sort((a, b) => b.value - a.value || a.index - b.index);
+  const scored = items.flatMap((original, index) => {
+    const reading = sportReading(original, now);
+    if (!reading) return [];
+    const { item, bonus, sides } = reading;
+    // A team typed matches a match whichever side it plays (`psg` → `Auxerre - PSG`), as a title starting with it.
+    const match = Math.max(titleMatch(query, item.title), ...sides.map((side) => Math.min(85, titleMatch(query, side))));
+    return [{ item, index, value: score(item, match, now) + bonus - (namedAfterWork(item) ? 20 : 0) }];
+  }).sort((a, b) => b.value - a.value || a.index - b.index);
   const series = new Set(items.filter((item) => item.kind === 'series' && item.signals?.canonical).map((item) => item.signals!.canonical!));
   const channels = new Set<string>(), counts = new Map<SearchResult['kind'], number>(), kept: SearchResult[] = [];
   for (const { item } of scored) {

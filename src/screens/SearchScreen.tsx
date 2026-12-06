@@ -149,8 +149,8 @@ function ResultTile({ autoFocus, item, now, onPress, width }: { autoFocus?: bool
   const { language, tx } = useI18n();
   const [failed, setFailed] = useState(false);
   const icon = item.kind === 'programme' ? 'calendar-outline' : item.kind === 'episode' ? 'albums-outline' : 'tv-outline';
-  // A programme says when it airs, then on which channel: `En direct · TF1`, `Demain 21:00 · beIN SPORTS 1`.
-  const airing = item.kind === 'programme' && item.startsAt ? airingLabel(Date.parse(item.startsAt), item.endsAt ? Date.parse(item.endsAt) : null, now, language) : null;
+  // A programme or a match says when it airs, then on which channel: `En direct · TF1`, `Demain 21:00 · beIN SPORTS 1`.
+  const airing = item.startsAt ? airingLabel(Date.parse(item.startsAt), item.endsAt ? Date.parse(item.endsAt) : null, now, language) : null;
   const detail = airing ? [airing, item.subtitle].filter(Boolean).join(' · ')
     : item.subtitle ?? (item.kind === 'channel' ? tx('Chaîne en direct', 'Live channel') : item.kind === 'programme' ? tx('Dans le guide', 'In the guide') : null);
   return <FocusableCard accessibilityLabel={[item.title, detail].filter(Boolean).join(', ')} accessibilityRole="button" autoFocus={autoFocus} focusKey={`search:${item.kind}:${item.id}`} onPress={onPress} style={[styles.tile, { width }]}>

@@ -16,14 +16,17 @@ export type HomeLiveRows = {
 };
 
 const ROW = 18;
+const NONE: ReadonlySet<string> = new Set();
 
 /**
  * Builds the live rows of the home screen from stations already ranked for the user (favorites,
  * languages, interests, habits, countries) and the guide. The ranking is kept inside each group.
+ * `hidden` stations are left out: the provider's event channels with nothing on (`NO EVENT STREAMING`)
+ * or whose match is over.
  */
-export function homeLiveRows(ranked: LiveStation[], guide: ReadonlyMap<string, StationGuide>, countries: readonly string[], size = ROW): HomeLiveRows {
+export function homeLiveRows(ranked: LiveStation[], guide: ReadonlyMap<string, StationGuide>, countries: readonly string[], hidden = NONE, size = ROW): HomeLiveRows {
   const tile = (station: LiveStation): LiveTile => ({ station, now: guide.get(station.id)?.now ?? null, next: guide.get(station.id)?.next ?? null });
-  const tiles = ranked.map(tile);
+  const tiles = (hidden.size ? ranked.filter((station) => !hidden.has(station.id)) : ranked).map(tile);
   const onAir = (item: LiveTile) => item.now !== null;
   const favorites = tiles.filter((item) => item.station.isFavorite);
   const rest = tiles.filter((item) => !item.station.isFavorite);
