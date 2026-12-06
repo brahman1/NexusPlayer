@@ -33,8 +33,9 @@ export type HomeFeature = {
 };
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
-// Fixed on TV: the rows under it must not move when the featured item changes.
-export const HERO_HEIGHT = Platform.isTV ? 310 : 380;
+// Fixed on TV: the rows under it must not move when the featured item changes. On a 540 dp high
+// Android TV it leaves room for one row of the tallest cards (`Reprendre`, 203 dp), focused.
+export const HERO_HEIGHT = Platform.isTV ? 280 : 380;
 
 /**
  * The featured item: it changes only when the user moves to another card (never on a timer), with a
@@ -111,7 +112,8 @@ const styles = StyleSheet.create({
   logoCard: { alignItems: 'center', backgroundColor: colors.surfaceRaised, justifyContent: 'center' },
   logo: { height: '60%', width: '70%' },
   // Narrow enough to stay clear of the artwork on the right.
-  copy: { gap: 10, maxWidth: Platform.isTV ? 520 : 600, paddingBottom: spacing.md, paddingRight: spacing.xl, paddingTop: spacing.lg },
+  // Tighter on TV: a two-line title with its time and what follows keeps its badge off the top edge.
+  copy: { gap: Platform.isTV ? 7 : 10, maxWidth: Platform.isTV ? 520 : 600, paddingBottom: Platform.isTV ? spacing.sm : spacing.md, paddingRight: spacing.xl, paddingTop: spacing.lg },
   eyebrowRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
   live: { backgroundColor: colors.live, borderRadius: radii.sm, color: colors.onAccent, fontSize: textScale.badge, fontWeight: '700', letterSpacing: 0.7, overflow: 'hidden', paddingHorizontal: 7, paddingVertical: 3 },
   liveCompact: { fontSize: textScale.badge },

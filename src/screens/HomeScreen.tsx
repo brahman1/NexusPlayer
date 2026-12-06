@@ -12,6 +12,7 @@ import { Text } from '../components/NexusText';
 import { Screen } from '../components/Screen';
 import { SearchShortcut } from '../components/SearchShortcut';
 import { WideCard } from '../components/Showcase';
+import { RevealProvider, RevealRow, useFocusReveal } from '../hooks/useFocusReveal';
 import { useViewingConnection } from '../hooks/useViewingConnection';
 import { useI18n } from '../i18n';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
@@ -107,6 +108,9 @@ export function HomeScreen() {
   const { confirm, dialog } = useConfirm();
   const [focused, setFocused] = useState<HomeFeature | null>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rowsList = useRef<ScrollView>(null);
+  // No margin: the focused row's name comes right under the featured area, its cards whole below.
+  const { anchor, reveal } = useFocusReveal(rowsList, 0);
   useEffect(() => subscribeCatalogInvalidation(() => setGeneration((value) => value + 1)), []);
   useEffect(() => () => { if (focusTimer.current) clearTimeout(focusTimer.current); }, []);
   useFocusEffect(useCallback(() => {
@@ -225,6 +229,10 @@ export function HomeScreen() {
     primary: kind === 'movie' ? { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => router.push({ pathname: '/watch/movie/[id]', params: { id: item.id } }) } : { label: tx('Voir les épisodes', 'See episodes'), icon: 'albums-outline', onPress: () => openMedia(kind, item.id) },
     secondary: kind === 'movie' ? { label: tx('Plus d’infos', 'More info'), icon: 'information-circle-outline', onPress: () => openMedia(kind, item.id) } : undefined,
   });
+  const sagaFeature = (saga: SagaCard): HomeFeature => ({
+    ...mediaFeature('movie', saga.movie, tx(`SAGA · ${saga.films} FILMS`, `SAGA · ${saga.films} MOVIES`)), title: saga.name,
+    meta: [tx(`À voir : ${saga.movie.name}`, `Up next: ${saga.movie.name}`), plausibleYear(saga.movie.releaseYear)].filter((part): part is string | number => Boolean(part)).map(String),
+  });
   const matchFeature = (match: SportMatch): HomeFeature => ({
     key: `match:${match.key}`, live: match.live, logoUrl: match.station.logoUrl,
     eyebrow: [tx('MATCH', 'MATCH'), match.detail].filter(Boolean).join(' · '), title: match.title,
@@ -265,7 +273,14 @@ export function HomeScreen() {
   const show = (key: HomeRow) => shownRows.has(key);
   const countryNames = choices.countries.slice(0, 2).map((code) => localizedCountryName(code, language));
   const cardWidth = compact ? 160 : Platform.isTV ? layout.tvCard.medium + 24 : 240;
-  const posterWidth = compact ? 132 : Platform.isTV ? 140 : 168;
+  // On TV the featured item stays at the top while the rows scroll under it: it follows the focus, so
+  // it has to stay in sight. Touch screens scroll it away with the rest.
+  const pinned = Platform.isTV && !loading && playlists.length > 0 && hero !== null;
+  // Under it, 260 of the screen's 540 points are left for a row's name and its cards: a poster with its title and year (258) never fit,
+  // and its bottom stayed cut. The featured item already says the focused title, its year and rating:
+  // posters go without a caption there, a little narrower, so a row comes in whole with its name.
+  const captions = !pinned;
+  const posterWidth = compact ? 132 : Platform.isTV ? (pinned ? 120 : 140) : 168;
   const gutter = compact ? 20 : spacing.xl;
   // A long press on a channel offers to see it less often: it leaves the home screen at once.
   const lessOften = (station: LiveStation) => confirm({
@@ -284,11 +299,8 @@ export function HomeScreen() {
     renderItem={({ item }) => <LiveNowCard now={clock} onFocus={feature(liveFeature(item))} onLongPress={() => lessOften(item.station)} onPress={() => playStation(item.station)} tile={item} width={cardWidth} />} title={title} />;
   const posterRow = (kind: 'movie' | 'series', items: (Movie | Series)[], title: string, eyebrow: string, badge?: string, subtitle?: string) => items.length > 0 && <ContentRail data={items} keyExtractor={(item) => item.id} subtitle={subtitle}
     renderItem={({ item }) => <MediaPoster badge={badge ?? item.genre?.split(/[,/]/)[0]?.trim()} imageUrl={item.posterUrl} meta={[plausibleYear(item.releaseYear), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter(Boolean).join(' · ')}
-      onFocus={feature(mediaFeature(kind, item, eyebrow))} onPress={() => openMedia(kind, item.id)} title={item.name} width={posterWidth} />} title={title} />;
+      caption={captions} onFocus={feature(mediaFeature(kind, item, eyebrow))} onPress={() => openMedia(kind, item.id)} title={item.name} width={posterWidth} />} title={title} />;
 
-  // On TV the featured item stays at the top while the rows scroll under it: it follows the focus, so
-  // it has to stay in sight. Touch screens scroll it away with the rest.
-  const pinned = Platform.isTV && !loading && playlists.length > 0 && hero !== null;
   // An expired subscription, or one ending within a week, is said on the home screen: the viewer rarely knows the date.
   const ending = subscriptionNeedingAttention(playlists.filter((item) => item.sourceKind === 'xtream').flatMap((item) => {
     const status = subscriptions.get(item.id);
@@ -299,7 +311,9 @@ export function HomeScreen() {
   return <Screen navigation>
     {dialog}
     {pinned && <HomeHero autoFocus feature={hero} inset={gutter} />}
-    <ScrollView contentContainerStyle={[styles.container, { padding: gutter }, pinned && styles.pinnedRows]}>
+    <RevealProvider value={pinned ? reveal : null}><ScrollView contentContainerStyle={[styles.container, { padding: gutter }, pinned && styles.pinnedRows]} ref={rowsList}>
+    {/* Where the rows start, for the row taking the focus to come in whole (out of the flow: no gap). */}
+    <View pointerEvents="none" ref={anchor} style={styles.anchor} />
     {loading ? <><PageHeader title={localGreeting(language)} action={<SearchShortcut />} /><LoadingSkeleton rows={5} /></>
       : playlists.length === 0 ? <><PageHeader eyebrow="NEXUSPLAYER" title={localGreeting(language)} subtitle={tx('Vos programmes. Vos langues. Votre moment.', 'Your shows. Your languages. Your moment.')} action={<SearchShortcut />} />
         <EmptyState icon="add-circle-outline" title={tx('Ajoutez votre abonnement', 'Add your subscription')} detail={tx('Collez le lien ou le message reçu de votre fournisseur : vos chaînes sont prêtes en quelques secondes, les films et séries suivent.', 'Paste the link or message from your provider: your channels are ready in seconds, movies and series follow.')} action={<ActionButton autoFocus icon="add" label={tx('Ajouter mon abonnement', 'Add my subscription')} onPress={() => router.push('/add-playlist')} />} /></>
@@ -312,7 +326,8 @@ export function HomeScreen() {
         {show('onNow') && liveRow(rows.onNow, tx('En direct maintenant', 'On now'), rows.onNow.some((item) => item.routine) ? tx('Vos habitudes à cette heure d’abord', 'What you usually watch at this time first') : rows.onNow.some((item) => item.station.isFavorite) ? tx('Vos favoris d’abord', 'Your favorites first') : null)}
         {show('channels') && <ContentRail data={fallbackChannels} keyExtractor={(item) => item.id} renderItem={({ item, index }) => <ChannelTile autoFocus={Platform.isTV && index === 0} channel={item} onPress={() => play(item)} />} title={tx('Vos chaînes', 'Your channels')} />}
         {show('resume') && <ContentRail data={continueWatching} keyExtractor={(item) => `${item.mediaKind}:${item.mediaId}`} renderItem={({ item }) => <WideCard badge={item.newEpisode ? tx('Nouvel épisode', 'New episode') : item.upNext ? tx('Épisode suivant', 'Next episode') : null} imageUrl={item.imageUrl} onFocus={feature(resumeFeature(item))} onPress={() => resume(item)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined} subtitle={item.upNext ? item.subtitle : `${item.subtitle ? `${item.subtitle} · ` : ''}${tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}`} title={item.title} />} title={tx('Reprendre', 'Continue watching')} />}
-        {!hasPersonalization && <Panel style={styles.welcomePanel}><View style={styles.welcomeCopy}><Text style={styles.welcomeTitle}>{tx('Créez votre univers en moins d’une minute', 'Build your world in under a minute')}</Text><Text style={styles.notice}>{tx('Choisissez vos sports, genres, langues et pays : l’accueil met en avant leurs chaînes et leurs programmes.', 'Choose your sports, genres, languages and countries: home puts their channels and programmes first.')}</Text></View><ActionButton icon="sparkles-outline" label={tx('Personnaliser', 'Personalize')} onPress={() => router.push('/(tabs)/content-preferences' as Href)} /></Panel>}
+        {/* Comes in whole like a row: else its button lands on the bottom edge, its text cut. */}
+        {!hasPersonalization && <RevealRow><Panel style={styles.welcomePanel}><View style={styles.welcomeCopy}><Text style={styles.welcomeTitle}>{tx('Créez votre univers en moins d’une minute', 'Build your world in under a minute')}</Text><Text style={styles.notice}>{tx('Choisissez vos sports, genres, langues et pays : l’accueil met en avant leurs chaînes et leurs programmes.', 'Choose your sports, genres, languages and countries: home puts their channels and programmes first.')}</Text></View><ActionButton icon="sparkles-outline" label={tx('Personnaliser', 'Personalize')} onPress={() => router.push('/(tabs)/content-preferences' as Href)} /></Panel></RevealRow>}
         {show('matches') && <ContentRail data={matches} keyExtractor={(item) => item.key} subtitle={matches.some((item) => item.live) ? tx('En direct d’abord, puis les prochaines heures', 'Live first, then the next hours') : tx('Dans les prochaines heures', 'In the next hours')}
           renderItem={({ item }) => <MatchCard match={item} now={clock} onFocus={feature(matchFeature(item))} onPress={() => playStation(item.station)} width={cardWidth} />} title={tx('Matchs en direct et ce soir', 'Live and upcoming matches')} />}
         {show('sport') && liveRow(rows.sport, tx('Sport en direct', 'Live sport'))}
@@ -321,19 +336,21 @@ export function HomeScreen() {
         {show('moviesForYou') && posterRow('movie', suggestedMovies, tx('Films pour vous', 'Movies for you'), tx('FILM · POUR VOUS', 'MOVIE · FOR YOU'))}
         {show('seriesForYou') && posterRow('series', suggestedSeries, tx('Séries pour vous', 'Series for you'), tx('SÉRIE · POUR VOUS', 'SERIES · FOR YOU'))}
         {because && show('because') && posterRow(because.kind, because.items, tx(`Parce que vous avez regardé « ${because.title} »`, `Because you watched “${because.title}”`), tx('DANS LA MÊME VEINE', 'MORE LIKE THIS'))}
-        {/* The card says the saga; the featured area says the film it opens. */}
+        {/* The card and the featured area say the saga; the featured area also says the film it opens. */}
         {show('sagas') && <ContentRail data={sagas} keyExtractor={(item) => item.movie.id} subtitle={tx('Chaque saga reprend au premier film non vu', 'Each saga starts at the first film not seen yet')}
-          renderItem={({ item }) => <MediaPoster badge={tx('Saga', 'Saga')} imageUrl={item.movie.posterUrl} meta={tx(`${item.films} films`, `${item.films} movies`)}
-            onFocus={feature(mediaFeature('movie', item.movie, `SAGA · ${item.name.toLocaleUpperCase()}`))} onPress={() => openMedia('movie', item.movie.id)} title={item.name} width={posterWidth} />} title={tx('Sagas', 'Sagas')} />}
+          renderItem={({ item }) => <MediaPoster badge={tx('Saga', 'Saga')} caption={captions} imageUrl={item.movie.posterUrl} meta={tx(`${item.films} films`, `${item.films} movies`)}
+            onFocus={feature(sagaFeature(item))} onPress={() => openMedia('movie', item.movie.id)} title={item.name} width={posterWidth} />} title={tx('Sagas', 'Sagas')} />}
         {show('moviesFeatured') && posterRow('movie', featuredMovies, tx('Films à l’affiche', 'Movies now showing'), tx('FILM · À L’AFFICHE', 'MOVIE · NOW SHOWING'))}
         {show('seriesFeatured') && posterRow('series', featuredSeries, tx('Séries à découvrir', 'Series to discover'), tx('SÉRIE · À DÉCOUVRIR', 'SERIES · TO DISCOVER'))}
       </>}
-  </ScrollView></Screen>;
+  </ScrollView></RevealProvider></Screen>;
 }
 
 const styles = StyleSheet.create({
   container: { gap: spacing.xl, paddingBottom: 96 },
-  pinnedRows: { paddingTop: spacing.sm },
+  // No room below the last row: Down there scrolled into it and hid the row's name and the top of its posters.
+  pinnedRows: { paddingBottom: spacing.sm, paddingTop: spacing.sm },
+  anchor: { height: 0, left: 0, position: 'absolute', top: 0, width: 0 },
   topBar: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between' },
   greeting: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700', letterSpacing: -0.4 },
   notice: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 23, marginTop: spacing.sm },

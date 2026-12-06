@@ -17,7 +17,7 @@ const RevealContext = createContext<Reveal | null>(null);
  * `RevealProvider value={reveal}`, and each `RevealRow` (and every `ContentRail`) reveals itself.
  * Phones scroll by touch, so this does nothing there.
  */
-export function useFocusReveal(list: RefObject<Scrollable | null>, margin = spacing.sm) {
+export function useFocusReveal(list: RefObject<Scrollable | null>, margin: number = spacing.sm) {
   const anchor = useRef<View>(null);
   const [reveal] = useState<Reveal | null>(() => Platform.isTV ? (row: View) => {
     const top = anchor.current;
