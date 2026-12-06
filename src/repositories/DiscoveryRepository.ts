@@ -34,7 +34,9 @@ export async function withArtwork(db: Lookup, results: SearchResult[]): Promise<
   const guideIds = [...new Set(results.filter((result) => result.kind === 'programme' && result.subtitle).map((result) => result.subtitle!))];
   const [movies, series, channels, airing] = await Promise.all([
     images('movies', 'poster_url', ids('movie')), images('series', 'poster_url', ids('series')), images('channels', 'logo_url', ids('channel')),
-    guideIds.length ? db.getAllAsync<{ tvgId: string; id: string; name: string; logo: string | null }>(`SELECT tvg_id AS tvgId, MIN(id) AS id, name, logo_url AS logo FROM channels WHERE tvg_id IN (${marks(guideIds)}) GROUP BY tvg_id`, ...guideIds) : Promise.resolve([]),
+    // Through the (source, guide id) index: by guide id alone SQLite reads every channel, over a second on a TV.
+    guideIds.length ? db.getAllAsync<{ tvgId: string; id: string; name: string; logo: string | null }>(`SELECT tvg_id AS tvgId, MIN(id) AS id, name, logo_url AS logo FROM channels
+      WHERE playlist_id IN (SELECT id FROM playlists) AND tvg_id IN (${marks(guideIds)}) GROUP BY tvg_id`, ...guideIds) : Promise.resolve([]),
   ]);
   const stations = new Map(airing.map((row) => [row.tvgId, row]));
   return results.map((result) => {

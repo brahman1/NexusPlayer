@@ -61,6 +61,24 @@ const NO_SEARCH_VIEWER: SearchViewer = { languages: [], countries: [] };
 export type SearchCandidate = { id: string; canonical: string; parent: string | null; kind: 'channel' | 'movie' | 'series' | 'episode'; title: string;
   subtitle: string | null; country: string | null; copies: number; preferred: number; favorite: number; watched: number; intentOnly?: boolean };
 let joinedTitles = false;
+/**
+ * Identities the viewer marked as favorite or watched (directly, or through one of their sources). They
+ * are few: read once per search from the small tables, instead of opening every source of every
+ * candidate, which costs hundreds of scattered reads on a TV's storage.
+ */
+async function viewerMarks(db: DB) {
+  const ids = async (sql: string) => new Set((await db.getAllAsync<{ id: string }>(sql)).map(row => row.id));
+  const [favorites, watched] = await Promise.all([
+    ids(`SELECT canonical_id AS id FROM canonical_user_state WHERE is_favorite=1
+      UNION SELECT a.canonical_id FROM channels ch CROSS JOIN aggregation_sources a ON a.legacy_kind='channel' AND a.legacy_id=ch.id WHERE ch.is_favorite=1
+      UNION SELECT a.canonical_id FROM movies mv CROSS JOIN aggregation_sources a ON a.legacy_kind='movie' AND a.legacy_id=mv.id WHERE mv.is_favorite=1
+      UNION SELECT a.canonical_id FROM series se CROSS JOIN aggregation_sources a ON a.legacy_kind='series' AND a.legacy_id=se.id WHERE se.is_favorite=1`),
+    ids(`SELECT canonical_id AS id FROM canonical_user_state WHERE progress_updated_at IS NOT NULL
+      UNION SELECT a.canonical_id FROM watch_history h CROSS JOIN aggregation_sources a ON a.legacy_kind IN('channel','movie','series','episode') AND a.legacy_id=h.media_id
+      UNION SELECT a.canonical_id FROM watch_history h CROSS JOIN episodes e ON e.id=h.media_id CROSS JOIN aggregation_sources a ON a.legacy_kind='series' AND a.legacy_id=e.series_id`),
+  ]);
+  return { favorites, watched };
+}
 /** The index of titles without spaces is built in the background (`ensureCatalogIndexes`): without it, that reading would scan every title. */
 async function joinedTitleIndexReady(db: DB) {
   if (!joinedTitles) joinedTitles = Boolean(await db.getFirstAsync<{ found: number }>("SELECT 1 AS found FROM sqlite_master WHERE type='index' AND name=?", JOINED_TITLE_INDEX).catch(() => null));
@@ -1015,6 +1033,7 @@ export class AggregationRepository {
    */
   async search(query: string, viewer: SearchViewer = NO_SEARCH_VIEWER): Promise<SearchCandidate[]> {
     const db = await getDatabase();
+    const marks = viewerMarks(db);
     const intent = parseContentSearchIntent(query);
     // Word index when built (typed words start words of the title or of a source name), else a scan.
     const indexed = await searchIndexReady(db);
@@ -1026,18 +1045,12 @@ export class AggregationRepository {
     });
     const terms = (sql: string, params: Bind[]) => ({ sql: `SELECT canonical_id,search_key FROM search_terms WHERE ${sql}`, params });
     const read = async (m: { sql: string; params: Bind[] }, tier: { sql: string; params: Bind[] }, clauses: string[], params: Bind[]) => {
-      const once = (limited: boolean) => db.getAllAsync<SearchCandidate & { seen: number }>(`WITH m(id,key) AS (${m.sql}),
+      const once = (limited: boolean) => db.getAllAsync<Omit<SearchCandidate, 'favorite' | 'watched'> & { seen: number }>(`WITH m(id,key) AS (${m.sql}),
         top(id,tier,preferred,len) AS (SELECT id,${tier.sql},${preferred},length(key) FROM m ORDER BY 2,3 DESC,4,key,id${limited ? ` LIMIT ${SEARCH_PREFILTER}` : ''})
         SELECT s.legacy_id AS id,c.id AS canonical,c.parent_id AS parent,CASE WHEN c.kind IN('live','unresolved') THEN 'channel' ELSE c.kind END AS kind,c.title AS title,
         CASE WHEN c.kind='episode' AND c.season_number>=0 AND c.episode_number>0 THEN 'S'||c.season_number||' E'||c.episode_number ELSE NULL END AS subtitle,
         json_extract(s.normalized_json,'$.country') AS country,c.preferred AS preferred,
         (SELECT COUNT(*) FROM aggregation_sources a WHERE a.canonical_id=c.id AND a.available=1) AS copies,
-        EXISTS(SELECT 1 FROM canonical_user_state u WHERE u.canonical_id=c.id AND u.is_favorite=1) OR EXISTS(SELECT 1 FROM aggregation_sources a
-          LEFT JOIN channels ch ON a.legacy_kind='channel' AND ch.id=a.legacy_id LEFT JOIN movies mv ON a.legacy_kind='movie' AND mv.id=a.legacy_id
-          LEFT JOIN series se ON a.legacy_kind='series' AND se.id=a.legacy_id WHERE a.canonical_id=c.id AND (ch.is_favorite=1 OR mv.is_favorite=1 OR se.is_favorite=1)) AS favorite,
-        EXISTS(SELECT 1 FROM canonical_user_state u WHERE u.canonical_id=c.id AND u.progress_updated_at IS NOT NULL) OR EXISTS(SELECT 1 FROM aggregation_sources a
-          WHERE a.canonical_id=c.id AND (EXISTS(SELECT 1 FROM watch_history h WHERE h.media_id=a.legacy_id)
-          OR a.legacy_kind='series' AND EXISTS(SELECT 1 FROM episodes e JOIN watch_history h ON h.media_id=e.id WHERE e.series_id=a.legacy_id))) AS watched,
         (SELECT COUNT(*) FROM top) AS seen
         FROM (SELECT c.id,c.kind,c.title,c.search_key,c.parent_id,c.season_number,c.episode_number,top.tier,top.preferred,top.len FROM top CROSS JOIN canonical_contents c ON c.id=top.id
         WHERE ${catalogParental.allowed() ? '1=1' : 'c.adult=0 AND NOT EXISTS(SELECT 1 FROM canonical_contents parent WHERE parent.id=c.parent_id AND parent.adult=1)'}
@@ -1052,7 +1065,7 @@ export class AggregationRepository {
       return rows.map(({ seen: _seen, ...row }) => row);
     };
 
-    const readings: Promise<SearchCandidate[]>[] = [];
+    const readings: Promise<Omit<SearchCandidate, 'favorite' | 'watched'>[]>[] = [];
     const literal = requiredSearchWords(query);
     if (literal.length) {
       const key = titleKey(query), merged = key.replace(/(\S) plus(?= |$)/g, '$1+'), joined = joinedTitleKey(query);
@@ -1092,9 +1105,10 @@ export class AggregationRepository {
         : { sql: `SELECT id,search_key FROM canonical_contents${kinds ? ` WHERE kind IN(${kinds})` : ''}`, params: [] };
       readings.push(read(m, { sql: '0', params: [] }, clauses, params).then(rows => rows.map(row => ({ ...row, intentOnly: true }))));
     }
-    const found = new Map<string, SearchCandidate>();
+    const found = new Map<string, Omit<SearchCandidate, 'favorite' | 'watched'>>();
     for (const row of (await Promise.all(readings)).flat()) if (!found.has(row.canonical)) found.set(row.canonical, row);
-    return [...found.values()];
+    const { favorites, watched } = await marks;
+    return [...found.values()].map(row => ({ ...row, favorite: favorites.has(row.canonical) ? 1 : 0, watched: watched.has(row.canonical) ? 1 : 0 }));
   }
   async prioritize(sourceId: string) {
     const db = await getDatabase();

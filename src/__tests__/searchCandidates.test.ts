@@ -1,5 +1,6 @@
 import * as migrations from '../storage/migrations';
 import { aggregationRepository } from '../repositories/AggregationRepository';
+import { withArtwork } from '../repositories/DiscoveryRepository';
 import { refreshSearchTerms } from '../repositories/searchIndex';
 import { ensureCatalogIndexes } from '../storage/catalogIndexes';
 
@@ -72,6 +73,16 @@ describe('search candidates', () => {
     expect(await aggregationRepository.search('spider')).toEqual([expect.objectContaining({ canonical: 'spider-man', favorite: 1, watched: 1 })]);
   });
 
+  it('says so too when the mark is on a source: a favorite channel, an episode of the series watched', async () => {
+    const legacy = (canonical: string) => (db.prepare('SELECT legacy_id AS id FROM aggregation_sources WHERE canonical_id=? LIMIT 1').get(canonical) as { id: string }).id;
+    db.prepare("INSERT INTO channels(id,playlist_id,name,stream_url,is_favorite) VALUES(?,'p','TRT 1','http://x',1)").run(legacy('trt'));
+    db.prepare("INSERT INTO series(id,playlist_id,name) VALUES(?,'p','Diriliş Ertuğrul')").run(legacy('dizi'));
+    db.prepare("INSERT INTO episodes(id,series_id,season_number,episode_number,name,stream_url) VALUES('ep1',?,1,1,'E1','http://x')").run(legacy('dizi'));
+    db.exec("INSERT INTO watch_history(media_id,media_kind,watched_at) VALUES('ep1','episode','now')");
+    expect(await aggregationRepository.search('trt')).toEqual([expect.objectContaining({ canonical: 'trt', favorite: 1, watched: 0 })]);
+    expect(await aggregationRepository.search('dirilis')).toEqual([expect.objectContaining({ canonical: 'dizi', favorite: 0, watched: 1 })]);
+  });
+
   it('reads a country or a genre the words name besides the title typed', async () => {
     const france2 = await aggregationRepository.search('france 2', { languages: [], countries: ['FR'] });
     expect(france2.find((row) => row.canonical === 'france-2')?.intentOnly).toBeUndefined();
@@ -83,6 +94,16 @@ describe('search candidates', () => {
   it('reads channels or series asked for by name', async () => {
     expect((await aggregationRepository.search('séries turques')).map((row) => [row.canonical, row.intentOnly])).toEqual([['dizi', true]]);
     expect((await aggregationRepository.search('chaînes turques')).map((row) => row.canonical)).toEqual(['trt']);
+  });
+
+  it('finds the channel airing a programme through an index, not by reading every channel', async () => {
+    const sql: string[] = [];
+    const recording = { getAllAsync: async (text: string, ...params: unknown[]) => { sql.push(text); return db.prepare(text).all(...params); } };
+    await withArtwork(recording as unknown as Parameters<typeof withArtwork>[0], [{ id: 'p1', kind: 'programme', title: 'Journal', subtitle: 'tf1.fr' }]);
+    const guide = sql.find((text) => text.includes('tvg_id IN'))!;
+    const plan = (db.prepare(`EXPLAIN QUERY PLAN ${guide}`).all('tf1.fr') as { detail: string }[]).map((row) => row.detail).join(' ');
+    expect(plan).toContain('USING INDEX idx_channels_tvg');
+    expect(plan).not.toMatch(/SCAN channels/);
   });
 
   it('marks a channel of another country\'s package', async () => {
