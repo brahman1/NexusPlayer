@@ -325,8 +325,9 @@ export class LiveCatalogRepository {
         const writeAt = Date.now();
         await liveCatalogSnapshot.write(revision, parts);
         perfMark('catalog-saved', savingAt, { stringify: writeAt - savingAt, write: Date.now() - writeAt, kb: Math.round(parts.reduce((total, part) => total + part.length, 0) / 1024) }, 'live');
-        // Saved in SQLite by earlier versions: tens of megabytes no longer read.
-        await db.runAsync("DELETE FROM catalog_snapshots WHERE cache_key = 'live'");
+        // Saved in SQLite by earlier versions: tens of megabytes no longer read. Deleted once, not
+        // written again at every save (that write met the catalog's and failed: « database is locked »).
+        if (await db.getFirstAsync("SELECT 1 FROM catalog_snapshots WHERE cache_key = 'live'")) await db.runAsync("DELETE FROM catalog_snapshots WHERE cache_key = 'live'");
       })().catch((error: unknown) => { console.warn(`perf:live:catalog-save-failed ${error instanceof Error ? error.message.slice(0, 160) : 'unknown'}`); });
       return value;
     });

@@ -31,6 +31,22 @@ export async function transactionOnOwnConnection(open: () => Promise<SQLiteDatab
   }
 }
 
+// A write that meets a read the same connection keeps open, after another connection committed, gets
+// « database is locked » at once: SQLite's wait (busy_timeout) does not apply there. One statement is
+// atomic, so it is tried again shortly, before a position to resume or a favorite is lost.
+const LOCKED = /database is locked|SQLITE_BUSY/i;
+const RETRY_DELAYS_MS = [50, 200, 600];
+export async function retryWhenLocked<T>(write: () => Promise<T>, delays: readonly number[] = RETRY_DELAYS_MS): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await write();
+    } catch (error) {
+      if (attempt >= delays.length || !(error instanceof Error && LOCKED.test(`${error.message} ${String(error.cause ?? '')}`))) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    }
+  }
+}
+
 export function coordinateDatabaseWrites(database: SQLiteDatabase, openConnection?: () => Promise<SQLiteDatabase>): SQLiteDatabase {
   return new Proxy(database, {
     get(target, property) {
@@ -39,7 +55,8 @@ export function coordinateDatabaseWrites(database: SQLiteDatabase, openConnectio
       }
       const value = Reflect.get(target, property, target);
       if (typeof value !== 'function') return value;
-      if (property === 'runAsync' || property === 'execAsync' || property === 'withExclusiveTransactionAsync') {
+      if (property === 'runAsync') return (...args: unknown[]) => enqueueDatabaseWrite(() => retryWhenLocked(() => value.apply(target, args)));
+      if (property === 'execAsync' || property === 'withExclusiveTransactionAsync') {
         return (...args: unknown[]) => enqueueDatabaseWrite(() => value.apply(target, args));
       }
       return value.bind(target);

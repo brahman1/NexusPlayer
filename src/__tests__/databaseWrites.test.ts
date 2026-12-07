@@ -82,3 +82,17 @@ it('waits for another connection to release its write lock instead of failing at
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it('tries a single write again when it meets « database is locked », and gives up on other errors', async () => {
+  const locked = Object.assign(new Error("Call to function 'NativeStatement.finalizeAsync' has been rejected."), { cause: new Error('Error code : database is locked') });
+  const runAsync = jest.fn().mockRejectedValueOnce(locked).mockRejectedValueOnce(locked).mockResolvedValue({ changes: 1 });
+  const db = coordinateDatabaseWrites({ runAsync } as never);
+  await expect(db.runAsync('INSERT INTO watch_progress VALUES (1)')).resolves.toEqual({ changes: 1 });
+  expect(runAsync).toHaveBeenCalledTimes(3);
+  // Another error is not hidden, and a lock that lasts is reported after the last try.
+  const broken = coordinateDatabaseWrites({ runAsync: jest.fn().mockRejectedValue(new Error('no such table: t')) } as never);
+  await expect(broken.runAsync('INSERT INTO t VALUES (1)')).rejects.toThrow('no such table');
+  const stuck = jest.fn().mockRejectedValue(locked);
+  await expect(coordinateDatabaseWrites({ runAsync: stuck } as never).runAsync('INSERT')).rejects.toBe(locked);
+  expect(stuck).toHaveBeenCalledTimes(4);
+});
