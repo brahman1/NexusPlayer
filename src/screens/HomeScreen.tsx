@@ -32,6 +32,7 @@ import { perfMark, startupMark } from '../services/perfMarkers';
 import { sagaTitle } from '../services/sagas';
 import { localGreeting, rankLiveStations, routineStations, type ViewingPreferences } from '../services/personalization';
 import { deadEventStations, sportEventStationsInSlices, tonightMatches, type SportEventStation, type SportMatch } from '../services/sportEvents';
+import { catalogParental } from '../storage/catalogParental';
 import { experience } from '../storage/experience';
 import { subscriptions } from '../storage/subscriptions';
 import { useSubscriptionsVersion } from '../hooks/useSubscriptions';
@@ -60,10 +61,21 @@ type HomeRow = 'onNow' | 'channels' | 'resume' | 'matches' | 'sport' | 'mine' | 
 const HOME_ROW_PRIORITY: readonly (HomeRow | readonly HomeRow[])[] = ['onNow', 'channels', 'resume', 'matches', 'mine', ['moviesForYou', 'moviesFeatured'], 'sport',
   ['seriesForYou', 'seriesFeatured'], 'because', 'sagas', 'fromHome', 'moviesFeatured', 'seriesFeatured'];
 
+// The last ranking of each catalog: a return to the home with nothing changed keeps the same list, and
+// with it the guide and the events read for it (tens of thousands of channels).
+const rankings = new WeakMap<LiveStation[], { key: string; ranked: LiveStation[] }>();
+
 /** The viewer's channels first, without those asked to be shown less often. */
 function rankHome(stations: LiveStation[], choices: ViewingPreferences) {
+  const history = experience.history();
   const less = new Set(experience.less());
-  return rankLiveStations(stations, choices, experience.history(), [...less]).filter((item) => !less.has(item.station.id)).map((item) => item.station);
+  // The habits of this hour count: the same ranking holds until the hour or the viewings change.
+  const key = JSON.stringify([choices, [...less], Object.entries(history).map(([id, signal]) => [id, signal.lastAt, signal.seconds]), new Date().getHours()]);
+  const known = rankings.get(stations);
+  if (known?.key === key) return known.ranked;
+  const ranked = rankLiveStations(stations, choices, history, [...less]).filter((item) => !less.has(item.station.id)).map((item) => item.station);
+  rankings.set(stations, { key, ranked });
+  return ranked;
 }
 
 /**
@@ -113,6 +125,14 @@ export function HomeScreen() {
   const { confirm, dialog } = useConfirm();
   const [focused, setFocused] = useState<HomeFeature | null>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // What the rows on screen were read for: a return to the home reads again only what changed since
+  // (the titles took 5 to 7 s on a TV, read again after every film and every visit to another screen).
+  const titlesRead = useRef<string | null>(null);
+  const suggestionsRead = useRef<string | null>(null);
+  const guideReadAt = useRef<{ stations: LiveStation[]; at: number } | null>(null);
+  const matchSchedule = useRef<ReadonlyMap<string, readonly GuideSlot[]>>(new Map());
+  const stationsShown = useRef(stations);
+  useEffect(() => { stationsShown.current = stations; }, [stations]);
   const rowsList = useRef<ScrollView>(null);
   // No margin: the focused row's name comes right under the featured area, its cards whole below.
   const { anchor, reveal } = useFocusReveal(rowsList, 0);
@@ -139,26 +159,31 @@ export function HomeScreen() {
   useFocusEffect(useCallback(() => {
     let active = true;
     let events = eventsByCatalog.get(stations) ?? null;
-    let schedule: ReadonlyMap<string, readonly GuideSlot[]> = new Map();
     const sports = stations.filter((station) => station.theme === 'sports').slice(0, 120);
     const showEvents = () => {
       if (!active) return;
       const now = Date.now();
       if (events) { const found = events; setHiddenEvents((current) => { const dead = deadEventStations(found, now); return dead.size === current.size && [...dead].every((id) => current.has(id)) ? current : dead; }); }
-      setMatches(tonightMatches(events ?? [], sports, schedule, now, countries, 18, MATCH_HOURS));
+      setMatches(tonightMatches(events ?? [], sports, matchSchedule.current, now, countries, 18, MATCH_HOURS));
     };
     const refresh = () => {
       const at = new Date();
+      guideReadAt.current = { stations, at: at.getTime() };
       void guideOnAir(stations, at).then((found) => { if (active) { setGuide(guideByStream(found, stations)); setGuideRead(true); setClock(at.getTime()); } }).catch(() => undefined);
-      void guideBetween(sports, at, new Date(at.getTime() + MATCH_HOURS * 3_600_000)).then((found) => { schedule = found; showEvents(); }).catch(() => undefined);
+      void guideBetween(sports, at, new Date(at.getTime() + MATCH_HOURS * 3_600_000)).then((found) => { matchSchedule.current = found; showEvents(); }).catch(() => undefined);
     };
     // Read between frames after the rows are shown: the home answers the remote meanwhile.
     if (!events) void sportEventStationsInSlices(stations, Date.now(), () => active).then((found) => {
       if (!found) return;
       eventsByCatalog.set(stations, found); events = found; showEvents();
     }).catch(() => undefined);
-    refresh(); const timer = setInterval(refresh, 60_000);
-    return () => { active = false; clearInterval(timer); };
+    // Back on the home within the minute, the guide read last is still right: read again at the minute.
+    const last = guideReadAt.current;
+    const fresh = last?.stations === stations && Date.now() - last.at < 60_000;
+    if (!fresh) refresh();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const first = setTimeout(() => { refresh(); timer = setInterval(refresh, 60_000); }, last && fresh ? 60_000 - (Date.now() - last.at) : 60_000);
+    return () => { active = false; clearTimeout(first); if (timer) clearInterval(timer); };
   }, [stations, countries]));
   const hasPersonalization = preferences.getPreferredCountries().length + preferences.getPreferredLanguages().length + preferences.getPreferredThemes().length > 0;
   useFocusEffect(useCallback(() => {
@@ -169,7 +194,17 @@ export function HomeScreen() {
     // Local suggestions from what was watched or saved (and the declared themes); without any of it,
     // the declared countries and themes only.
     const learnFromHistory = experience.get().learnFromHistory;
-    void recommendationRepository.home({ themes, languages, learnFromHistory })
+    const day = new Date().toDateString();
+    // The rows of titles are read again only when what they come from changed: the catalog or the
+    // language for the latest titles; also the history, the favorites and the choices for the suggestions.
+    void recommendationRepository.state().then((state) => {
+      if (!active) return;
+      const titles = JSON.stringify([generation, language, state.clock, catalogParental.allowed()]);
+      const suggestions = JSON.stringify([titles, state, countries, languages, themes, learnFromHistory, day]);
+      if (titlesRead.current !== titles) readTitles(titles);
+      if (suggestionsRead.current !== suggestions) readSuggestions(suggestions);
+    }).catch(() => undefined);
+    const readSuggestions = (key: string) => void recommendationRepository.home({ themes, languages, learnFromHistory })
       .then(async ({ movies: movieIds, series: seriesIds, because: found }) => {
         const [films, shows, becauseItems] = await Promise.all([
           movieIds.length ? discovery.rankedMovies(movieIds) : discovery.recommendedMovies(themes, countries),
@@ -184,29 +219,34 @@ export function HomeScreen() {
         const picks = await recommendationRepository.sagas();
         const sagaFilms = await discovery.moviesByIdentity(picks.map((pick) => pick.id));
         perfMark('home-sagas', sagasAt, undefined, 'app');
-        if (active) setSagas(picks.flatMap((pick) => { const movie = sagaFilms.get(pick.id); return movie ? [{ movie, name: sagaTitle(movie.name, pick.name), films: pick.films }] : []; }));
+        if (!active) return;
+        setSagas(picks.flatMap((pick) => { const movie = sagaFilms.get(pick.id); return movie ? [{ movie, name: sagaTitle(movie.name, pick.name), films: pick.films }] : []; }));
+        suggestionsRead.current = key;
       }).catch(() => undefined);
     // The screen shows as soon as the sources and titles to resume are read; films and series fill
     // their rows when ready (database reads run one after the other, behind the channel catalog).
     const startedAt = Date.now();
     // Until the channel catalog is built, the channels in the viewer's languages and countries.
-    Promise.all([playlistsRepository.list(), discovery.channelsInProviderOrder(countries, languages).then((found) => found.length ? found : discovery.liveNow()), progressRepository.continueWatching()])
+    // The channels of the imported table stand in for the channel catalog until it is built: once it is
+    // there, they are not read again (a read through every channel, tens of thousands).
+    const standIn = stationsShown.current.length ? Promise.resolve(null)
+      : discovery.channelsInProviderOrder(countries, languages).then((found) => found.length ? found : discovery.liveNow());
+    Promise.all([playlistsRepository.list(), standIn, progressRepository.continueWatching()])
       .then(([sources, channels, unfinished]) => {
         perfMark('home-ready', startedAt, undefined, 'app');
         startupMark('home-usable');
         if (!active) return;
-        setPlaylists(sources); setFallbackChannels(channels); setContinueWatching(unfinished);
+        setPlaylists(sources); if (channels) setFallbackChannels(channels); setContinueWatching(unfinished);
       })
       .catch(() => { if (active) setError(true); })
       .finally(() => { if (active) setLoading(false); });
-    void Promise.all([discovery.featured('movie', language), discovery.featured('series', language)])
+    const readTitles = (key: string) => void Promise.all([discovery.featured('movie', language), discovery.featured('series', language)])
       .then(([films, shows]) => {
         perfMark('home-titles', startedAt, undefined, 'app');
-        if (active) { setFeaturedMovies(films as Movie[]); setFeaturedSeries(shows as Series[]); }
+        if (active) { setFeaturedMovies(films as Movie[]); setFeaturedSeries(shows as Series[]); titlesRead.current = key; }
       }).catch(() => undefined);
     return () => { active = false; };
   // The version represents saved external preferences read inside this callback.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generation, language]));
 
   const playStation = (station: LiveStation) => router.push({ pathname: '/player/[channelId]', params: { channelId: bestLiveVariant(station, choices.liveLanguages, connection.mode).id } });

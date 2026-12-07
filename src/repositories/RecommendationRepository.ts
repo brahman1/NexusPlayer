@@ -29,14 +29,24 @@ const isSagaPick = (item: unknown): item is SagaPick => typeof item === 'object'
  */
 export class RecommendationRepository {
   /**
+   * What the suggestions depend on in the database: the catalog's ranking, the viewing history and the
+   * favorites. One cheap read: the home screen asks for it on every return.
+   */
+  async state() {
+    const db = await getDatabase();
+    const state = await db.getFirstAsync<{ clock: number; watched: string | null; favorites: string }>(`SELECT (SELECT value FROM aggregation_presentation_clock WHERE id=1) AS clock,
+      (SELECT MAX(watched_at)||':'||COUNT(*) FROM watch_history) AS watched,(SELECT COUNT(*)||':'||COALESCE(SUM(rowid),0) FROM canonical_user_state WHERE is_favorite=1) AS favorites`);
+    return { clock: state?.clock ?? 0, watched: state?.watched ?? null, favorites: state?.favorites ?? '' };
+  }
+
+  /**
    * Everything the home screen suggests, from one read of the history. Kept (in memory and on
    * disk) until the catalog, the history, the favorites, the options or the day change.
    */
   async home(options: SuggestionOptions = {}, limit = 18): Promise<HomeSuggestions> {
     if (!await aggregationRepository.ready()) return { movies: [], series: [], because: null };
     const db = await getDatabase();
-    const state = await db.getFirstAsync<{ clock: number; watched: string | null; favorites: string }>(`SELECT (SELECT value FROM aggregation_presentation_clock WHERE id=1) AS clock,
-      (SELECT MAX(watched_at)||':'||COUNT(*) FROM watch_history) AS watched,(SELECT COUNT(*)||':'||COALESCE(SUM(rowid),0) FROM canonical_user_state WHERE is_favorite=1) AS favorites`);
+    const state = await this.state();
     // The day is part of the stamp: older viewings weigh less over time, so scores are refreshed daily.
     const stamp = JSON.stringify([state, options, limit, catalogParental.allowed(), getAppLanguage(), new Date().toISOString().slice(0, 10)]);
     if (cache?.stamp === stamp) return cache.value;
@@ -64,8 +74,7 @@ export class RecommendationRepository {
   async sagas(limit = 12): Promise<SagaPick[]> {
     if (!await aggregationRepository.ready()) return [];
     const db = await getDatabase();
-    const state = await db.getFirstAsync<{ clock: number; watched: string | null; favorites: string }>(`SELECT (SELECT value FROM aggregation_presentation_clock WHERE id=1) AS clock,
-      (SELECT MAX(watched_at)||':'||COUNT(*) FROM watch_history) AS watched,(SELECT COUNT(*)||':'||COALESCE(SUM(rowid),0) FROM canonical_user_state WHERE is_favorite=1) AS favorites`);
+    const state = await this.state();
     const stamp = JSON.stringify([state, limit, catalogParental.allowed(), getAppLanguage()]);
     if (sagaCache?.stamp === stamp) return sagaCache.value;
     try {
