@@ -1,21 +1,59 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { ar } from './ar';
-import { compileCatalog, lookup, type CompiledCatalog } from './catalog';
+import ar from './ar';
+import { compileCatalog, lookup, type Catalog, type CompiledCatalog } from './catalog';
+import de from './de';
+import el from './el';
+import es from './es';
+import italian from './it';
+import nl from './nl';
+import pl from './pl';
+import pt from './pt';
+import ro from './ro';
+import sq from './sq';
+import tr from './tr';
 
-/** French and English are written in the code (`tx(fr, en)`); the other languages are catalogs keyed by the English. */
-export type AppLanguage = 'fr' | 'en' | 'ar';
-export const APP_LANGUAGES: readonly AppLanguage[] = ['fr', 'en', 'ar'];
+/**
+ * French and English are written in the code (`tx(fr, en)`); the other languages are catalogs keyed by the
+ * English (docs/LANGUAGES.md). The set follows the IPTV market: the languages of the main competing players
+ * and of the countries where these players are most used.
+ */
+export type AppLanguage = 'fr' | 'en' | 'ar' | 'es' | 'pt' | 'de' | 'it' | 'tr' | 'nl' | 'pl' | 'ro' | 'el' | 'sq';
+export const APP_LANGUAGES: readonly AppLanguage[] = ['en', 'fr', 'es', 'pt', 'de', 'it', 'tr', 'ar', 'nl', 'pl', 'ro', 'el', 'sq'];
 /** Each language in its own name, as the language picker shows it. */
-export const LANGUAGE_NAMES: Record<AppLanguage, string> = { fr: 'Français', en: 'English', ar: 'العربية' };
+export const LANGUAGE_NAMES: Record<AppLanguage, string> = {
+  en: 'English', fr: 'Français', es: 'Español', pt: 'Português', de: 'Deutsch', it: 'Italiano', tr: 'Türkçe', ar: 'العربية',
+  nl: 'Nederlands', pl: 'Polski', ro: 'Română', el: 'Ελληνικά', sq: 'Shqip',
+};
+/** The locale of dates and numbers. Arabic keeps Western digits, as the times and channel numbers do. */
+const LOCALES: Record<AppLanguage, string> = {
+  fr: 'fr-FR', en: 'en-GB', ar: 'ar-u-nu-latn', es: 'es-ES', pt: 'pt-BR', de: 'de-DE', it: 'it-IT', tr: 'tr-TR', nl: 'nl-NL', pl: 'pl-PL',
+  ro: 'ro-RO', el: 'el-GR', sq: 'sq-AL',
+};
 
-const catalogs: Partial<Record<AppLanguage, () => CompiledCatalog>> = { ar: once(() => compileCatalog(ar)) };
 function once<T>(build: () => T) { let value: T | undefined; return () => value ??= build(); }
+const sources: Partial<Record<AppLanguage, Catalog>> = { ar, es, pt, de, it: italian, tr, nl, pl, ro, el, sq };
+const catalogs = Object.fromEntries(Object.entries(sources).map(([code, catalog]) => [code, once(() => compileCatalog(catalog))])) as Partial<Record<AppLanguage, () => CompiledCatalog>>;
 
 export const isAppLanguage = (value: unknown): value is AppLanguage => APP_LANGUAGES.includes(value as AppLanguage);
 /** Written from right to left: the screens are mirrored. */
 export const isRightToLeft = (language: AppLanguage) => language === 'ar';
-/** French or English, for what only exists in those two (genre and country names, date words): English otherwise. */
-export const baseLanguage = (language: AppLanguage): 'fr' | 'en' => language === 'fr' ? 'fr' : 'en';
+
+/**
+ * The language of the phone or TV when the app has it, else English: what a new viewer sees before choosing.
+ * `locales` lists the device's languages in order of preference (`de-AT`, `pt-BR`…).
+ */
+export function deviceLanguage(locales: readonly string[] = deviceLocales()): AppLanguage {
+  for (const locale of locales) {
+    const code = locale.toLowerCase().split(/[-_]/)[0];
+    if (isAppLanguage(code)) return code;
+  }
+  return 'en';
+}
+function deviceLocales(): string[] {
+  const browser = (globalThis as { navigator?: { languages?: readonly string[] } }).navigator?.languages;
+  if (browser?.length) return [...browser];
+  try { return [Intl.DateTimeFormat().resolvedOptions().locale]; } catch { return []; }
+}
 
 let currentLanguage: AppLanguage = 'fr';
 const listeners = new Set<() => void>();
@@ -52,9 +90,8 @@ export function pickLabel(language: AppLanguage, [french, english]: readonly [st
   return localize(language, french, english);
 }
 
-/** The locale of dates and numbers. Arabic keeps Western digits, as the times and channel numbers do. */
 export function localeOf(language: AppLanguage) {
-  return language === 'fr' ? 'fr-FR' : language === 'ar' ? 'ar-u-nu-latn' : 'en-GB';
+  return LOCALES[language];
 }
 
 const MIRRORED = { transform: [{ scaleX: -1 }] };

@@ -112,7 +112,7 @@ export function SearchScreen() {
     : !searching ? <>{!tv && <EmptyState icon="search-outline" title={tx('Que voulez-vous regarder ?', 'What would you like to watch?')} detail={tx('Tapez au moins deux lettres : chaînes, programmes, films et séries s’affichent au fil de la saisie.', 'Type at least two letters: channels, programmes, movies and series appear as you type.')} />}{suggestions}</>
     : loading && results.length === 0 ? <LoadingSkeleton />
     : groups.length === 0 ? <EmptyState icon="search-outline" title={tx('Aucun résultat', 'No results')} detail={tx('Essayez un mot plus court, ou une autre orthographe.', 'Try a shorter word, or another spelling.')} />
-    : <>{groups.map((group, groupIndex) => <ContentRail data={group.items} key={group.kind} keyExtractor={(item) => `${item.kind}:${item.id}`} subtitle={tx(`${group.items.length} résultat${group.items.length > 1 ? 's' : ''}`, `${group.items.length} result${group.items.length > 1 ? 's' : ''}`)} title={titles[group.kind]}
+    : <>{groups.map((group, groupIndex) => <ContentRail data={group.items} key={group.kind} keyExtractor={(item) => `${item.kind}:${item.id}`} subtitle={group.items.length > 1 ? tx(`${group.items.length} résultats`, `${group.items.length} results`) : tx(`${group.items.length} résultat`, `${group.items.length} result`)} title={titles[group.kind]}
       renderItem={({ item, index }) => item.kind === 'movie' || item.kind === 'series'
         ? <MediaPoster autoFocus={focusResults && groupIndex === 0 && index === 0} focusKey={`search:${item.kind}:${item.id}`} imageUrl={item.imageUrl ?? null} onPress={() => openResult(item)} title={item.title} width={posterWidth} />
         : <ResultTile autoFocus={focusResults && groupIndex === 0 && index === 0} item={item} now={resultsAt} onPress={() => openResult(item)} width={tileWidth} />} />)}</>;
@@ -135,7 +135,7 @@ export function SearchScreen() {
         <RevealProvider value={reveal}>
           <ScrollView contentContainerStyle={styles.resultsContent} keyboardShouldPersistTaps="handled" ref={scroll}>
             <View ref={anchor} />
-            {searching && <Text accessibilityLiveRegion="polite" style={styles.status}>{loading ? tx('Recherche…', 'Searching…') : tx(`${results.length} résultat${results.length > 1 ? 's' : ''} pour « ${query.trim()} »`, `${results.length} result${results.length > 1 ? 's' : ''} for “${query.trim()}”`)}</Text>}
+            {searching && <Text accessibilityLiveRegion="polite" style={styles.status}>{loading ? tx('Recherche…', 'Searching…') : results.length > 1 ? tx(`${results.length} résultats pour « ${query.trim()} »`, `${results.length} results for “${query.trim()}”`) : tx(`${results.length} résultat pour « ${query.trim()} »`, `${results.length} result for “${query.trim()}”`)}</Text>}
             {body}
           </ScrollView>
         </RevealProvider>

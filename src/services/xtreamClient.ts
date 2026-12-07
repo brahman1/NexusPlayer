@@ -1,6 +1,6 @@
 import type { XtreamCredentials } from '../types/domain';
 import { serverOffsetMinutes, timeshiftStart } from './catchup';
-import { translate } from '../i18n';
+import { getAppLanguage, localeOf, translate } from '../i18n';
 import { HttpTimeoutError, withHttpResponse } from './httpRequest';
 import { readResponseTextProgressively } from './progressiveText';
 import { readCatalogJson } from './streamingCatalogJson';
@@ -142,7 +142,7 @@ export class XtreamAccountError extends Error {
 }
 function accountRefusal(status: SubscriptionStatus) {
   if (status.state === 'expired') {
-    const date = status.expiresAt === null ? null : new Date(status.expiresAt).toLocaleDateString(translate('fr-FR', 'en-GB'), { day: 'numeric', month: 'long', year: 'numeric' });
+    const date = status.expiresAt === null ? null : new Date(status.expiresAt).toLocaleDateString(localeOf(getAppLanguage()), { day: 'numeric', month: 'long', year: 'numeric' });
     return date ? translate(`Cet abonnement a expiré le ${date}. Renouvelez-le auprès de votre fournisseur.`, `This subscription expired on ${date}. Renew it with your provider.`)
       : translate('Cet abonnement a expiré. Renouvelez-le auprès de votre fournisseur.', 'This subscription has expired. Renew it with your provider.');
   }

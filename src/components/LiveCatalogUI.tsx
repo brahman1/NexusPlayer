@@ -35,7 +35,7 @@ export function LiveStationCard({ station, width, onPress }: { station: LiveStat
     <Text numberOfLines={1} style={styles.caption}>{station.network ?? contentThemeLabel(station.theme, language)}</Text>
     <Text numberOfLines={2} style={styles.caption}>{[station.country ? localizedCountryName(station.country, language) : null,
       languages.length === 1 ? localizedLanguageName(languages[0]!, language) : languages.length ? tx(`${languages.length} langues`, `${languages.length} languages`) : null].filter(Boolean).join(' · ')}</Text>
-    <View style={styles.cardBottom}><Text style={styles.quality}>{qualities.map((quality) => quality!.toUpperCase()).join(' / ') || tx('Qualité non précisée', 'Quality unspecified')}</Text><Text style={styles.versionCount}>{tx(`${station.variants.length} version${station.variants.length > 1 ? 's' : ''}`, `${station.variants.length} version${station.variants.length > 1 ? 's' : ''}`)}</Text></View>
+    <View style={styles.cardBottom}><Text style={styles.quality}>{qualities.map((quality) => quality!.toUpperCase()).join(' / ') || tx('Qualité non précisée', 'Quality unspecified')}</Text><Text style={styles.versionCount}>{station.variants.length > 1 ? tx(`${station.variants.length} versions`, `${station.variants.length} versions`) : tx(`${station.variants.length} version`, `${station.variants.length} version`)}</Text></View>
   </FocusableCard>;
 }
 

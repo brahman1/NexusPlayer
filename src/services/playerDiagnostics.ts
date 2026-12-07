@@ -74,7 +74,9 @@ export function liveFailureReason(station: string, account: SubscriptionStatus |
     const screens = account.maxConnections;
     return {
       title: translate('Abonnement déjà utilisé sur un autre appareil', 'Subscription already in use on another device'),
-      detail: translate(`Il autorise ${screens} écran${screens > 1 ? 's' : ''} à la fois. Arrêtez la lecture sur l’autre appareil, puis réessayez.`, `It allows ${screens} screen${screens > 1 ? 's' : ''} at a time. Stop playback on the other device, then try again.`),
+      detail: screens > 1
+        ? translate(`Il autorise ${screens} écrans à la fois. Arrêtez la lecture sur l’autre appareil, puis réessayez.`, `It allows ${screens} screens at a time. Stop playback on the other device, then try again.`)
+        : translate(`Il autorise ${screens} écran à la fois. Arrêtez la lecture sur l’autre appareil, puis réessayez.`, `It allows ${screens} screen at a time. Stop playback on the other device, then try again.`),
     };
   }
   return {

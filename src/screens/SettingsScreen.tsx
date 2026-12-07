@@ -6,7 +6,8 @@ import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
 import { PageHeader } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
-import { APP_LANGUAGES, LANGUAGE_NAMES, useI18n, directionalIconStyle } from '../i18n';
+import { LANGUAGE_NAMES, useI18n, directionalIconStyle, type AppLanguage } from '../i18n';
+import { LanguagePicker } from '../components/LanguagePicker';
 import { applyLanguageDirection } from '../platform/direction';
 import { preferences, type AutoSyncIntervalHours } from '../storage/preferences';
 import { colors, layout, spacing, typography } from '../theme/tokens';
@@ -37,8 +38,9 @@ export function SettingsScreen() {
     setSyncInterval(value);
     preferences.setAutoSyncIntervalHours(value);
   };
-  const cycleLanguage = () => {
-    const value = APP_LANGUAGES[(APP_LANGUAGES.indexOf(language) + 1) % APP_LANGUAGES.length]!;
+  const [choosingLanguage, setChoosingLanguage] = useState(false);
+  const chooseLanguage = (value: AppLanguage) => {
+    setChoosingLanguage(false);
     preferences.setLanguage(value);
     setLanguage(value);
     void applyLanguageDirection(value);
@@ -49,7 +51,7 @@ export function SettingsScreen() {
   const sections: { title: string; rows: Row[] }[] = [
     { title: tx('Général', 'General'), rows: [
       ...(configuredSubscriptionClient() ? [{ title: tx('Compte et abonnement', 'Account & subscription'), detail: tx('Forfait, appareils et connexion', 'Plan, devices and sign-in'), value: '', icon: 'person-circle-outline' as const, action: () => router.push('/account' as Href) }] : []),
-      { title: tx('Langue', 'Language'), detail: tx('Langue de l’application et des pistes proposées en premier', 'Language of the app and of the tracks offered first'), value: LANGUAGE_NAMES[language], icon: 'language-outline', action: cycleLanguage },
+      { title: tx('Langue', 'Language'), detail: tx('Langue de l’application et des pistes proposées en premier', 'Language of the app and of the tracks offered first'), value: LANGUAGE_NAMES[language], icon: 'language-outline', action: () => setChoosingLanguage(true) },
     ] },
     { title: tx('Contenu', 'Content'), rows: [
       { title: tx('Mon univers', 'My world'), detail: tx('Pays, langues et thèmes mis en avant', 'Countries, languages and themes put first'), value: contentPreferenceCount ? tx(`${contentPreferenceCount} choix`, `${contentPreferenceCount} selected`) : tx('Tout afficher', 'Show all'), icon: 'sparkles-outline', action: () => router.push('/(tabs)/content-preferences' as Href) },
@@ -76,7 +78,8 @@ export function SettingsScreen() {
         {row.value ? <Text style={styles.value}>{row.value}</Text> : <Ionicons color={colors.textMuted} name="chevron-forward" size={22} style={directionalIconStyle('chevron-forward')} />}
       </FocusableCard>)}</View>
     </View>)}
-  </ScrollView>{catalogTools && <CatalogTools kind="movie" onApply={()=>undefined} onClose={()=>setCatalogTools(false)} />}</Screen>;
+  </ScrollView>{catalogTools && <CatalogTools kind="movie" onApply={()=>undefined} onClose={()=>setCatalogTools(false)} />}
+    <LanguagePicker onChoose={chooseLanguage} onClose={() => setChoosingLanguage(false)} visible={choosingLanguage} /></Screen>;
 }
 const styles = StyleSheet.create({
   container: { gap: spacing.xl, paddingBottom: 96, paddingTop: Platform.isTV ? layout.tvSafeAreaVertical : spacing.md },

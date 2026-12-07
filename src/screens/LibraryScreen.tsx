@@ -141,7 +141,7 @@ export function LibraryScreen() {
   return (
     <Screen navigation>
       <View style={[styles.container, compact && styles.containerCompact]}>
-        <PageHeader eyebrow="SOURCES" title={tx('Vos sources', 'Your sources')} subtitle={tx(`${playlists.length} source${playlists.length > 1 ? 's' : ''} configurée${playlists.length > 1 ? 's' : ''}`, `${playlists.length} configured source${playlists.length > 1 ? 's' : ''}`)} action={<PrimaryButton label={tx('Ajouter', 'Add')} onPress={() => router.push('/add-playlist')} />} />
+        <PageHeader eyebrow="SOURCES" title={tx('Vos sources', 'Your sources')} subtitle={playlists.length > 1 ? tx(`${playlists.length} sources configurées`, `${playlists.length} configured sources`) : tx(`${playlists.length} source configurée`, `${playlists.length} configured source`)} action={<PrimaryButton label={tx('Ajouter', 'Add')} onPress={() => router.push('/add-playlist')} />} />
 
         {notice && <StatusBanner kind="success" title={notice} />}
         {error && <StatusBanner kind="error" title={error} />}

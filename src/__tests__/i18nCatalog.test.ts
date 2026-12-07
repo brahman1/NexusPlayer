@@ -1,5 +1,5 @@
 import { compileCatalog, lookup } from '../i18n/catalog';
-import { localize, localeOf, isAppLanguage, isRightToLeft } from '../i18n';
+import { APP_LANGUAGES, deviceLanguage, localize, localeOf, isAppLanguage, isRightToLeft } from '../i18n';
 import { airingLabel } from '../services/airingTime';
 import { localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
 import { describeSubscription } from '../services/subscriptionStatus';
@@ -41,7 +41,7 @@ describe('language catalogs', () => {
 
   it('knows the languages, their direction and their locale', () => {
     expect(isAppLanguage('ar')).toBe(true);
-    expect(isAppLanguage('de')).toBe(false);
+    expect(isAppLanguage('ja')).toBe(false);
     expect(isRightToLeft('ar')).toBe(true);
     expect(isRightToLeft('fr')).toBe(false);
     expect(localeOf('ar')).toBe('ar-u-nu-latn');
@@ -56,7 +56,23 @@ describe('language catalogs', () => {
     expect(plan.text).toMatch(/^ينتهي بعد 3 أيام، في .+ · 2 شاشات في آن واحد$/);
   });
 
-  it('has an Arabic text for every text of the app', () => {
+  it('starts in the language of the device, else in English', () => {
+    expect(deviceLanguage(['de-AT', 'en-US'])).toBe('de');
+    expect(deviceLanguage(['pt_BR'])).toBe('pt');
+    expect(deviceLanguage(['ja-JP', 'tr-TR'])).toBe('tr');
+    expect(deviceLanguage(['ja-JP'])).toBe('en');
+    expect(deviceLanguage([])).toBe('en');
+  });
+
+  it('gives every language its catalog, its locale and a translated text', () => {
+    for (const language of APP_LANGUAGES) {
+      expect(localeOf(language)).toMatch(/^[a-z]{2}-/);
+      if (language !== 'en') expect(localize(language, 'Réglages', 'Settings')).not.toBe('Settings');
+    }
+    expect(localize('es', '', '3 results for “nba”')).toMatch(/3 .*nba/);
+  });
+
+  it('has a text in every language for every text of the app', () => {
     /* eslint-disable @typescript-eslint/no-require-imports -- the extraction script runs as it does by hand */
     const { execFileSync } = require('node:child_process') as { execFileSync(command: string, args: string[], options: { stdio: string }): unknown };
     const { join } = require('node:path') as { join(...parts: string[]): string };
