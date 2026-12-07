@@ -20,6 +20,8 @@ import { guideLoading, subscribeGuideUpdates } from '../services/guideUpdates';
 import { bestLiveVariant, filterLiveCatalog, liveFacets, type LiveFilters, type LiveStation } from '../services/liveCatalog';
 import { laneLayout } from '../services/liveSchedule';
 import { perfMark } from '../services/perfMarkers';
+import { canReplay } from '../services/catchup';
+import { replayChannel } from '../repositories/replayRepository';
 import { rankLiveStations } from '../services/personalization';
 import { experience } from '../storage/experience';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
@@ -50,6 +52,18 @@ export function GuideScreen() {
   const [guided, setGuided] = useState<{ key: string; stations: LiveStation[] } | null>(null);
   const [schedules, setSchedules] = useState<{ key: string; rows: ReadonlyMap<string, GuideSlot[]> }>({ key: '', rows: new Map() });
   const [selected, setSelected] = useState<Selected | null>(null);
+  // The version of the selected channel that keeps a recording of past programmes, if any.
+  const [replay, setReplay] = useState<{ station: string; channelId: string; days: number } | null>(null);
+  useEffect(() => {
+    if (!selected || Date.parse(selected.slot.endsAt) > Date.now()) return;
+    let active = true;
+    const station = selected.station.id;
+    replayChannel(selected.station.variants.map((variant) => variant.id))
+      .then((found) => { if (active) setReplay(found && { station, ...found }); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [selected]);
+  const replayable = selected && replay?.station === selected.station.id && canReplay(selected.slot, replay.days) ? replay : null;
   // The guide still downloading: each batch it brings is read again, without emptying the screen.
   const [revision, setRevision] = useState(0);
   const [downloading, setDownloading] = useState(guideLoading);
@@ -208,7 +222,9 @@ export function GuideScreen() {
       <View style={styles.detail}>
         <Text style={styles.detailMeta}>{selected.station.name} · {new Date(selected.slot.startsAt).toLocaleDateString(language, { weekday: 'long', day: 'numeric', month: 'long' })} · {time(selected.slot.startsAt)} – {time(selected.slot.endsAt)}</Text>
         <Text style={styles.detailText}>{selected.slot.description?.trim() || tx('Aucune description fournie par le guide.', 'No description provided by the guide.')}</Text>
-        <ActionButton icon="play" label={tx('Regarder la chaîne', 'Watch the channel')} onPress={() => { setSelected(null); play(selected.station); }} />
+        {replayable && <ActionButton icon="play-back" label={tx('Revoir ce programme', 'Watch this programme')} testID="guide-replay"
+          onPress={() => { setSelected(null); router.push({ pathname: '/watch/replay/[channelId]', params: { channelId: replayable.channelId, start: selected.slot.startsAt, end: selected.slot.endsAt, title: selected.slot.title } }); }} />}
+        <ActionButton icon="play" label={tx('Regarder la chaîne', 'Watch the channel')} onPress={() => { setSelected(null); play(selected.station); }} variant={replayable ? 'secondary' : undefined} />
       </View>
     </LiveModal>}
   </View></Screen>;

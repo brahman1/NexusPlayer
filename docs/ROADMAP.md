@@ -238,7 +238,7 @@ la TV Samsung passe avant l'iPhone, car son mode développeur est gratuit.
 | E | P6 : cœur isolé, application web pour TV Samsung, testée sur la vraie TV ; LG sur émulateur | Gros |
 | F | P5 : AirPlay, test sur les iPhone (compte Apple ou Mac emprunté) | Moyen |
 | G | P3 : téléphones Android et Chromecast, sur émulateur | Moyen |
-| H | Replay des chaînes, contrôle parental par code, sous-titres, profils, transfert par QR code, diagnostic, langues dont l'arabe de droite à gauche | Gros |
+| H | Replay des chaînes (fait le 8 décembre pour Xtream : « Revoir ce programme » dans le guide), contrôle parental par code, sous-titres, profils, transfert par QR code, diagnostic, langues dont l'arabe de droite à gauche | Gros |
 | I | Finition, captures, fiches et test fermé Google Play | Moyen |
 
 ### Stores

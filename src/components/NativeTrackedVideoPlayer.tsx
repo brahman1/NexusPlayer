@@ -18,7 +18,8 @@ import { VodRemoteChrome, type VodTrackOption } from './VodRemoteChrome';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
-const progressRepository = new WatchProgressRepository();
+const savedProgress = new WatchProgressRepository();
+const forgetfulProgress = { save: async () => undefined, finish: async () => undefined };
 
 function sourceFor(uri: string): VideoSource {
   const extension = mediaExtension(uri);
@@ -28,7 +29,8 @@ function sourceFor(uri: string): VideoSource {
 /** Tells a track set by the app from one the viewer picks in the bar or the system controls. */
 const trackKey = (track: { language?: string | null; label?: string | null } | null) => track ? `${track.language ?? ''}|${track.label ?? ''}` : 'off';
 
-export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, remoteSuppressed, resumeSeconds, tracksFor, uri }: TrackedVideoPlayerProps) {
+export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, remember, remoteSuppressed, resumeSeconds, tracksFor, uri }: TrackedVideoPlayerProps) {
+  const progressRepository = remember === false ? forgetfulProgress : savedProgress;
   const { language, tx } = useI18n();
   const lastSaved = useRef(resumeSeconds);
   const latestPosition = useRef(resumeSeconds);
@@ -62,7 +64,7 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
     const position = latestPosition.current;
     const duration = latestDuration.current;
     writes.current = writes.current.then(() => progressRepository.save(mediaId, mediaKind, position, duration)).catch(() => undefined);
-  }, [mediaId, mediaKind]);
+  }, [mediaId, mediaKind, progressRepository]);
 
   useEventListener(player, 'sourceLoad', ({ duration, availableAudioTracks, availableSubtitleTracks }) => {
     latestDuration.current = duration;

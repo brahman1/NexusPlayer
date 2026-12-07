@@ -1,4 +1,5 @@
 import type { XtreamCredentials } from '../types/domain';
+import { serverOffsetMinutes, timeshiftStart } from './catchup';
 import { translate } from '../i18n';
 import { HttpTimeoutError, withHttpResponse } from './httpRequest';
 import { readResponseTextProgressively } from './progressiveText';
@@ -126,6 +127,12 @@ async function apiAttempt<T>(serverUrl: string, credentials: XtreamCredentials, 
   }, { headers: { Accept: 'application/json' },timeoutMs:largeCatalog?300000:30000,idleTimeoutMs:largeCatalog?60000:undefined,timeoutMessage:largeCatalog?translate(`${label} : import interrompu après une minute sans données ou cinq minutes au total. Réessayez.`,`${label}: import stopped after one minute without data or five minutes in total. Retry.`):undefined });
 }
 
+/** The server's offset from UTC in minutes, read from the account answer (0 when it says nothing). */
+export async function readXtreamServerOffset(serverUrl: string, credentials: XtreamCredentials) {
+  const account = await apiRequest<{ server_info?: unknown } | null>(serverUrl, credentials);
+  return serverOffsetMinutes(account?.server_info);
+}
+
 /** The provider refused the account; `status` says why, in terms the source card can show. */
 export class XtreamAccountError extends Error {
   constructor(readonly status: SubscriptionStatus) {
@@ -180,7 +187,9 @@ export async function fetchXtreamCatalog(serverUrl: string, credentials: XtreamC
   return { liveCategories: live.categories, liveStreams: live.items, vodCategories: vod.categories, vodStreams: vod.items, seriesCategories: series.categories, series: series.items };
 }
 
-export function xtreamMediaUrl(serverUrl: string, credentials: XtreamCredentials, marker: string) {
+export function xtreamMediaUrl(serverUrl: string, credentials: XtreamCredentials, marker: string, offsetMinutes = 0) {
+  const replay = marker.match(/^xtream:\/\/timeshift\/(\d+)\/(\d+)\/(\d+)$/);
+  if (replay) return `${normalizeXtreamServer(serverUrl)}/timeshift/${encodeURIComponent(credentials.username)}/${encodeURIComponent(credentials.password)}/${replay[3]}/${timeshiftStart(Number(replay[2]), offsetMinutes)}/${replay[1]}.ts`;
   const match = marker.match(/^xtream:\/\/(live|movie|series)\/(\d+)(?:\.([\w-]+))?$/);
   if (!match) return marker;
   const extension = match[3] ? `.${match[3]}` : '';

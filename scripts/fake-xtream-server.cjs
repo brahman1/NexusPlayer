@@ -21,6 +21,9 @@ const [scale = '1', port = '8099'] = process.argv.slice(2);
 // The saver kept each item's original payload beside it: the provider never sends that field.
 const saved = (file) => JSON.parse(require('node:fs').readFileSync(file, 'utf8'), (key, value) => (key === 'rawPayload' ? undefined : value));
 const data = scale.endsWith('.json') ? saved(scale) : catalog(Number(scale));
+// FAKE_ARCHIVE_DAYS=3: every channel announces that many days of replay (tv_archive), to test it on any channel.
+const archiveDays = Number(process.env.FAKE_ARCHIVE_DAYS ?? 0);
+if (archiveDays > 0) for (const item of data.liveStreams) Object.assign(item, { tv_archive: 1, tv_archive_duration: archiveDays });
 const bodies = {
   get_live_categories: data.liveCategories, get_live_streams: data.liveStreams,
   get_vod_categories: data.vodCategories, get_vod_streams: data.vodStreams,
@@ -126,6 +129,12 @@ function serveMedia(request, response, url) {
     if (format === 'm3u8') sendFile(request, response, `${media}/hls/live.m3u8`, 'application/vnd.apple.mpegurl', live[1]);
     else sendFile(request, response, `${media}/live.ts`, 'video/mp2t', live[1]);
     return true;
+  }
+  // Replay: /timeshift/<user>/<password>/<minutes>/<YYYY-MM-DD:HH-MM>/<stream>.ts, answered with the live sample.
+  const replay = /^\/timeshift\/bench\/bench-local\/(\d+)\/(\d{4}-\d{2}-\d{2}:\d{2}-\d{2})\/(\d+)\.ts$/.exec(url.pathname);
+  if (replay) {
+    console.log(`${new Date().toISOString()} timeshift ${replay[3]} from ${replay[2]} for ${replay[1]} min`);
+    sendFile(request, response, `${media}/live.ts`, 'video/mp2t', replay[3]); return true;
   }
   const part = /^\/live\/bench\/bench-local\/(part\d+\.ts)$/.exec(url.pathname);
   if (part) { sendFile(request, response, `${media}/hls/${part[1]}`, 'video/mp2t'); return true; }

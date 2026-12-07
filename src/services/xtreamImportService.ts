@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import { deleteCredentials, loadCredentials, saveCredentials } from '../storage/credentialVault';
 import { getDatabase } from '../storage/database';
 import { createId, stableId, xtreamId } from '../utils/ids';
-import { fetchXtreamCatalog, fetchXtreamSection, fetchXtreamSeriesEpisodes, fetchXtreamVodInfo, normalizeXtreamServer, readXtreamAccount, verifyXtreamAccount, XtreamAccountError, xtreamMediaUrl } from './xtreamClient';
+import { fetchXtreamCatalog, fetchXtreamSection, fetchXtreamSeriesEpisodes, fetchXtreamVodInfo, normalizeXtreamServer, readXtreamAccount, readXtreamServerOffset, verifyXtreamAccount, XtreamAccountError, xtreamMediaUrl } from './xtreamClient';
 import { subscriptions } from '../storage/subscriptions';
 import type { SubscriptionStatus } from './subscriptionStatus';
 import { preferences } from '../storage/preferences';
@@ -157,6 +157,18 @@ export async function resolveXtreamChannelCandidates(channel: Channel): Promise<
   return liveMarkerCandidates(channel.streamUrl, Platform.OS, preferences.getLiveFormat(channel.playlistId)).map((marker) => ({ ...channel, streamUrl: xtreamMediaUrl(endpoint, credentials, marker) }));
 }
 
+const serverOffsets = new Map<string, Promise<number>>();
+/** The address of a programme's replay (`xtream://timeshift/…`): the server's clock is read once per source. */
+export async function resolveXtreamReplay(playlistId: string, marker: string) {
+  const { endpoint, credentials } = await loadXtreamAccess(playlistId);
+  let offset = serverOffsets.get(playlistId);
+  if (!offset) {
+    offset = readXtreamServerOffset(endpoint, credentials).catch(() => { serverOffsets.delete(playlistId); return 0; });
+    serverOffsets.set(playlistId, offset);
+  }
+  return xtreamMediaUrl(endpoint, credentials, marker, await offset);
+}
+
 export function compatibleLiveMarker(marker: string, platform: string) {
   return liveMarkerCandidates(marker, platform)[0];
 }
@@ -242,6 +254,7 @@ export async function syncXtreamSeriesEpisodes(seriesId: string) {
 
 export async function removeXtreamCredentials(playlistId: string) {
   xtreamAccessCache.delete(playlistId);
+  serverOffsets.delete(playlistId);
   subscriptions.remove(playlistId);
   for (const key of resolvedMediaCache.keys()) if (key.startsWith(`${playlistId}\0`)) resolvedMediaCache.delete(key);
   await deleteCredentials(playlistId);

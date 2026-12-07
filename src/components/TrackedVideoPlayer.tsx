@@ -20,7 +20,8 @@ import { formatTime } from '../services/playbackTime';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
-const progressRepository = new WatchProgressRepository();
+const savedProgress = new WatchProgressRepository();
+const forgetfulProgress = { save: async () => undefined, finish: async () => undefined };
 const VOD_PLAYER_OPTIONS = ['--network-caching=750', '--input-fast-seek', '--http-reconnect', ...vlcDecoderOptions()];
 
 export type TrackedVideoPlayerProps = {
@@ -40,6 +41,8 @@ export type TrackedVideoPlayerProps = {
   tracksFor?: string;
   /** Another layer over the picture (the next-episode card) holds the TV remote meanwhile. */
   remoteSuppressed?: boolean;
+  /** False for a replay: nothing to resume later, no position is written. */
+  remember?: boolean;
 };
 
 type TrackPanel = 'audio' | 'subtitle' | null;
@@ -48,7 +51,8 @@ function playableTracks(items: MediaTrack[]) {
   return items.filter((item, index) => item.id >= 0 && items.findIndex((candidate) => candidate.id === item.id) === index);
 }
 
-export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, resumeSeconds, tracksFor, uri }: TrackedVideoPlayerProps) {
+export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, remember, resumeSeconds, tracksFor, uri }: TrackedVideoPlayerProps) {
+  const progressRepository = remember === false ? forgetfulProgress : savedProgress;
   const { language, tx } = useI18n();
   const { width, height } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
@@ -102,7 +106,7 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
     queue.current = queue.current
       .then(() => progressRepository.save(mediaId, mediaKind, currentPosition, currentDuration))
       .catch(() => undefined);
-  }, [mediaId, mediaKind]);
+  }, [mediaId, mediaKind, progressRepository]);
 
   const finishPlayback = useCallback(() => {
     if (completed.current) return;
@@ -112,7 +116,7 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
       .catch(() => undefined)
       .then(() => onEnded?.())
       .catch(() => undefined);
-  }, [mediaId, mediaKind, onEnded]);
+  }, [mediaId, mediaKind, onEnded, progressRepository]);
 
   const clearBufferingTimer = useCallback(() => {
     if (bufferingTimer.current) clearTimeout(bufferingTimer.current);
