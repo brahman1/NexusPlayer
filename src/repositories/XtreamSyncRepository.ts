@@ -1,7 +1,7 @@
 import { episodesAfter, SERIES_NEWS_DAYS, type EpisodeNumber } from '../services/seriesNews';
 import { getDatabase } from '../storage/database';
-import { providerPayloadSql, serializeProviderPayload } from './AggregationRepository';
-import { withPreparedStatements } from '../storage/preparedStatements';
+import { providerPayloadConflict, providerPayloadHead, serializeProviderPayload } from './AggregationRepository';
+import { insertRows } from '../storage/preparedStatements';
 import { deduplicateXtreamCatalog, type XtreamCatalog, type XtreamEpisode, xtreamArtwork, xtreamProviderOrder, xtreamRating, xtreamTimestamp } from '../services/xtreamClient';
 import { createEntitySyncReport, type SyncEntity, type XtreamSyncReport } from '../services/xtreamSync';
 import { categoryDisplayName, categorySortKey, channelDisplayName, episodeDisplayName, inferChannelMetadata, mediaDisplayName, naturalSortKey } from '../services/channelPresentation';
@@ -120,46 +120,45 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
     return found ? [{ seriesId, ...found }] : [];
   });
 
-  const write = async (database: Awaited<ReturnType<typeof getDatabase>>) => withPreparedStatements(database, [
-    `INSERT INTO categories (id, playlist_id, name, display_name, sort_name, kind, position) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, kind=excluded.kind, position=excluded.position`,
-    `INSERT INTO channels (id, playlist_id, category_id, name, display_name, sort_name, stream_url, tvg_id, tvg_name, logo_url, language, country, provider_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, tvg_id=excluded.tvg_id, tvg_name=excluded.tvg_name, logo_url=excluded.logo_url, language=excluded.language, country=excluded.country, provider_order=excluded.provider_order`,
-    // Details the list leaves out keep what was read from the movie's own page.
-    `INSERT INTO movies (id, playlist_id, category_id, name, display_name, sort_name, stream_url, poster_url, plot, release_year, external_id, genre, rating, backdrop_url, added_at, list_signature) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, poster_url=excluded.poster_url, plot=COALESCE(excluded.plot, movies.plot), release_year=COALESCE(excluded.release_year, movies.release_year), external_id=excluded.external_id, genre=COALESCE(excluded.genre, movies.genre), rating=COALESCE(excluded.rating, movies.rating), backdrop_url=COALESCE(excluded.backdrop_url, movies.backdrop_url), added_at=excluded.added_at, list_signature=excluded.list_signature`,
-    `INSERT INTO series (id, playlist_id, category_id, name, display_name, sort_name, poster_url, plot, external_id, genre, rating, backdrop_url, release_year, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, poster_url=excluded.poster_url, plot=excluded.plot, external_id=excluded.external_id, genre=excluded.genre, rating=excluded.rating, backdrop_url=excluded.backdrop_url, release_year=excluded.release_year, added_at=excluded.added_at`,
-    `INSERT INTO episodes (id, series_id, season_number, episode_number, name, display_name, sort_name, stream_url, duration_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET season_number=excluded.season_number, episode_number=excluded.episode_number, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, duration_seconds=excluded.duration_seconds`,
-    providerPayloadSql,
-  ], async (statements) => {
+  // Every row is written again, as before, but several hundred per native call: a call costs
+  // about a millisecond on a TV, and a refresh of 200,000 titles made 400,000 of them.
+  // Serialized chunk by chunk inside insertRows: never the whole catalog's JSON at once in memory.
+  const payloadRow = (kind: 'channel' | 'movie' | 'series', item: XtreamCatalog['liveStreams'][number] | XtreamCatalog['vodStreams'][number] | XtreamCatalog['series'][number]) => {
+    const provider = 'series_id' in item ? item.series_id : item.stream_id;
+    const id = xtreamId(kind, kind === 'channel' ? `${playlistId}:live:${provider}` : `${playlistId}:${provider}`);
+    return [playlistId, kind, id, serializeProviderPayload((item as unknown as { rawPayload?: unknown }).rawPayload ?? item)];
+  };
+  const write = async (database: Awaited<ReturnType<typeof getDatabase>>) => {
       for (const [kind, items] of [['channel', catalog.liveStreams], ['movie', catalog.vodStreams], ['series', catalog.series]] as const) {
-        for (const item of items) {
-          const provider = 'series_id' in item ? item.series_id : item.stream_id;
-          const id = xtreamId(kind, kind === 'channel' ? `${playlistId}:live:${provider}` : `${playlistId}:${provider}`);
-          await statements[5]!.executeAsync(playlistId, kind, id, serializeProviderPayload((item as unknown as { rawPayload?: unknown }).rawPayload ?? item));
-        }
+        await insertRows<(typeof items)[number]>(database, providerPayloadHead, items, (item) => payloadRow(kind, item), providerPayloadConflict);
       }
-      for (const item of categories) await statements[0]!.executeAsync(item.id, playlistId, item.name, categoryDisplayName(item.name, item.kind), categorySortKey(item.name, item.kind), item.kind, item.position);
-      for (const item of channels) {
+      await insertRows(database, `INSERT INTO categories (id, playlist_id, name, display_name, sort_name, kind, position)`, categories, (item) => [item.id, playlistId, item.name, categoryDisplayName(item.name, item.kind), categorySortKey(item.name, item.kind), item.kind, item.position],
+        `ON CONFLICT(id) DO UPDATE SET name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, kind=excluded.kind, position=excluded.position`);
+      await insertRows(database, `INSERT INTO channels (id, playlist_id, category_id, name, display_name, sort_name, stream_url, tvg_id, tvg_name, logo_url, language, country, provider_order)`, channels, (item) => {
         const displayName = channelDisplayName(item.name);
         const rawCategory = item.categoryId ? categoryNames.get(item.categoryId) ?? '' : '';
         const metadata = inferChannelMetadata(item.name, rawCategory);
-        await statements[1]!.executeAsync(item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.marker, item.tvgId, item.name, item.logoUrl, metadata.language, metadata.country, item.order);
-      }
-      for (const item of movies) {
+        return [item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.marker, item.tvgId, item.name, item.logoUrl, metadata.language, metadata.country, item.order];
+      }, `ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, tvg_id=excluded.tvg_id, tvg_name=excluded.tvg_name, logo_url=excluded.logo_url, language=excluded.language, country=excluded.country, provider_order=excluded.provider_order`);
+      // Details the list leaves out keep what was read from the movie's own page.
+      await insertRows(database, `INSERT INTO movies (id, playlist_id, category_id, name, display_name, sort_name, stream_url, poster_url, plot, release_year, external_id, genre, rating, backdrop_url, added_at, list_signature)`, movies, (item) => {
         const displayName = mediaDisplayName(item.name);
-        await statements[2]!.executeAsync(item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.marker, item.posterUrl, item.plot, item.releaseYear, item.externalId, item.genre, item.rating, item.backdropUrl, item.addedAt, item.signature);
-      }
-      for (const item of series) {
+        return [item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.marker, item.posterUrl, item.plot, item.releaseYear, item.externalId, item.genre, item.rating, item.backdropUrl, item.addedAt, item.signature];
+      }, `ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, poster_url=excluded.poster_url, plot=COALESCE(excluded.plot, movies.plot), release_year=COALESCE(excluded.release_year, movies.release_year), external_id=excluded.external_id, genre=COALESCE(excluded.genre, movies.genre), rating=COALESCE(excluded.rating, movies.rating), backdrop_url=COALESCE(excluded.backdrop_url, movies.backdrop_url), added_at=excluded.added_at, list_signature=excluded.list_signature`);
+      await insertRows(database, `INSERT INTO series (id, playlist_id, category_id, name, display_name, sort_name, poster_url, plot, external_id, genre, rating, backdrop_url, release_year, added_at)`, series, (item) => {
         const displayName = mediaDisplayName(item.name);
-        await statements[3]!.executeAsync(item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.posterUrl, item.plot, item.externalId, item.genre, item.rating, item.backdropUrl, item.releaseYear, item.addedAt);
-      }
-      for (const item of episodes) {
+        return [item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.posterUrl, item.plot, item.externalId, item.genre, item.rating, item.backdropUrl, item.releaseYear, item.addedAt];
+      }, `ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, poster_url=excluded.poster_url, plot=excluded.plot, external_id=excluded.external_id, genre=excluded.genre, rating=excluded.rating, backdrop_url=excluded.backdrop_url, release_year=excluded.release_year, added_at=excluded.added_at`);
+      await insertRows(database, `INSERT INTO episodes (id, series_id, season_number, episode_number, name, display_name, sort_name, stream_url, duration_seconds)`, episodes, (item) => {
         const displayName = episodeDisplayName(item.name, item.season, item.episode);
-        await statements[4]!.executeAsync(item.id, item.seriesId, item.season, item.episode, item.name, displayName, naturalSortKey(displayName), item.marker, item.duration);
-      }
-      for (const [seriesId, items] of episodeCatalogs) for (const item of items) await statements[5]!.executeAsync(playlistId, 'episode', xtreamId('episode', `${seriesId}:${item.id}`), serializeProviderPayload(item.rawPayload ?? item));
+        return [item.id, item.seriesId, item.season, item.episode, item.name, displayName, naturalSortKey(displayName), item.marker, item.duration];
+      }, `ON CONFLICT(id) DO UPDATE SET season_number=excluded.season_number, episode_number=excluded.episode_number, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, duration_seconds=excluded.duration_seconds`);
+      await insertRows(database, providerPayloadHead, [...episodeCatalogs].flatMap(([seriesId, items]) => items.map((item) => ({ seriesId, item }))),
+        ({ seriesId, item }) => [playlistId, 'episode', xtreamId('episode', `${seriesId}:${item.id}`), serializeProviderPayload(item.rawPayload ?? item)], providerPayloadConflict);
       await deleteMissing(database, 'channels', playlistId, snapshots.channels, new Set(channels.map((x) => x.id)));
       await deleteMissing(database, 'movies', playlistId, snapshots.movies, new Set(movies.map((x) => x.id)));
       await deleteMissing(database, 'series', playlistId, snapshots.series, new Set(series.map((x) => x.id)));
-      for (const item of snapshots.episodes) if (!incomingEpisodeIds.has(item.id)) await database.runAsync('DELETE FROM episodes WHERE id = ?', item.id);
+      await deleteIds(database, 'DELETE FROM episodes WHERE id IN', snapshots.episodes.filter((item) => !incomingEpisodeIds.has(item.id)).map((item) => item.id));
       // Still shown as new: the first new episode stays the one to start from, the count adds up.
       const foundAt = new Date().toISOString();
       const fresh = new Date(Date.now() - SERIES_NEWS_DAYS * 86_400_000).toISOString();
@@ -171,12 +170,20 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
       await deleteMissing(database, 'categories', playlistId, snapshots.categories, new Set(categories.map((x) => x.id)));
       const now = new Date().toISOString();
       await database.runAsync(`UPDATE playlists SET updated_at = ?, last_synced_at = ?, channel_count = ?, sync_status = 'ready', last_error = NULL WHERE id = ?`, now, now, channels.length, playlistId);
-  });
+  };
   if (database.withExclusiveTransactionAsync) await database.withExclusiveTransactionAsync(tx => write(tx as typeof database));
   else await database.withTransactionAsync(() => write(database));
   return report;
 }
 
 async function deleteMissing(database: Awaited<ReturnType<typeof getDatabase>>, table: 'categories' | 'channels' | 'movies' | 'series', playlistId: string, existing: SyncEntity[], incomingIds: Set<string>) {
-  for (const item of existing) if (!incomingIds.has(item.id)) await database.runAsync(`DELETE FROM ${table} WHERE id = ? AND playlist_id = ?`, item.id, playlistId);
+  await deleteIds(database, `DELETE FROM ${table} WHERE playlist_id = ? AND id IN`, existing.filter((item) => !incomingIds.has(item.id)).map((item) => item.id), [playlistId]);
+}
+
+/** One DELETE per 900 ids, the leading values bound first (`WHERE playlist_id = ? AND id IN`). */
+async function deleteIds(database: Awaited<ReturnType<typeof getDatabase>>, head: string, ids: readonly string[], leading: readonly string[] = []) {
+  for (let index = 0; index < ids.length; index += 900) {
+    const chunk = ids.slice(index, index + 900);
+    await database.runAsync(`${head} (${chunk.map(() => '?').join(',')})`, ...leading, ...chunk);
+  }
 }

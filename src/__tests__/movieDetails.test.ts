@@ -14,12 +14,14 @@ const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: new (path: st
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 // The app's connections on a real SQLite file, with prepared statements for the sync.
+// `nativeCalls` counts what crosses to SQLite: on a TV each call costs about a millisecond.
+let nativeCalls = 0;
 const connection = (db: Sqlite) => ({
   execAsync: async (sql: string) => db.exec(sql),
-  runAsync: async (sql: string, ...params: unknown[]) => ({ changes: Number(db.prepare(sql).run(...params).changes) }),
-  getAllAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).all(...params),
-  getFirstAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).get(...params) ?? null,
-  prepareAsync: async (sql: string) => { const statement = db.prepare(sql); return { executeAsync: async (...params: unknown[]) => statement.run(...params), finalizeAsync: async () => undefined }; },
+  runAsync: async (sql: string, ...params: unknown[]) => { nativeCalls++; return { changes: Number(db.prepare(sql).run(...params).changes) }; },
+  getAllAsync: async (sql: string, ...params: unknown[]) => { nativeCalls++; return db.prepare(sql).all(...params); },
+  getFirstAsync: async (sql: string, ...params: unknown[]) => { nativeCalls++; return db.prepare(sql).get(...params) ?? null; },
+  prepareAsync: async (sql: string) => { const statement = db.prepare(sql); return { executeAsync: async (...params: unknown[]) => { nativeCalls++; return statement.run(...params); }, finalizeAsync: async () => undefined }; },
   withTransactionAsync: async (task: () => Promise<void>) => {
     db.exec('BEGIN');
     try { await task(); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -165,4 +167,30 @@ it('counts as modified only the channels whose entry changed, not those the prov
   const report = await syncXtreamCatalog('p', catalog([live(1, 10, 'TF1'), live(2, 12, 'France 3')]) as never, new Map());
   expect(report.channels).toMatchObject({ added: 0, modified: 0, removed: 1, unchanged: 2 });
   expect(main.prepare('SELECT provider_order AS position FROM channels WHERE id = ?').get(xtreamId('channel', 'p:live:12'))).toEqual({ position: 2 });
+});
+
+it('refreshes thousands of titles in a few dozen native calls, with the same rows as before', async () => {
+  const live = (num: number, id: number, name: string) => ({ num, stream_id: id, name, category_id: '1', epg_channel_id: null, stream_icon: null });
+  const film = (id: number, name: string) => ({ stream_id: id, name, category_id: '2', container_extension: 'mkv', added: '1700000000' });
+  const catalog = (liveStreams: ReturnType<typeof live>[], vodStreams: ReturnType<typeof film>[]) => ({ liveCategories: [{ category_id: '1', category_name: 'FR' }], liveStreams,
+    seriesCategories: [], series: [], vodCategories: [{ category_id: '2', category_name: 'Films' }], vodStreams });
+  const channels = Array.from({ length: 3000 }, (_, index) => live(index + 1, 1000 + index, `Chaîne ${index}`));
+  const films = Array.from({ length: 3000 }, (_, index) => film(5000 + index, `Film ${index}`));
+  await syncXtreamCatalog('p', catalog(channels, films) as never, new Map());
+  // The next day: one channel renamed, one gone (the next ones renumbered), one new film.
+  const next = channels.filter((_, index) => index !== 2).map((item, index) => ({ ...item, num: index + 1, name: index === 0 ? 'Chaîne zéro' : item.name }));
+  nativeCalls = 0;
+  const report = await syncXtreamCatalog('p', catalog(next, [...films, film(9999, 'Nouveau')]) as never, new Map());
+  expect(nativeCalls).toBeLessThan(60);
+  expect(report.channels).toMatchObject({ added: 0, modified: 1, removed: 1, unchanged: 2998 });
+  expect(report.movies).toMatchObject({ added: 1, unchanged: 3000 });
+  const channel = (stream: number) => main.prepare('SELECT name, display_name AS displayName, provider_order AS position FROM channels WHERE id = ?').get(xtreamId('channel', `p:live:${stream}`));
+  expect(channel(1000)).toEqual({ name: 'Chaîne zéro', displayName: 'Chaîne zéro', position: 1 });
+  expect(channel(1002)).toBeUndefined();
+  expect(channel(1003)).toMatchObject({ position: 3 });
+  expect(main.prepare('SELECT COUNT(*) AS n FROM channels').get()).toEqual({ n: 2999 });
+  expect(main.prepare('SELECT COUNT(*) AS n FROM movies').get()).toEqual({ n: 3001 });
+  // The provider's own entry is kept up to date even when the list shows no change (its number here).
+  const payload = main.prepare("SELECT json_extract(payload, '$.num') AS num FROM aggregation_payloads WHERE legacy_id = ?").get(xtreamId('channel', 'p:live:1003'));
+  expect(payload).toEqual({ num: 3 });
 });
