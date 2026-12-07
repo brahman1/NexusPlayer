@@ -31,15 +31,20 @@ function instance(source, shared) {
     const exports = {}; modules.set(filename, exports);
     const text = file === target && source ? source : readFileSync(filename, 'utf8');
     const code = ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-    vm.runInNewContext(code, { exports, console, setTimeout, clearTimeout, URL, AbortSignal, __DEV__: false, require(request) {
+    vm.runInNewContext(code, { exports, console, setTimeout, clearTimeout, setInterval, clearInterval, URL, AbortSignal, __DEV__: false, require(specifier) {
+      // Relative imports are matched by the module they resolve to (`./database` from storage/).
+      const request = specifier.startsWith('.') ? `./${path.relative(root, path.resolve(path.dirname(filename), specifier)).split(path.sep).join('/')}` : specifier;
       if (request.includes('storage/database')) return { getDatabase: async () => adapter, openBatchWriter: async () => ({ transaction: task => adapter.withTransactionAsync(() => task(adapter)), close: async () => {} }) };
       if (request.includes('storage/catalogParental')) return { catalogParental: { allowed: () => false } };
       if (request.includes('storage/metadataAccess')) return { enrichMetadata: async () => ({ status: 'disabled' }), metadataRequestCount: () => 0 };
       if (request.includes('storage/liveCatalogPreferences')) return { liveCatalogPreferences: { read: () => ({}), revision: () => 0 } };
       if (request.includes('catalogInvalidation')) return { invalidateCatalogData() {} };
+      // A React hook lives beside the flag: the screens' part is not needed here.
+      if (request.includes('storage/preferences')) return { preferences: { getPreferredLanguages: () => [] } };
+      if (request.includes('services/catalogOrganizing')) return { catalogOrganizing: { get: () => false, set() {}, subscribe: () => () => undefined } };
       if (request.endsWith('/i18n')) return { translate: fr => fr, getAppLanguage: () => 'fr' };
       if (!request.startsWith('.')) throw new Error(`Unmocked dependency: ${request}`);
-      return load(path.relative(root, path.resolve(path.dirname(filename), request + '.ts')));
+      return load(path.relative(root, path.resolve(path.dirname(filename), specifier + '.ts')));
     } }, { filename });
     return exports;
   };
@@ -61,7 +66,12 @@ const tables = {
 // Normalization traces now keep rule names only: titles in older traces are ignored.
 const ruleNames = json => { const value = JSON.parse(json); if (Array.isArray(value?.trace)) value.trace = value.trace.map(step => ({ rule: step.rule })); return JSON.stringify(value); };
 const comparable = row => { for (const column of ['metadata_json', 'normalized_json']) if (typeof row[column] === 'string') row[column] = ruleNames(row[column]); return row; };
-const dump = db => Object.fromEntries(Object.entries(tables).map(([t, c]) => [t, db.prepare(`SELECT ${c} FROM ${t}`).all().map(r => JSON.stringify(comparable(r))).sort()]));
+// In the order written too: an identity's genres follow the order SQLite reads its copies back.
+const ordered = { canonical_assignments: 'canonical_id,category_id,origin,confidence' };
+const dump = db => ({
+  ...Object.fromEntries(Object.entries(tables).map(([t, c]) => [t, db.prepare(`SELECT ${c} FROM ${t}`).all().map(r => JSON.stringify(comparable(r))).sort()])),
+  ...Object.fromEntries(Object.entries(ordered).map(([t, c]) => [`${t} by rowid`, db.prepare(`SELECT ${c} FROM ${t} ORDER BY rowid`).all().map(r => JSON.stringify(r))])),
+});
 
 // Small dictionary on purpose: many identical titles exceed the 8-candidate lookup limit.
 let seed = 7; const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -89,6 +99,26 @@ function syntheticSql(playlist, offset, count, m3u = false) {
   return rows.join(';');
 }
 
+// Copies of a few titles in many genre folders, spread over several pages (512 rows each): an identity's
+// genres are the union of its copies' genres, rewritten at every new copy, from the provider's genre
+// (origin provider) or the folder's name (origin folder); `other` goes once a real genre is known.
+function genreFoldersSql(playlist, count) {
+  const folders = ['FR | ACTION', 'FR | COMEDIE', 'EN | HORROR', 'VOD | DRAME', 'KIDS | ANIMATION', 'AR | THRILLER', 'FR | NOUVEAUTES', 'VOD 4K',
+    'FR | SCIENCE FICTION', 'DOCUMENTAIRES', 'FR | ROMANCE', 'MULTI | FAMILLE'];
+  const titles = ['Night Fury', 'Silent River', 'Golden Empire', 'Shadow Ocean', 'Iron Garden', 'Last Harbor', 'Crimson Sky', 'Paper Moon',
+    'Broken Arrow', 'Winter Light', 'Blue Canyon', 'Lost Signal', 'Wild Pearl', 'Dark Meadow', 'Cold Summit', 'Glass Tower', 'Red Desert', 'Quiet Storm', 'Hidden Bay', 'Stone Bridge'];
+  const genres = ['Action, Drame', 'Comédie', 'Horreur', ''];
+  const rows = folders.map((name, i) => `INSERT INTO categories(id,playlist_id,name,kind) VALUES(${q(`${playlist}-g${i}`)},${q(playlist)},${q(name)},'movie')`);
+  for (let i = 0; i < count; i++) {
+    const year = 2010 + (i % 20) % 3, genre = i % 3 === 0 ? q(genres[i % 4]) : 'NULL';
+    const id = `${playlist}-m${String(i).padStart(4, '0')}`;
+    rows.push(`INSERT INTO movies(id,playlist_id,category_id,name,stream_url,release_year,genre) VALUES(${q(id)},${q(playlist)},${q(`${playlist}-g${(i * 7) % folders.length}`)},${q(`${titles[i % titles.length]} (${year})`)},${q(`https://example.org/${playlist}/${i}.mp4`)},${year},${genre})`);
+    // The provider's reference merges the copies (one copy in five has none).
+    if (i % 5 !== 4) rows.push(`INSERT INTO aggregation_payloads(playlist_id,kind,legacy_id,payload) VALUES(${q(playlist)},'movie',${q(id)},${q(JSON.stringify({ tmdb: String(1000 + (i % titles.length)) }))})`);
+  }
+  return rows.join(';');
+}
+
 const steps = [
   ['base fixtures', `INSERT INTO playlists(id,name,source_kind,created_at,updated_at) VALUES('a','Source A','xtream','now','now'),('b','Source B','m3u-url','now','now'),('c','Source C','xtream','now','now');
     INSERT INTO movies(id,playlist_id,name,stream_url,release_year,is_favorite) VALUES('dune84','a','Dune (1984)','xtream://movie/1.mp4',1984,1),('dune21','a','Dune (2021)','xtream://movie/2.mp4',2021,0);
@@ -111,6 +141,11 @@ const steps = [
     db.exec("UPDATE movies SET name='Dune UHD (1984)' WHERE id='dune84'; UPDATE aggregation_clock SET value=value+1");
   }],
   ['renames and removals', "UPDATE movies SET name=name||' Remastered' WHERE id IN(SELECT id FROM movies WHERE playlist_id='a' ORDER BY id LIMIT 40); DELETE FROM channels WHERE id IN('bbc-a','bb1'); DELETE FROM movies WHERE id IN(SELECT id FROM movies WHERE playlist_id='c' ORDER BY id LIMIT 25)"],
+  ['copies in many genre folders', `INSERT INTO playlists(id,name,source_kind,created_at,updated_at) VALUES('e','Source E','xtream','now','now');${genreFoldersSql('e', 1400)}`],
+  ['genres of some copies changed', "UPDATE movies SET genre='Western' WHERE playlist_id='e' AND id<'e-m0150'; UPDATE movies SET category_id='e-g6' WHERE playlist_id='e' AND id>'e-m1300'"],
+  // Its copies share source E's references: they join identities of an earlier pass, whose genres stay in SQLite.
+  ['copies joining titles of an earlier pass', `INSERT INTO playlists(id,name,source_kind,created_at,updated_at) VALUES('f','Source F','xtream','now','now');${genreFoldersSql('f', 40)};
+    UPDATE movies SET category_id='f-g0',genre=NULL WHERE playlist_id='f'`],
   ['new source with copies', `INSERT INTO playlists(id,name,source_kind,created_at,updated_at) VALUES('d','Source D','xtream','now','now');
     INSERT INTO movies(id,playlist_id,name,stream_url,release_year,genre) SELECT 'd-'||id,'d',name,'https://example.org/d/'||id,release_year,genre FROM movies WHERE playlist_id='a' ORDER BY id LIMIT 300`],
 ];
@@ -132,7 +167,7 @@ const steps = [
     try { assert.deepEqual(metrics[1], metrics[0]); }
     catch { console.error(JSON.stringify({ step: name, reference: metrics[0], current: metrics[1] })); process.exit(1); }
     const [left, right] = [dump(reference.db), dump(current.db)];
-    for (const table of Object.keys(tables)) {
+    for (const table of Object.keys(left)) {
       try { assert.deepEqual(right[table], left[table]); }
       catch { const missing = left[table].filter(r => !right[table].includes(r)).slice(0, 3), extra = right[table].filter(r => !left[table].includes(r)).slice(0, 3);
         console.error(JSON.stringify({ step: name, table, reference: left[table].length, current: right[table].length, missing, extra }, null, 1)); process.exit(1); }
