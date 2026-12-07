@@ -157,6 +157,20 @@ export function MediaDetailScreen() {
   // Results of the previous title are never shown while the new ones load.
   const similar = similarFor && similarFor.id === identity?.canonicalId ? similarFor.items : [];
   const versions = versionsFor?.id === id ? versionsFor.items : [];
+  // The summary in the app language: a copy opened in another one (or in none declared) borrows the plot
+  // of a copy in the viewer's language, when there is one.
+  const [localPlot, setLocalPlot] = useState<{ id: string; plot: string } | null>(null);
+  const hasItem = item !== null;
+  useEffect(() => {
+    const copies = versionsFor?.id === id ? versionsFor.items : [];
+    if (!hasItem || copies.find((version) => version.legacyId === id)?.language === language) return;
+    const local = copies.find((version) => version.language === language && version.legacyId !== id);
+    if (!local) return;
+    let active = true;
+    void (kind === 'movie' ? discovery.movieById(local.legacyId) : discovery.seriesById(local.legacyId))
+      .then((copy) => { if (active && copy?.plot?.trim()) setLocalPlot({ id, plot: copy.plot }); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [hasItem, id, kind, language, versionsFor]);
   const episodeState = episodesFor?.id === id ? episodesFor : null;
   const episodes = episodeState?.rows ?? [];
   const resumeEpisodeId = episodeState?.resumeId ?? null;
@@ -207,7 +221,7 @@ export function MediaDetailScreen() {
           <Text style={styles.eyebrow}>{kind === 'movie' ? tx('FILM', 'MOVIE') : tx('SÉRIE', 'SERIES')}</Text>
           <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, compact && styles.titleCompact]}>{item.name}</Text>
           {metadata.length > 0 && <Text numberOfLines={1} style={styles.meta}>{metadata.join('  ·  ')}</Text>}
-          <Text numberOfLines={compact ? 5 : 4} style={styles.plot}>{item.plot ?? tx('La source ne fournit pas de résumé pour ce titre.', 'The source does not supply a summary for this title.')}</Text>
+          <Text numberOfLines={compact ? 5 : 4} style={styles.plot}>{(localPlot?.id === id ? localPlot.plot : null) ?? item.plot ?? tx('La source ne fournit pas de résumé pour ce titre.', 'The source does not supply a summary for this title.')}</Text>
           {!!credits && <Text numberOfLines={2} style={styles.credits}>{credits}</Text>}
           <View style={[styles.actions, compact && styles.actionsCompact]}>
             {canPlay && <ActionButton autoFocus icon="play" label={playLabel} onPress={play} style={compact && styles.actionCompact} />}

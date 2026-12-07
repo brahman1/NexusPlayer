@@ -3,9 +3,13 @@ import { localizedLanguageName } from './channelPresentation';
 /** One copy of a movie or an episode: the same title from another provider entry or source. */
 export type MediaCopy = { legacyId: string; language: string | null; quality: string | null; sourceName: string };
 
-/** "VF · HD": what tells two copies of a title apart, as the provider declares it. */
+/**
+ * "VF · HD": what tells two copies of a title apart, as the provider declares it. A copy that declares
+ * neither is « Autre version », not the name of the subscription it comes from (« Mon abonnement »).
+ */
 export function versionLabel(version: Pick<MediaCopy, 'language' | 'quality' | 'sourceName'>, language: 'fr' | 'en') {
-  return [version.language ? localizedLanguageName(version.language, language) : null, version.quality?.toUpperCase()].filter(Boolean).join(' · ') || version.sourceName;
+  return [version.language ? localizedLanguageName(version.language, language) : null, version.quality?.toUpperCase()].filter(Boolean).join(' · ')
+    || (language === 'fr' ? 'Autre version' : 'Other version');
 }
 
 /** One label per version, told apart when two read the same: by their source, else by number (« Allemand 2 »). */

@@ -3,6 +3,7 @@ import { MediaDetailScreen } from '../screens/MediaDetailScreen';
 import { syncXtreamSeriesEpisodes } from '../services/xtreamImportService';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import { focusMemory } from '../navigation/focusMemory';
+import { initializeAppLanguage } from '../i18n';
 
 // A series page as a viewer opens it: the series is known at once, its episodes may have to be downloaded.
 let mockId = 'casa';
@@ -15,7 +16,7 @@ jest.mock('expo-router', () => ({ Stack: { Screen: () => null }, useLocalSearchP
 jest.mock('../components/Screen', () => ({ Screen: jest.requireActual('react-native').View }));
 jest.mock('../components/MediaOrganization', () => ({ MediaOrganization: () => null }));
 jest.mock('../repositories/DiscoveryRepository', () => ({ DiscoveryRepository: jest.fn().mockImplementation(() => ({
-  seriesById: async (id: string) => ({ id, name: `Série ${id}`, playlistId: 'source', isFavorite: false }),
+  seriesById: async (id: string) => ({ id, name: `Série ${id}`, playlistId: 'source', isFavorite: false, plot: id === 'casa-fr' ? 'Un braquage hors normes.' : id === 'casa-en' ? 'An unusual heist.' : null }),
   episodes: (...args: unknown[]) => mockEpisodes(...args),
   episodeById: async () => null,
 })) }));
@@ -114,5 +115,21 @@ it('opens a series anew at its top, not on the card focused at the last visit', 
   expect(focusMemory.recall('/media/series/casa')).toBeUndefined();
   // Another fiche still open below keeps its place.
   expect(focusMemory.recall('/media/series/other')).toBe('similar:casa');
+  await screen.unmount();
+});
+
+it('shows the summary of the copy in the viewer language when the copy opened is in another one', async () => {
+  initializeAppLanguage('fr');
+  mockId = 'casa-en';
+  mockEpisodes.mockResolvedValue([row('e1', 1)]);
+  jest.mocked(aggregationRepository.sources).mockResolvedValue([
+    { id: 's1', canonicalId: 'c', playlistId: 'source', legacyKind: 'series', legacyId: 'casa-en', sourceName: 'Mon abonnement', language: 'en', quality: null },
+    { id: 's2', canonicalId: 'c', playlistId: 'source', legacyKind: 'series', legacyId: 'casa-fr', sourceName: 'Mon abonnement', language: 'fr', quality: null },
+  ] as never);
+  const screen = await render(<MediaDetailScreen />);
+  await act(async () => {});
+  await act(async () => {});
+  expect(screen.getByText('Un braquage hors normes.')).toBeTruthy();
+  expect(screen.queryByText('An unusual heist.')).toBeNull();
   await screen.unmount();
 });

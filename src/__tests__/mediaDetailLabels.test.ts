@@ -4,7 +4,7 @@ const tx = (fr: string) => fr;
 
 it('names a version by its language and quality, or by its source', () => {
   expect(versionLabel({ language: 'fr', quality: 'hd', sourceName: 'Source A' }, 'fr')).toMatch(/· HD$/);
-  expect(versionLabel({ language: null, quality: null, sourceName: 'Source A' }, 'fr')).toBe('Source A');
+  expect(versionLabel({ language: null, quality: null, sourceName: 'Source A' }, 'fr')).toBe('Autre version');
 });
 
 it('names the seasons, the specials and unnumbered episodes', () => {

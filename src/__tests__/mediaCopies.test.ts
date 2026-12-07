@@ -16,7 +16,9 @@ describe('media copies', () => {
 
   it('names a copy by language and quality, else by source', () => {
     expect(versionLabel({ language: 'fr', quality: 'hd', sourceName: 'A' }, 'fr')).toMatch(/· HD$/);
-    expect(versionLabel({ language: null, quality: null, sourceName: 'A' }, 'fr')).toBe('A');
+    // Nothing declared: another version, not the subscription's name.
+    expect(versionLabel({ language: null, quality: null, sourceName: 'Mon abonnement' }, 'fr')).toBe('Autre version');
+    expect(versionLabels([{ language: 'fr', quality: null, sourceName: 'Mon abonnement' }, { language: null, quality: null, sourceName: 'Mon abonnement' }, { language: null, quality: null, sourceName: 'Mon abonnement' }], 'fr')).toEqual(['Français', 'Autre version', 'Autre version 2']);
   });
 
   it('says which copy failed and which one plays, or "another version" when only the source tells them apart', () => {
