@@ -1,5 +1,6 @@
 import { getDatabase } from '../storage/database';
 import { getAppLanguage } from '../i18n';
+import { markedLive, programmeTitle } from '../services/programmeTitle';
 import type { Channel, Movie, Series } from '../types/domain';
 import { channelDisplayName, inferChannelMetadata, localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
 import { categorySearchTerms, parseContentSearchIntent, type ContentThemeId } from '../services/contentTaxonomy';
@@ -22,8 +23,6 @@ export type SearchResult = { id: string; kind: 'channel' | 'programme' | 'movie'
 
 type Lookup = { getAllAsync<T>(sql: string, ...params: string[]): Promise<T[]> };
 
-// A provider's mark in front of a programme title: `Live: TF1 Rendez-vous Sport`, `LIVE - Match`.
-const LIVE_MARK = /^\s*(?:live|direct|en direct)\s*[:|-]\s*/i;
 const airingKey = (result: SearchResult) => `${result.subtitle ?? ''}\u0000${result.startsAt ?? ''}`;
 
 /**
@@ -36,9 +35,10 @@ function onceEachAiring(results: SearchResult[]) {
     if (result.kind !== 'programme' || !result.channelId || !result.startsAt) continue;
     const key = airingKey(result);
     const previous = kept.get(key);
-    if (!previous || (LIVE_MARK.test(previous.title) && !LIVE_MARK.test(result.title))) kept.set(key, result);
+    if (!previous || (markedLive(previous.title) && !markedLive(result.title))) kept.set(key, result);
   }
-  return results.filter((result) => result.kind !== 'programme' || !result.channelId || !result.startsAt || kept.get(airingKey(result)) === result);
+  return results.filter((result) => result.kind !== 'programme' || !result.channelId || !result.startsAt || kept.get(airingKey(result)) === result)
+    .map((result) => result.kind === 'programme' ? { ...result, title: programmeTitle(result.title) } : result);
 }
 
 /**
@@ -71,7 +71,7 @@ export async function withArtwork(db: Lookup, results: SearchResult[], now = new
     if (result.kind === 'channel') {
       const row = channels.get(result.id);
       // « TF1 · Journal de 20h », after the country of a channel from another package.
-      const onAir = row?.onAir?.replace(LIVE_MARK, '').trim();
+      const onAir = row?.onAir ? programmeTitle(row.onAir).trim() : null;
       return { ...result, imageUrl: row?.image ?? null, subtitle: [result.subtitle, onAir].filter(Boolean).join(' · ') || null };
     }
     if (result.kind === 'programme') {
@@ -200,7 +200,7 @@ export class DiscoveryRepository {
   async guideNow(limit = 100) {
     const db = await getDatabase(); const now = new Date().toISOString();
     const rows = await db.getAllAsync<GuideItem>(`SELECT ch.id AS channelId, ch.name AS channelName, ch.logo_url AS logoUrl, ep.title, ep.starts_at AS startsAt, ep.ends_at AS endsAt FROM epg_programmes ep JOIN channels ch ON ch.playlist_id = ep.playlist_id AND ep.channel_tvg_id=COALESCE(NULLIF(ch.tvg_id,''),NULLIF(ch.tvg_name,''),ch.name) WHERE ep.starts_at <= ? AND ep.ends_at > ? ORDER BY ch.sort_name COLLATE NOCASE LIMIT ?`, now, now, limit);
-    return rows.map((row) => ({ ...row, channelName: channelDisplayName(row.channelName) }));
+    return rows.map((row) => ({ ...row, title: programmeTitle(row.title), channelName: channelDisplayName(row.channelName) }));
   }
   async search(query: string): Promise<SearchResult[]> {
     const results = await this.searchRaw(query);

@@ -1,5 +1,6 @@
 import { getDatabase } from '../storage/database';
 import type { LiveStation } from '../services/liveCatalog';
+import { programmeTitle } from '../services/programmeTitle';
 
 export type LiveProgrammeCard = { id: string; channelId: string; stationId: string; channelName: string; title: string; startsAt: string; endsAt: string; logoUrl: string | null };
 
@@ -19,7 +20,7 @@ export class LiveProgrammeRepository {
     const cards = new Map<string, LiveProgrammeCard>();
     for (const row of rows) {
       const station = stationByChannel.get(row.channelId);
-      if (station && !cards.has(station.id)) cards.set(station.id, { ...row, stationId: station.id, channelName: station.name });
+      if (station && !cards.has(station.id)) cards.set(station.id, { ...row, title: programmeTitle(row.title), stationId: station.id, channelName: station.name });
     }
     return candidateStations.flatMap((station) => cards.has(station.id) ? [cards.get(station.id)!] : []);
   }
@@ -48,9 +49,10 @@ export async function guideNowNext(stations: LiveStation[], at = new Date(), lim
     WHERE ch.id IN (${ids.map(() => '?').join(',')}) AND ep.ends_at > ? AND ep.starts_at < ?
     ORDER BY ep.starts_at`, ...ids, at.toISOString(), horizon);
   const moment = at.toISOString();
-  for (const { channelId, ...slot } of rows) {
+  for (const { channelId, ...row } of rows) {
     const stationId = stationByChannel.get(channelId);
     if (!stationId) continue;
+    const slot = { ...row, title: programmeTitle(row.title) };
     const entry = guide.get(stationId) ?? { now: null, next: null };
     if (slot.startsAt <= moment) { if (!entry.now) entry.now = slot; }
     else if (!entry.next && (!entry.now || slot.startsAt >= entry.now.endsAt)) entry.next = slot;
@@ -87,7 +89,7 @@ export async function guideBetween(stations: LiveStation[], from: Date, to: Date
     if ((source.get(stationId) ?? channelId) !== channelId) continue;
     source.set(stationId, channelId);
     const slots = schedule.get(stationId) ?? [];
-    slots.push(slot);
+    slots.push({ ...slot, title: programmeTitle(slot.title) });
     schedule.set(stationId, slots);
   }
   for (const station of candidates) if (!schedule.has(station.id)) schedule.set(station.id, []);
