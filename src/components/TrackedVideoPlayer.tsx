@@ -14,7 +14,7 @@ import { reachedSeekTarget } from '../services/playbackActivity';
 import { vlcDecoderOptions } from '../services/runtimeDevice';
 import { useI18n } from '../i18n';
 import { experience } from '../storage/experience';
-import { preferredTrack, rememberedTrack, trackChoice, trackDisplayName, trackInLanguage, tracksInLanguageOrder } from '../services/trackPreferences';
+import { preferredTrack, rememberedTrack, trackChoice, trackDisplayName, trackListing } from '../services/trackPreferences';
 import { preferences } from '../storage/preferences';
 import { formatTime } from '../services/playbackTime';
 
@@ -423,15 +423,13 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
 /** A track list: the user's languages first, marked, so the French track is the first one on a French setup. */
 function TrackSelector({ allowDisabled = false, emptyLabel, label, languages, onSelect, selectedId, tracks }: { allowDisabled?: boolean; emptyLabel: string; label: string; languages: string[]; onSelect: (id: number) => void; selectedId?: number; tracks: MediaTrack[] }) {
   const { language, tx } = useI18n();
-  const ordered = tracksInLanguageOrder(tracks, languages);
-  const preferred = languages.find((language) => language !== 'original' && language !== 'off');
   // A French soundtrack is "VF" to French viewers; subtitles and other languages show their code.
-  const mark = preferred === 'fr' && !allowDisabled ? 'VF' : preferred?.toUpperCase();
+  const listing = trackListing(tracks, languages, language, allowDisabled);
   return <View style={styles.trackPanel}>
     <Text style={styles.trackTitle}>{label}</Text>
     {tracks.length === 0 && !allowDisabled ? <Text style={styles.trackEmpty}>{emptyLabel}</Text> : <ScrollView contentContainerStyle={styles.trackList} horizontal showsHorizontalScrollIndicator={false}>
       {allowDisabled && <TrackButton active={selectedId === -1 || selectedId === undefined} label={tx('Désactivés', 'Off')} onPress={() => onSelect(-1)} />}
-      {ordered.map((track) => <TrackButton active={track.id === selectedId} key={track.id} label={trackDisplayName(track, tracks.indexOf(track) + 1, language)} mark={preferred && trackInLanguage(track, preferred) ? mark : null} onPress={() => onSelect(track.id)} />)}
+      {listing.map(({ track, label: name, mark }) => <TrackButton active={track.id === selectedId} key={track.id} label={name} mark={mark} onPress={() => onSelect(track.id)} />)}
       {tracks.length === 0 && <Text style={styles.trackEmpty}>{emptyLabel}</Text>}
     </ScrollView>}
   </View>;

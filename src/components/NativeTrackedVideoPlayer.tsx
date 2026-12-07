@@ -1,5 +1,5 @@
 import { useEvent, useEventListener } from 'expo';
-import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video';
+import { useVideoPlayer, VideoView, type AudioTrack, type SubtitleTrack, type VideoSource } from 'expo-video';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './NexusText';
@@ -11,10 +11,10 @@ import { colors, spacing, typography } from '../theme/tokens';
 import type { TrackedVideoPlayerProps } from './TrackedVideoPlayer';
 import { useI18n } from '../i18n';
 import { experience } from '../storage/experience';
-import { preferredTrack, rememberedTrack, trackChoice } from '../services/trackPreferences';
+import { preferredTrack, rememberedTrack, trackChoice, trackListing } from '../services/trackPreferences';
 import { preferences } from '../storage/preferences';
 import { setNativeAudio, setNativeSubtitle } from '../services/nativeTrackSelection';
-import { VodRemoteChrome } from './VodRemoteChrome';
+import { VodRemoteChrome, type VodTrackOption } from './VodRemoteChrome';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -25,11 +25,11 @@ function sourceFor(uri: string): VideoSource {
   return extension === 'm3u8' ? { uri, contentType: 'hls' } : { uri, contentType: 'progressive' };
 }
 
-/** Tells a track set by the app from one the viewer picks in the system controls. */
+/** Tells a track set by the app from one the viewer picks in the bar or the system controls. */
 const trackKey = (track: { language?: string | null; label?: string | null } | null) => track ? `${track.language ?? ''}|${track.label ?? ''}` : 'off';
 
 export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, remoteSuppressed, resumeSeconds, tracksFor, uri }: TrackedVideoPlayerProps) {
-  const { tx } = useI18n();
+  const { language, tx } = useI18n();
   const lastSaved = useRef(resumeSeconds);
   const latestPosition = useRef(resumeSeconds);
   const latestDuration = useRef(0);
@@ -42,6 +42,8 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
   const [clock, setClock] = useState({ position: resumeSeconds, duration: 0 });
   const [paused, setPaused] = useState(false);
   const pausedByViewer = useRef(false);
+  // The tracks of the stream and the ones playing, for the bar's Audio and Sous-titres lists.
+  const [tracks, setTracks] = useState<{ audio: AudioTrack[]; subtitle: SubtitleTrack[]; audioKey: string; subtitleKey: string }>({ audio: [], subtitle: [], audioKey: 'off', subtitleKey: 'off' });
   const source = useMemo(() => sourceFor(uri), [uri]);
   const player = useVideoPlayer(source, (instance) => {
     instance.timeUpdateEventInterval = 1;
@@ -74,14 +76,17 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
     tracksSet.current.subtitle = trackKey(subtitle);
     setNativeSubtitle(player, subtitle);
     tracksSet.current.loaded = true;
+    if (Platform.isTV) setTracks({ audio: availableAudioTracks, subtitle: availableSubtitleTracks, audioKey: trackKey(audio ?? player.audioTrack ?? null), subtitleKey: trackKey(subtitle) });
   });
-  // A track picked in the system controls is kept for the next episodes of the series.
+  // A track picked in the bar or the system controls is kept for the next episodes of the series.
   useEventListener(player, 'audioTrackChange', ({ audioTrack }) => {
+    if (Platform.isTV && audioTrack) setTracks((current) => ({ ...current, audioKey: trackKey(audioTrack) }));
     if (!tracksFor || !tracksSet.current.loaded || !audioTrack || trackKey(audioTrack) === tracksSet.current.audio) return;
     tracksSet.current.audio = trackKey(audioTrack);
     experience.rememberSeriesTrack(tracksFor, 'audio', trackChoice(audioTrack));
   });
   useEventListener(player, 'subtitleTrackChange', ({ subtitleTrack }) => {
+    if (Platform.isTV) setTracks((current) => ({ ...current, subtitleKey: trackKey(subtitleTrack) }));
     if (!tracksFor || !tracksSet.current.loaded || trackKey(subtitleTrack) === tracksSet.current.subtitle) return;
     tracksSet.current.subtitle = trackKey(subtitleTrack);
     experience.rememberSeriesTrack(tracksFor, 'subtitle', subtitleTrack ? trackChoice(subtitleTrack) : 'off');
@@ -123,9 +128,22 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
     latestPosition.current = target;
     setClock((current) => ({ ...current, position: target }));
   }, [player]);
+  // The viewer's choice goes through the player's change events: kept for the series like any other.
+  const audioOptions = useMemo<VodTrackOption[]>(() => trackListing(tracks.audio, experience.get().audioLanguages, language).map(({ track, label, mark }) => ({
+    key: track.id ?? trackKey(track), label, mark, active: trackKey(track) === tracks.audioKey,
+    onSelect: () => { setNativeAudio(player, track); setTracks((current) => ({ ...current, audioKey: trackKey(track) })); },
+  })), [language, player, tracks.audio, tracks.audioKey]);
+  const subtitleOptions = useMemo<VodTrackOption[]>(() => [
+    { key: 'off', label: tx('Désactivés', 'Off'), active: tracks.subtitleKey === 'off', onSelect: () => { setNativeSubtitle(player, null); setTracks((current) => ({ ...current, subtitleKey: 'off' })); } },
+    // Subtitles set to off still list the app's language first.
+    ...trackListing(tracks.subtitle, [experience.get().subtitleLanguage === 'off' ? language : experience.get().subtitleLanguage], language, true).map(({ track, label, mark }) => ({
+      key: track.id ?? trackKey(track), label, mark, active: trackKey(track) === tracks.subtitleKey,
+      onSelect: () => { setNativeSubtitle(player, track); setTracks((current) => ({ ...current, subtitleKey: trackKey(track) })); },
+    })),
+  ], [language, player, tracks.subtitle, tracks.subtitleKey, tx]);
   if (Platform.isTV) return <View testID="native-vod-viewport" style={styles.tvContainer}>
     <VideoView contentFit={preferences.getVideoContentFit()} nativeControls={false} onFirstFrameRender={onReady} player={player} style={StyleSheet.absoluteFill} />
-    <VodRemoteChrome title={name} paused={paused} position={clock.position} duration={clock.duration} onTogglePause={togglePause} onSeek={seek} nextEpisode={nextEpisode} suppressed={remoteSuppressed || Boolean(problem)} />
+    <VodRemoteChrome title={name} paused={paused} position={clock.position} duration={clock.duration} onTogglePause={togglePause} onSeek={seek} nextEpisode={nextEpisode} audio={audioOptions} subtitles={subtitleOptions} suppressed={remoteSuppressed || Boolean(problem)} />
     {problem && <View style={styles.error}><Text style={styles.errorTitle}>{problem.title}</Text><Text style={styles.errorDetail}>{problem.detail}</Text></View>}
   </View>;
 

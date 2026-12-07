@@ -4,6 +4,7 @@ import { VideoView } from 'expo-video';
 import { VOD_CONTROLS_HIDE_MS, VodRemoteChrome } from '../components/VodRemoteChrome';
 import { NativeTrackedVideoPlayer } from '../components/NativeTrackedVideoPlayer';
 import { initializeAppLanguage } from '../i18n';
+import { experience } from '../storage/experience';
 
 // A film or an episode on a TV, driven by the remote alone.
 type TVEvent = { eventType: string; eventKeyAction?: number };
@@ -18,7 +19,7 @@ jest.mock('expo', () => ({
   useEventListener: (_: unknown, event: string, callback: (event?: unknown) => void) => { mockEvents.set(event, callback); },
 }));
 jest.mock('expo-video', () => ({ useVideoPlayer: () => mockNative, VideoView: jest.fn(() => null) }));
-jest.mock('../storage/experience', () => ({ experience: { get: () => ({ audioLanguages: [], subtitleLanguage: 'off' }), seriesTracks: () => null, rememberSeriesTrack: jest.fn() } }));
+jest.mock('../storage/experience', () => ({ experience: { get: () => ({ audioLanguages: ['fr'], subtitleLanguage: 'off' }), seriesTracks: () => null, rememberSeriesTrack: jest.fn() } }));
 jest.mock('../repositories/WatchProgressRepository', () => ({ WatchProgressRepository: jest.fn().mockImplementation(() => ({ save: jest.fn().mockResolvedValue(undefined), finish: jest.fn().mockResolvedValue(undefined) })) }));
 
 beforeAll(() => { initializeAppLanguage('fr'); });
@@ -109,7 +110,80 @@ describe('the remote over a film', () => {
   });
 });
 
+describe('the audio and subtitles from the remote', () => {
+  const option = (key: string, label: string, active = false, mark: string | null = null) => ({ key, label, active, mark, onSelect: jest.fn() });
+
+  it('reaches Audio with Down, opens the list on the track playing, and keeps the film where it is', async () => {
+    const audio = [option('fr', 'Français', true, 'VF'), option('en', 'Anglais')];
+    const { callbacks, screen } = await chrome({ audio, subtitles: [option('off', 'Désactivés', true), option('en', 'Anglais')], nextEpisode: { name: 'Épisode 2', onPress: jest.fn() } });
+    expect(screen.getByText(/▼ : audio, sous-titres, épisode suivant/)).toBeTruthy();
+    await press('down');
+    const button = screen.getByLabelText('Choisir la langue audio');
+    expect(button.props.hasTVPreferredFocus ?? true).toBe(true);
+    await act(async () => { fireEvent.press(button); });
+    expect(screen.getByTestId('vod-track-list')).toBeTruthy();
+    expect(screen.getByText('Langue audio')).toBeTruthy();
+    expect(screen.getByText('VF')).toBeTruthy();
+    expect(screen.getByLabelText('Français').props.accessibilityState).toEqual({ selected: true });
+    // The arrows move along the list, never the film; the list stays open as long as the viewer reads it.
+    await press('down'); await press('right'); await press('left');
+    await act(async () => { jest.advanceTimersByTime(VOD_CONTROLS_HIDE_MS * 3); });
+    expect(callbacks.onSeek).not.toHaveBeenCalled();
+    expect(screen.getByTestId('vod-track-list')).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByLabelText('Anglais')); });
+    expect(audio[1]!.onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('vod-track-list')).toBeNull();
+    expect(screen.getByTestId('vod-remote-bar')).toBeTruthy();
+  });
+
+  it('closes the list on the first Back, and keeps the bar', async () => {
+    const added = jest.spyOn(BackHandler, 'addEventListener');
+    const { screen } = await chrome({ subtitles: [option('off', 'Désactivés', true), option('fr', 'Français')] });
+    await press('down');
+    await act(async () => { fireEvent.press(screen.getByLabelText('Choisir les sous-titres')); });
+    expect(screen.getByText('Désactivés')).toBeTruthy();
+    await act(async () => { (added.mock.calls.at(-1)?.[1] as () => boolean)(); });
+    expect(screen.queryByTestId('vod-track-list')).toBeNull();
+    expect(screen.getByTestId('vod-remote-bar')).toBeTruthy();
+  });
+
+  it('shows no button where there is nothing to choose', async () => {
+    const { screen } = await chrome({ audio: [option('fr', 'Français', true)], subtitles: [option('off', 'Désactivés', true)] });
+    expect(screen.queryByLabelText('Choisir la langue audio')).toBeNull();
+    expect(screen.queryByLabelText('Choisir les sous-titres')).toBeNull();
+    expect(screen.getByText('OK : pause · ◀ ▶ : 10 s')).toBeTruthy();
+  });
+});
+
 describe('the native player on a TV', () => {
+  it('lists the tracks of the stream, plays the one chosen and keeps it for the series', async () => {
+    const french = { id: 'a1', language: 'fr', label: 'Français' };
+    const english = { id: 'a2', language: 'en', label: 'English' };
+    const subtitle = { id: 's1', language: 'fr', label: 'Français' };
+    const spanish = { id: 's2', language: 'es', label: 'Español' };
+    const view = await render(<NativeTrackedVideoPlayer mediaId="e1" mediaKind="episode" name="Épisode 1" uri="https://example.test/e1.mp4" resumeSeconds={0} tracksFor="casa" />);
+    await act(async () => { mockEvents.get('sourceLoad')?.({ duration: 3000, availableAudioTracks: [english, french], availableSubtitleTracks: [spanish, subtitle] }); });
+    // The viewer's language is set at once.
+    expect((mockNative as unknown as { audioTrack?: unknown }).audioTrack).toBe(french);
+    await press('down');
+    await act(async () => { fireEvent.press(view.getByLabelText('Choisir la langue audio')); });
+    // Their language first and marked, the others named in theirs.
+    expect(view.getAllByRole('button').map((node) => node.props.accessibilityLabel).filter((label) => label === 'Français' || label === 'Anglais')).toEqual(['Français', 'Anglais']);
+    expect(view.getByText('VF')).toBeTruthy();
+    await act(async () => { fireEvent.press(view.getByLabelText('Anglais')); });
+    expect((mockNative as unknown as { audioTrack?: unknown }).audioTrack).toBe(english);
+    await act(async () => { mockEvents.get('audioTrackChange')?.({ audioTrack: english }); });
+    expect(experience.rememberSeriesTrack).toHaveBeenCalledWith('casa', 'audio', { language: 'en' });
+    await act(async () => { fireEvent.press(view.getByLabelText('Choisir la langue audio')); });
+    expect(view.getByLabelText('Anglais').props.accessibilityState).toEqual({ selected: true });
+    await act(async () => { fireEvent.press(view.getByLabelText('Anglais')); });
+    // Subtitles off in the settings: the list still starts with the app's language, after « Désactivés ».
+    await act(async () => { fireEvent.press(view.getByLabelText('Choisir les sous-titres')); });
+    expect(view.getAllByRole('button').map((node) => node.props.accessibilityLabel).filter((label) => ['Désactivés', 'Français', 'Espagnol'].includes(label))).toEqual(['Désactivés', 'Français', 'Espagnol']);
+    await view.unmount();
+  });
+
+
   it('fills the screen without the system controls, and the remote drives the film', async () => {
     const onFullscreenChange = jest.fn();
     const view = await render(<NativeTrackedVideoPlayer mediaId="m" mediaKind="movie" name="Film" uri="https://example.test/film.mp4" resumeSeconds={0} onFullscreenChange={onFullscreenChange} />);

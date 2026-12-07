@@ -62,6 +62,18 @@ export function tracksInLanguageOrder<T extends LanguageTrack>(tracks: T[], lang
     .map((entry) => entry.track);
 }
 
+/**
+ * A track list as the viewer reads it: the tracks in their languages first, the first language marked
+ * (`VF` for a French soundtrack, the code otherwise), each with a readable name.
+ */
+export function trackListing<T extends LanguageTrack>(tracks: T[], languages: string[], language: 'fr' | 'en', subtitles = false) {
+  const preferred = languages.find((choice) => choice !== 'original' && choice !== 'off');
+  const mark = preferred === 'fr' && !subtitles ? 'VF' : preferred?.toUpperCase() ?? null;
+  return tracksInLanguageOrder(tracks, languages).map((track) => ({
+    track, label: trackDisplayName(track, tracks.indexOf(track) + 1, language), mark: preferred && trackInLanguage(track, preferred) ? mark : null,
+  }));
+}
+
 export function preferredTrack<T extends LanguageTrack>(tracks: T[], languages: string[]): T | undefined {
   for (const language of languages) {
     // "Original" cannot be inferred from a country or a movie title. Keep the
