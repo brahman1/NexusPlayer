@@ -453,3 +453,46 @@ Le Live était déjà regardable en moins de 30 s : l'objectif « Live en 90 s �
   - aller-retour avec le worker : 62 s ;
   - normalisation : 36 s ;
   - écritures : 94 s (titres 29 s, sources 31 s, genres 35 s).
+
+### Mots préparés par numéro de titre (2026-12-07, `9adc52d`)
+
+Même banc : catalogue réel servi par `scripts/fake-xtream-server.cjs`, émulateur Android TV neuf, aucun autre travail lourd sur le PC pendant la mesure.
+
+| Étape | Index à côté (`f470139`) | Mots numérotés (`9adc52d`) |
+|---|---|---|
+| Live regardable | 27 s | 28 s |
+| Catalogue enregistré | 2 min 59 | 3 min 04 |
+| Classement terminé | 8 min 29 (330 s) | 8 min 35 (331 s) |
+| Recherche par mots prête | 10 min 44 | **9 min 58** |
+
+**Reconstruction de l'index :**
+
+| | Premier import, avant | Premier import, après | À froid, avant | À froid, après |
+|---|---|---|---|---|
+| Total | 135 s | **82 s** | 197 s | **93 s** |
+| Préparation des mots | 113 s | 75 s | 162 s | 81 s |
+| Écriture dans l'ordre de l'index | 15 s | 6,4 s | 29 s | 11 s |
+| Échange | 7 s | 0,3 s | 6,1 s | 1,2 s |
+
+« À froid » : l'émulateur redémarre sur une copie de la vraie base avec une reconstruction due, puis l'app s'ouvre sur l'accueil.
+
+**Ce qui a changé :**
+- **Mots sans identifiant.** Un mot préparé portait l'identifiant et la clé de son titre, soit 130 caractères en moyenne, écrits puis relus pour 1,2 million de mots. Il ne garde plus que le numéro de son titre. Les identifiants et les clés sont dans une table de 125 000 lignes, jointe au moment de l'écriture.
+- **Découpage par SQLite.** Les mots sont découpés à partir des documents déjà écrits, et aucun mot ne traverse plus le pont JavaScript. À froid, l'écriture des mots préparés et des documents passe de 52 s à environ 9 s (documents 6,7 s, découpage 2,7 s).
+- **Listes de titres sur la connexion d'écriture.** Elles passaient par la connexion partagée avec les écrans. Au démarrage à froid, une liste attendait derrière les lectures de l'accueil (jusqu'à 55 s), et les titres de l'accueil attendaient derrière elles (`home-titles` de 41 à 47 s). Ils s'affichent maintenant en 3,1 à 3,8 s. Le comptage des groupes de mots a été déplacé de la même façon.
+- **Pauses pour l'écran.** La reconstruction cède toujours la place à l'écran. Dans une mesure à froid où l'app reconstruisait son catalogue Live (29 s), elle a fait 27 s de pauses, pour un total de 121 s.
+
+**Profil PC sur une copie de la vraie base :**
+- reconstruction de 13,1–16,2 s à 9,9–10,8 s ;
+- fichier plus petit de 144 Mo ;
+- index identique à celui de l'ancien chemin.
+
+**Reste à gagner :**
+- **Lecture des sources : 49 à 55 s** sur 75 à 81 s de préparation. Chaque source garde un JSON brut d'environ 2 Ko, dont seuls le nom et la langue servent. Le catalogue allégé (P1) supprime cette lecture.
+- Calcul des mots en JavaScript : 9 à 13 s.
+- Le classement (330 s) reste le gros du premier import.
+
+**Pistes écartées pour l'instant :**
+- **Index d'expression sur le nom et la langue** (`->>`) : un JSON mal formé ferait échouer les insertions, et l'index coûterait à chaque écriture. Il vaut mieux attendre le catalogue allégé.
+- **Préparation dans un fichier attaché à part :** les validations ne coûtent que 0,7 à 2 s.
+- **Numéro de titre dans `search_terms` lui-même :** la recherche serait 2 à 3 fois plus lente sur les mots fréquents, et il faudrait une migration.
