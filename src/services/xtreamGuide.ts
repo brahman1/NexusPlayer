@@ -2,10 +2,11 @@ import { fetch as streamingFetch } from 'expo/fetch';
 import { Inflate } from 'pako';
 import { getDatabase, openBatchWriter } from '../storage/database';
 import { loadCredentials } from '../storage/credentialVault';
-import { indexProgrammeTitles, pruneProgrammeTitles } from '../repositories/searchIndex';
+import { buildProgrammeIndex, indexProgrammeTitles, markProgrammeIndexStale, pruneProgrammeTitles } from '../repositories/searchIndex';
 import { stableId } from '../utils/ids';
 import { translate } from '../i18n';
 import type { XtreamCredentials } from '../types/domain';
+import { catalogOrganizing } from './catalogOrganizing';
 import { backgroundTurn } from './foregroundWork';
 import { notifyGuideUpdated, setGuideLoading } from './guideUpdates';
 import { withHttpResponse } from './httpRequest';
@@ -23,10 +24,39 @@ const MAX_GUIDE_BYTES = 1024 * 1024 * 1024;
 // Rows per transaction: each one holds the other writes (favorites, resume points) for a moment only.
 const ROWS_PER_TRANSACTION = 2000;
 const ROWS_PER_STATEMENT = 100;
+const insertProgrammes = (rows: number) => `INSERT INTO epg_programmes (id, playlist_id, channel_tvg_id, title, description, starts_at, ends_at, sync_stamp)
+  VALUES ${Array(rows).fill('(?, ?, ?, ?, ?, ?, ?, ?)').join(',')}
+  ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description, ends_at = excluded.ends_at, sync_stamp = excluded.sync_stamp`;
+const INSERT_FULL_STATEMENT = insertProgrammes(ROWS_PER_STATEMENT);
+// Pieces of the guide that already arrived are read back to back, without leaving the thread: the catalog's
+// classification, which shares it, waited seconds for its turn. While it runs, reading gives it one every 50 ms.
+const TURN_MS = 50;
 // The screens hear of the first programmes, then every so many transactions: each tells them to read the guide again.
 const NOTIFY_EVERY = 25;
 // A guide that failed is tried again when the app comes back to the foreground, five minutes after the failure at the earliest.
 const RETRY_AFTER_FAILURE_MS = 5 * 60 * 1000;
+
+const nextTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** Resolves once the catalog's classification is over, at once when none runs. */
+function classificationOver() {
+  if (!catalogOrganizing.get()) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const unsubscribe = catalogOrganizing.subscribe(() => {
+      if (catalogOrganizing.get()) return;
+      unsubscribe();
+      resolve();
+    });
+  });
+}
+
+/** Title words of guides stored during a classification, once it is over (its own end may have come first). */
+function indexTitlesAfterClassification() {
+  void classificationOver().then(async () => {
+    const indexer = await openBatchWriter();
+    try { await buildProgrammeIndex(await getDatabase(), (task) => indexer.transaction(task)); } finally { await indexer.close(); }
+  }).catch(() => undefined);
+}
 
 let guidesRequested = false;
 let guidesJob: Promise<void> | null = null;
@@ -85,30 +115,31 @@ export async function syncXtreamGuide(playlistId: string, serverUrl: string, cre
   const to = new Date(startedAt + GUIDE_AHEAD_MS).toISOString();
   const writer = await openBatchWriter();
   const titles = new Set<string>();
-  const stats = { programmes: 0, bytes: 0, transactions: 0, longestMs: 0 };
+  // `deferredTitles`: title words left to the end of the catalog's classification.
+  const stats = { programmes: 0, bytes: 0, transactions: 0, longestMs: 0, deferredTitles: 0 };
   let pending: ParsedXmltvProgramme[] = [];
   const write = async () => {
     const rows = pending;
     pending = [];
     if (!rows.length) return;
+    // Ids and values are ready before the transaction: the other writes wait for its SQL alone.
+    const statements: [string, (string | number | null)[]][] = [];
+    for (let at = 0; at < rows.length; at += ROWS_PER_STATEMENT) {
+      const part = rows.slice(at, at + ROWS_PER_STATEMENT);
+      statements.push([part.length === ROWS_PER_STATEMENT ? INSERT_FULL_STATEMENT : insertProgrammes(part.length),
+        part.flatMap((row) => [stableId('epg', `${playlistId}:${row.channelTvgId}:${row.startsAt}`), playlistId, row.channelTvgId, row.title, row.description, row.startsAt, row.endsAt, startedAt])]);
+    }
     await backgroundTurn();
     let started = 0;
     await writer.transaction(async (connection) => {
       started = Date.now();
-      for (let at = 0; at < rows.length; at += ROWS_PER_STATEMENT) {
-        const part = rows.slice(at, at + ROWS_PER_STATEMENT);
-        await connection.runAsync(`INSERT INTO epg_programmes (id, playlist_id, channel_tvg_id, title, description, starts_at, ends_at, sync_stamp)
-          VALUES ${part.map(() => '(?, ?, ?, ?, ?, ?, ?, ?)').join(',')}
-          ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description, ends_at = excluded.ends_at, sync_stamp = excluded.sync_stamp`,
-        ...part.flatMap((row) => [stableId('epg', `${playlistId}:${row.channelTvgId}:${row.startsAt}`), playlistId, row.channelTvgId, row.title, row.description, row.startsAt, row.endsAt, startedAt]));
-      }
+      for (const [sql, values] of statements) await connection.runAsync(sql, ...values);
     });
     stats.transactions++;
     stats.longestMs = Math.max(stats.longestMs, Date.now() - started);
     if (stats.transactions % NOTIFY_EVERY === 1) notifyGuideUpdated();
   };
-  const stream = createXmltvStream((channel) => channels.has(channel), (programme) => {
-    if (programme.endsAt < from || programme.startsAt > to) return;
+  const stream = createXmltvStream({ wanted: (channel) => channels.has(channel), window: { from, to } }, (programme) => {
     pending.push(programme);
     titles.add(programme.title);
     stats.programmes++;
@@ -119,8 +150,13 @@ export async function syncXtreamGuide(playlistId: string, serverUrl: string, cre
       if (!response.ok) throw new Error(translate(`Le guide TV a répondu avec le statut ${response.status}.`, `The TV guide responded with status ${response.status}.`));
       const reader = response.body?.getReader();
       const read = reader ? () => reader.read() : (() => { let done = false; return async () => { if (done) return { done: true as const, value: undefined }; done = true; return { done: false as const, value: new Uint8Array(await response.arrayBuffer()) }; }; })();
-      const decoder = new TextDecoder();
       let inflater: Inflate | null | undefined;
+      let turnStartedAt = Date.now();
+      const giveTurn = async () => {
+        if (Date.now() - turnStartedAt < TURN_MS || !catalogOrganizing.get()) return;
+        await nextTurn();
+        turnStartedAt = Date.now();
+      };
       try {
         for (;;) {
           const { done, value } = await read();
@@ -131,16 +167,17 @@ export async function syncXtreamGuide(playlistId: string, serverUrl: string, cre
           // Gzip is recognized by its first bytes: some transports already unpacked it.
           if (inflater === undefined) {
             inflater = value[0] === 0x1f && value[1] === 0x8b ? new Inflate({ chunkSize: 65_536 }) : null;
-            if (inflater) inflater.onData = (chunk: Uint8Array) => stream.push(decoder.decode(chunk, { stream: true }));
+            if (inflater) inflater.onData = (chunk: Uint8Array) => stream.push(chunk);
           }
+          // One push per piece: a gzip member ending inside a piece is followed within that push.
           if (inflater) {
             inflater.push(value, false);
             if (inflater.err) throw new Error(translate('Le guide TV compressé est invalide.', 'The compressed TV guide is invalid.'));
-          } else stream.push(decoder.decode(value, { stream: true }));
+          } else stream.push(value);
+          await giveTurn();
           if (pending.length >= ROWS_PER_TRANSACTION) await write();
         }
         if (inflater) inflater.push(new Uint8Array(0), true);
-        stream.push(decoder.decode());
         stream.end();
       } finally {
         reader?.releaseLock();
@@ -158,12 +195,21 @@ export async function syncXtreamGuide(playlistId: string, serverUrl: string, cre
       });
       if (deleted < 5000) break;
     }
-    const words = [...titles];
-    for (let at = 0; at < words.length; at += 2000) {
-      await backgroundTurn();
-      await writer.transaction((connection) => indexProgrammeTitles(connection, words.slice(at, at + 2000)));
+    if (catalogOrganizing.get()) {
+      // During the catalog's classification (a first import runs both at once), the seventy transactions of
+      // title words made each of its batches wait. Search reads the titles themselves until the end of the
+      // classification indexes them, or the next start should the app stop first.
+      await writer.transaction((connection) => markProgrammeIndexStale(connection));
+      stats.deferredTitles = titles.size;
+      indexTitlesAfterClassification();
+    } else {
+      const words = [...titles];
+      for (let at = 0; at < words.length; at += 2000) {
+        await backgroundTurn();
+        await writer.transaction((connection) => indexProgrammeTitles(connection, words.slice(at, at + 2000)));
+      }
+      await writer.transaction((connection) => pruneProgrammeTitles(connection));
     }
-    await writer.transaction((connection) => pruneProgrammeTitles(connection));
     await recordGuide(writer, playlistId, endpoint, null, startedAt + GUIDE_TTL_MS);
     perfMark('guide', startedAt, stats);
     return stats.programmes;

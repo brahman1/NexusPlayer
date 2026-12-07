@@ -177,9 +177,24 @@ export async function pruneProgrammeTitles(db: DB) {
 }
 
 let programmesReady = false;
+// Marks made by this run of the app: a build only says the index is ready when none came meanwhile.
+let programmeMarks = 0;
+const programmeState = async (db: DB) => (await db.getFirstAsync<{ ready: number }>('SELECT programmes_ready AS ready FROM search_index_state WHERE id=1').catch(() => null))?.ready ?? 0;
 async function programmeIndexReady(db: DB) {
-  if (!programmesReady) programmesReady = Boolean((await db.getFirstAsync<{ ready: number }>('SELECT programmes_ready AS ready FROM search_index_state WHERE id=1').catch(() => null))?.ready);
+  if (!programmesReady) programmesReady = await programmeState(db) === 1;
   return programmesReady;
+}
+
+/**
+ * A guide stored without its title words (written while the catalog's classification runs, whose batches
+ * waited for their seventy transactions): search reads the titles themselves until `buildProgrammeIndex`,
+ * at the end of a pass or at the next start, indexes them. Each mark moves the state further below 1, so a
+ * build that read the titles before it does not call the index ready.
+ */
+export async function markProgrammeIndexStale(db: DB) {
+  await db.runAsync('UPDATE search_index_state SET programmes_ready=MIN(programmes_ready,1)-1 WHERE id=1');
+  programmeMarks++;
+  programmesReady = false;
 }
 
 const PROGRAMMES_SHOWN = 20;
@@ -212,14 +227,21 @@ export async function searchProgrammes(db: DB, text: string, now = new Date().to
   }).slice(0, PROGRAMMES_SHOWN);
 }
 
-/** Indexes the titles of a guide stored before the programme word index; returns how many. */
+/** Indexes the titles of a guide stored without their words (see `markProgrammeIndexStale`); returns how many. */
 export async function buildProgrammeIndex(db: DB, transaction: (task: (tx: DB) => Promise<void>) => Promise<void>) {
-  if (await programmeIndexReady(db)) return 0;
-  const titles = (await db.getAllAsync<{ title: string }>('SELECT DISTINCT title FROM epg_programmes')).map(row => row.title);
-  for (let at = 0; at < titles.length; at += 2000) await transaction(tx => indexProgrammeTitles(tx, titles.slice(at, at + 2000)));
-  await db.runAsync('UPDATE search_index_state SET programmes_ready=1 WHERE id=1');
-  programmesReady = true;
-  return titles.length;
+  let indexed = 0;
+  for (;;) {
+    const marks = programmeMarks, state = await programmeState(db);
+    if (state === 1) { programmesReady = programmeMarks === marks; return indexed; }
+    await transaction(tx => pruneProgrammeTitles(tx));
+    const titles = (await db.getAllAsync<{ title: string }>('SELECT DISTINCT title FROM epg_programmes')).map(row => row.title);
+    for (let at = 0; at < titles.length; at += 2000) await transaction(tx => indexProgrammeTitles(tx, titles.slice(at, at + 2000)));
+    indexed += titles.length;
+    // A guide marked meanwhile left the state below this one: its titles are read again.
+    let changes = 0;
+    await transaction(async tx => { changes = (await tx.runAsync('UPDATE search_index_state SET programmes_ready=1 WHERE id=1 AND programmes_ready=?', state)).changes; });
+    if (changes) { programmesReady = programmeMarks === marks; return indexed; }
+  }
 }
 
 let ready = false;

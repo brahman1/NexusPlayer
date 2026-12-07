@@ -1,4 +1,4 @@
-import { buildSearchIndex, facetTerm, indexProgrammeTitles, indexTerms, markSearchIndexStale, pruneProgrammeTitles, refreshSearchTerms, searchIndexReady, searchProgrammes, searchWords, termRanges } from '../repositories/searchIndex';
+import { buildProgrammeIndex, buildSearchIndex, facetTerm, indexProgrammeTitles, indexTerms, markProgrammeIndexStale, markSearchIndexStale, pruneProgrammeTitles, refreshSearchTerms, searchIndexReady, searchProgrammes, searchWords, termRanges } from '../repositories/searchIndex';
 import { migrationV21, migrationV22, migrationV23, migrationV36 } from '../storage/migrations';
 
 type Sqlite = { exec(sql: string): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): unknown } };
@@ -217,5 +217,29 @@ describe('catalog word index', () => {
     expect(await searchProgrammes(store, 'psg', '2026-12-06T20:00')).toEqual([
       { id: 'soon', title: 'Ligue 1 : PSG - OM', subtitle: 'canal', startsAt: '2026-12-06T21:00', endsAt: '2026-12-06T23:00' },
       { id: 'next', title: 'Ligue 1 : PSG - OM', subtitle: 'bein1', startsAt: '2026-12-07T15:00', endsAt: '2026-12-07T17:00' }]);
+  });
+
+  it('reads guide titles themselves until their words are built, again for a guide stored meanwhile', async () => {
+    const { db, store } = database();
+    db.exec(`INSERT INTO epg_programmes VALUES('a','Le Journal de 20h','tf1','2026-12-04T20:00','2026-12-04T20:40');
+      INSERT INTO epg_title_terms(term,title) VALUES('ancien','Ancien');`);
+    // Stored during a catalog classification: no words yet, the titles are read as they are.
+    await markProgrammeIndexStale(store);
+    expect((await searchProgrammes(store, 'Journal', '2026-12-04T18:00')).map(row => row.id)).toEqual(['a']);
+    let transactions = 0;
+    const transaction = async (task: (tx: typeof store) => Promise<void>) => {
+      await task(store);
+      // Another guide stored once this build has read the titles: its words are built too.
+      if (++transactions === 2) {
+        db.exec("INSERT INTO epg_programmes VALUES('b','Météo','tf1','2026-12-04T20:40','2026-12-04T20:45')");
+        await markProgrammeIndexStale(store);
+      }
+    };
+    expect(await buildProgrammeIndex(store, transaction)).toBe(3);
+    expect(db.prepare('SELECT programmes_ready AS ready FROM search_index_state').get()).toEqual({ ready: 1 });
+    expect((await searchProgrammes(store, 'meteo', '2026-12-04T18:00')).map(row => row.id)).toEqual(['b']);
+    // Words of titles no programme carries are gone.
+    expect(db.prepare("SELECT COUNT(*) AS n FROM epg_title_terms WHERE title='Ancien'").get()).toEqual({ n: 0 });
+    expect(await buildProgrammeIndex(store, transaction)).toBe(0);
   });
 });

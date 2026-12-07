@@ -4,6 +4,8 @@ import { syncXtreamGuide, syncXtreamGuides } from '../services/xtreamGuide';
 import { guideLoading, subscribeGuideUpdates } from '../services/guideUpdates';
 import { fetch as streamingFetch } from 'expo/fetch';
 import { EpgRepository } from '../repositories/EpgRepository';
+import * as searchIndex from '../repositories/searchIndex';
+import { catalogOrganizing } from '../services/catalogOrganizing';
 import { migrate, openSqlite, sqliteConnection as connection, type Sqlite } from '../testSupport/sqliteConnection';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -59,10 +61,11 @@ describe('reading a guide as it arrives', () => {
   it('finds the same programmes as reading it whole, wherever the pieces are cut', () => {
     const now = Date.UTC(2026, 11, 4, 20);
     const xml = guide(programme('TF1.fr', now, 'Journal &amp; météo'), programme('M6.fr', now, 'Capital'), programme('Other.uk', now, 'News'));
-    for (const piece of [1, 5, 13, 64, xml.length]) {
+    const bytes = new TextEncoder().encode(xml);
+    for (const piece of [1, 5, 13, 64, bytes.length]) {
       const found: string[] = [];
-      const stream = createXmltvStream((channel) => channel !== 'Other.uk', (item) => found.push(`${item.channelTvgId} ${item.title}`));
-      for (let at = 0; at < xml.length; at += piece) stream.push(xml.slice(at, at + piece));
+      const stream = createXmltvStream({ wanted: (channel) => channel !== 'Other.uk' }, (item) => found.push(`${item.channelTvgId} ${item.title}`));
+      for (let at = 0; at < bytes.length; at += piece) stream.push(bytes.subarray(at, at + piece));
       stream.end();
       expect(found).toEqual(parseXmltv(xml).filter((item) => item.channelTvgId !== 'Other.uk').map((item) => `${item.channelTvgId} ${item.title}`));
     }
@@ -123,5 +126,58 @@ describe('the guide of an Xtream source', () => {
     expect(loading[0]).toBe(true);
     expect(loading.at(-1)).toBe(false);
     expect(guideLoading()).toBe(false);
+  });
+});
+
+describe('the title words of a guide', () => {
+  const now = Date.now();
+  const xml = guide(programme('TF1.fr', now, 'Journal de 20h'), programme('TF1.fr', now + hour, 'Météo'), programme('M6.fr', now, 'Journal de 20h'));
+  const stored = () => (main.prepare('SELECT term, title FROM epg_title_terms').all() as { term: string; title: string }[]).map((row) => `${row.term} ${row.title}`).sort();
+  // What indexing each title, then pruning the others, gives.
+  const wordsOf = (...titles: string[]) => titles.flatMap((title) => searchIndex.indexTerms([title]).map((term) => `${term} ${title}`)).sort();
+  const indexed = (spy: jest.SpyInstance) => spy.mock.calls.flatMap(([, titles]) => [...(titles as Iterable<string>)]).sort();
+  async function until(condition: () => boolean) {
+    for (let turn = 0; !condition(); turn++) {
+      if (turn > 1000) throw new Error('The guide never reached the expected step.');
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+  }
+
+  it('are left to the end of a catalog classification, the guide stored and recorded at once', async () => {
+    // A title of an earlier guide, which the new one no longer lists.
+    main.exec(`INSERT INTO epg_programmes (id, playlist_id, channel_tvg_id, title, starts_at, ends_at) VALUES ('old', 'p', 'TF1.fr', 'Ancien', '${new Date(now).toISOString()}', '${new Date(now + hour).toISOString()}');
+      INSERT INTO epg_title_terms (term, title) VALUES ('ancien', 'Ancien');`);
+    const index = jest.spyOn(searchIndex, 'indexProgrammeTitles');
+    jest.mocked(streamingFetch).mockImplementation(respond(xml) as never);
+    catalogOrganizing.set(true);
+    try {
+      // The guides' job ends while the classification goes on: the next source's guide would not wait.
+      await syncXtreamGuides();
+      expect(guideLoading()).toBe(false);
+      expect(main.prepare('SELECT title FROM epg_programmes ORDER BY title').all()).toEqual([{ title: 'Journal de 20h' }, { title: 'Journal de 20h' }, { title: 'Météo' }]);
+      expect((main.prepare("SELECT last_error FROM epg_sources WHERE playlist_id = 'p'").get() as { last_error: string | null }).last_error).toBeNull();
+      expect(index).not.toHaveBeenCalled();
+      // No word yet, should the app stop now: search reads the titles, the next start indexes them.
+      expect((main.prepare('SELECT programmes_ready AS ready FROM search_index_state').get() as { ready: number }).ready).toBeLessThan(1);
+      expect((await searchIndex.searchProgrammes(connection(main) as never, 'Journal')).map((row) => row.title)).toEqual(['Journal de 20h', 'Journal de 20h']);
+      catalogOrganizing.set(false);
+      await until(() => (main.prepare('SELECT programmes_ready AS ready FROM search_index_state').get() as { ready: number }).ready === 1);
+      // Built once the classification is over (its own end may have come first), the earlier title's gone.
+      expect(stored()).toEqual(wordsOf('Journal de 20h', 'Météo'));
+    } finally {
+      catalogOrganizing.set(false);
+      index.mockRestore();
+    }
+  });
+
+  it('are written at once when no classification runs', async () => {
+    const index = jest.spyOn(searchIndex, 'indexProgrammeTitles');
+    try {
+      expect(await syncXtreamGuide('p', 'http://provider.test', account, respond(xml))).toBe(3);
+      expect(indexed(index)).toEqual(['Journal de 20h', 'Météo']);
+      expect(stored()).toEqual(wordsOf('Journal de 20h', 'Météo'));
+    } finally {
+      index.mockRestore();
+    }
   });
 });

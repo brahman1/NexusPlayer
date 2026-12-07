@@ -1,3 +1,5 @@
+import { byteString, utf8Text } from '../utils/byteString';
+
 export type ParsedXmltvProgramme = {
   channelTvgId: string;
   title: string;
@@ -6,12 +8,24 @@ export type ParsedXmltvProgramme = {
   endsAt: string;
 };
 
+/** Programmes kept by a stream: those of wanted channels that end at `from` or later and start at `to` or earlier. */
+export type XmltvFilter = { wanted: (channelTvgId: string) => boolean; window?: { from: string; to: string } };
+
 const entities: Record<string, string> = { amp: '&', apos: "'", gt: '>', lt: '<', quot: '"' };
+const CHANNEL = /\bchannel\s*=\s*["']([^"']+)["']/i;
+const START = /\bstart\s*=\s*["']([^"']+)["']/i;
+const STOP = /\bstop\s*=\s*["']([^"']+)["']/i;
+const TITLE = /<title\b[^>]*>([\s\S]*?)<\/title>/i;
+const DESCRIPTION = /<desc\b[^>]*>([\s\S]*?)<\/desc>/i;
+const asText = (text: string) => text;
+
+// A reference past the last code point stays as written: it threw, and the whole guide was lost.
+const character = (code: number, entity: string) => code <= 0x10ffff ? String.fromCodePoint(code) : `&${entity};`;
 
 function decodeXml(value: string) {
   return value.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (_, entity: string) => {
-    if (entity.startsWith('#x')) return String.fromCodePoint(Number.parseInt(entity.slice(2), 16));
-    if (entity.startsWith('#')) return String.fromCodePoint(Number.parseInt(entity.slice(1), 10));
+    if (entity.startsWith('#x')) return character(Number.parseInt(entity.slice(2), 16), entity);
+    if (entity.startsWith('#')) return character(Number.parseInt(entity.slice(1), 10), entity);
     return entities[entity] ?? `&${entity};`;
   }).replace(/<[^>]+>/g, '').trim();
 }
@@ -25,16 +39,40 @@ export function parseXmltvDate(value: string) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function programmeFrom(attributes: string, body: string): ParsedXmltvProgramme | null {
-  const channel = attributes.match(/\bchannel\s*=\s*["']([^"']+)["']/i)?.[1]?.trim();
-  const start = attributes.match(/\bstart\s*=\s*["']([^"']+)["']/i)?.[1];
-  const stop = attributes.match(/\bstop\s*=\s*["']([^"']+)["']/i)?.[1];
-  const title = body.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1];
-  const description = body.match(/<desc\b[^>]*>([\s\S]*?)<\/desc>/i)?.[1];
-  const startsAt = start ? parseXmltvDate(start) : null;
-  const endsAt = stop ? parseXmltvDate(stop) : null;
-  if (!channel || !title || !startsAt || !endsAt || endsAt <= startsAt) return null;
-  return { channelTvgId: decodeXml(channel), title: decodeXml(title), description: description ? decodeXml(description) : null, startsAt, endsAt };
+// Channels of a guide share the same hours (`20261207203000 +0100`): each is converted once (a regex
+// and a Date) rather than for every programme of every wanted channel.
+const DATES_KEPT = 10_000;
+const dates = new Map<string, string | null>();
+function dateOf(value: string) {
+  let date = dates.get(value);
+  if (date !== undefined) return date;
+  if (dates.size >= DATES_KEPT) dates.clear();
+  date = parseXmltvDate(value);
+  dates.set(value, date);
+  return date;
+}
+
+/**
+ * `text` turns the matched chars into text (`utf8Text` for chars read from bytes). Channel and times
+ * come first: most programmes of a provider guide are of other channels or outside the window, and their
+ * title and description are never read.
+ */
+function programmeFrom(attributes: string, body: string, text: (chars: string) => string, filter?: XmltvFilter): ParsedXmltvProgramme | null {
+  const fields = text(attributes);
+  const channel = fields.match(CHANNEL)?.[1]?.trim();
+  if (!channel) return null;
+  const channelTvgId = decodeXml(channel);
+  if (filter && !filter.wanted(channelTvgId)) return null;
+  const start = fields.match(START)?.[1];
+  const stop = fields.match(STOP)?.[1];
+  const startsAt = start ? dateOf(start) : null;
+  const endsAt = stop ? dateOf(stop) : null;
+  if (!startsAt || !endsAt || endsAt <= startsAt) return null;
+  if (filter?.window && (endsAt < filter.window.from || startsAt > filter.window.to)) return null;
+  const title = body.match(TITLE)?.[1];
+  if (!title) return null;
+  const description = body.match(DESCRIPTION)?.[1];
+  return { channelTvgId, title: decodeXml(text(title)), description: description ? decodeXml(text(description)) : null, startsAt, endsAt };
 }
 
 export function parseXmltv(content: string) {
@@ -42,29 +80,27 @@ export function parseXmltv(content: string) {
   const pattern = /<programme\b([^>]*)>([\s\S]*?)<\/programme>/gi;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(content))) {
-    const programme = programmeFrom(match[1] ?? '', match[2] ?? '');
+    const programme = programmeFrom(match[1] ?? '', match[2] ?? '', asText);
     if (programme) programmes.push(programme);
   }
   return programmes;
 }
 
 /**
- * Reads a guide piece by piece: a provider guide can weigh hundreds of megabytes, more than a TV can
- * hold as one string. `wanted` sees the channel id first, so programmes of other channels cost no parsing.
+ * Reads a guide's UTF-8 bytes piece by piece, cut anywhere: a provider guide can weigh hundreds of
+ * megabytes, more than a TV can hold as one string. The bytes stay one char each (`byteString`) until a
+ * programme is kept, and `filter` sees its channel and times before its texts are read or decoded.
  */
-export function createXmltvStream(wanted: (channelTvgId: string) => boolean, onProgramme: (programme: ParsedXmltvProgramme) => void) {
+export function createXmltvStream(filter: XmltvFilter, onProgramme: (programme: ParsedXmltvProgramme) => void) {
   let buffer = '';
   const pattern = /<programme\b([^>]*)>([\s\S]*?)<\/programme>/gi;
-  const channelOf = (attributes: string) => decodeXml(attributes.match(/\bchannel\s*=\s*["']([^"']+)["']/i)?.[1]?.trim() ?? '');
   const drain = () => {
     pattern.lastIndex = 0;
     let consumed = 0;
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(buffer))) {
       consumed = pattern.lastIndex;
-      const attributes = match[1] ?? '';
-      if (!wanted(channelOf(attributes))) continue;
-      const programme = programmeFrom(attributes, match[2] ?? '');
+      const programme = programmeFrom(match[1] ?? '', match[2] ?? '', utf8Text, filter);
       if (programme) onProgramme(programme);
     }
     // Keep only what may still become a programme: the channel list before them is never needed.
@@ -72,7 +108,7 @@ export function createXmltvStream(wanted: (channelTvgId: string) => boolean, onP
     buffer = open >= 0 ? buffer.slice(open) : buffer.slice(Math.max(consumed, buffer.length - 16));
   };
   return {
-    push(text: string) { buffer += text; if (buffer.includes('</programme>')) drain(); },
+    push(bytes: Uint8Array) { buffer += byteString(bytes); if (buffer.includes('</programme>')) drain(); },
     end() { drain(); buffer = ''; },
   };
 }
