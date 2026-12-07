@@ -12,6 +12,7 @@ import { PlaybackLaunchTrace } from '../services/playbackPerformance';
 import { nextEpisodeCountdown } from '../services/playbackActivity';
 import { colors, radii, spacing, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
+import { episodeTitle } from '../services/episodeNames';
 import { safeErrorMessage } from '../services/safeError';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
@@ -66,7 +67,13 @@ export function EpisodePlayerScreen() {
         setFinished(false);
         setRemaining(null);
         setDismissed(false);
-        setMedia({ headerTitle: episode.season_number>=0 && episode.episode_number>0 ? `${episode.series_name} · S${episode.season_number} E${episode.episode_number}` : episode.series_name, id: episode.id, name: episode.name, next, resumeSeconds: progress?.positionSeconds ?? 0, series: episode.series_key, uri });
+        // The series as its page names it (« La casa de papel »), the episode without the provider's tag,
+        // series name and numbers (`MU - Money Heist - S01E01 - Episode 1` reads « Épisode 1 »).
+        const names = [episode.series_name, episode.series_raw_name];
+        const headerTitle = episode.season_number>=0 && episode.episode_number>0 ? `${episode.series_name} · S${episode.season_number} E${episode.episode_number}` : episode.series_name;
+        const title = episodeTitle(episode.name, names, episode.episode_number, tx);
+        // The player shows one line: the series and numbers, then the episode's own title when it has one.
+        setMedia({ headerTitle, id: episode.id, name: title === tx(`Épisode ${episode.episode_number}`, `Episode ${episode.episode_number}`) ? headerTitle : `${headerTitle} · ${title}`, next: next ? { ...next, name: episodeTitle(next.name, names, 0, tx) } : null, resumeSeconds: progress?.positionSeconds ?? 0, series: episode.series_key, uri });
       })
       .catch((caught) => { if (active) setError(safeErrorMessage(caught)); });
     return () => { active = false; if (launchTrace.current === trace) launchTrace.current = null; };

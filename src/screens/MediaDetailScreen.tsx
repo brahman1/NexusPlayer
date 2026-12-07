@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { focusMemory } from '../navigation/focusMemory';
+import { episodeTitles } from '../services/episodeNames';
 import { LinearGradient } from 'expo-linear-gradient';
 import { RevealProvider, useFocusReveal } from '../hooks/useFocusReveal';
 import { useEffect, useRef, useState } from 'react';
@@ -184,6 +185,8 @@ export function MediaDetailScreen() {
   const poster = item.posterUrl ?? item.backdropUrl;
   const seasons = kind === 'series' ? [...new Set(episodes.map((episode) => episode.season_number))] : [];
   const visibleEpisodes = selectedSeason === null ? episodes : episodes.filter((episode) => episode.season_number === selectedSeason);
+  // Without the tag, series name and numbers the provider writes in each name (`MU - Money Heist - S01E01`).
+  const episodeNames = new Map(episodeTitles(visibleEpisodes, [item?.name, identity?.title], tx).map((title, index) => [visibleEpisodes[index]!.id, title]));
   const genres = item.genre?.split(/[,/]/).map((part) => part.trim()).filter(Boolean).slice(0, 3).join(', ');
   const counts = kind === 'series' && episodes.length > 0 ? [seasons.length > 1 ? tx(`${seasons.length} saisons`, `${seasons.length} seasons`) : null, tx(`${episodes.length} épisodes`, `${episodes.length} episodes`)].filter(Boolean).join(' · ') : null;
   const film = kind === 'movie' ? item as Movie : null;
@@ -242,11 +245,12 @@ export function MediaDetailScreen() {
       renderItem={({ item: episode }) => {
         const minutes = episode.duration_seconds ? Math.round(episode.duration_seconds / 60) : null;
         const resume = episode.id === resumeEpisodeId;
-        return <FocusableCard accessibilityLabel={[episode.episode_number > 0 ? tx(`Épisode ${episode.episode_number}`, `Episode ${episode.episode_number}`) : null, episode.name, resume ? tx('à reprendre', 'resume') : null].filter(Boolean).join(', ')} accessibilityRole="button"
+        const title = episodeNames.get(episode.id) ?? episode.name;
+        return <FocusableCard accessibilityLabel={[episode.episode_number > 0 ? tx(`Épisode ${episode.episode_number}`, `Episode ${episode.episode_number}`) : null, title, resume ? tx('à reprendre', 'resume') : null].filter((part, index, parts) => part && parts.indexOf(part) === index).join(', ')} accessibilityRole="button"
           focusKey={`episode:${episode.id}`} onPress={() => router.push({ pathname: '/watch/episode/[id]', params: { id: episode.id } })} style={[styles.episode, { marginHorizontal: gutter }, resume && styles.episodeResume]}>
           <View style={styles.episodeNumber}><Text style={styles.episodeNumberText}>{episode.episode_number > 0 ? episode.episode_number : '—'}</Text></View>
           <View style={styles.episodeCopy}>
-            <Text numberOfLines={1} style={styles.episodeTitle}>{episode.name}</Text>
+            <Text numberOfLines={1} style={styles.episodeTitle}>{title}</Text>
             <Text numberOfLines={1} style={styles.episodeMeta}>{[minutes ? `${minutes} min` : null, resume ? tx('À reprendre', 'Resume') : null].filter(Boolean).join(' · ') || '\u00a0'}</Text>
           </View>
           <Ionicons color={resume ? colors.accent : colors.textMuted} name="play-circle-outline" size={28} />
