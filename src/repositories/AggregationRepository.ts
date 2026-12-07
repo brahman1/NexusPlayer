@@ -71,8 +71,10 @@ let lastProgressAt=0;
 // Rows per transaction: fixed per-batch costs (worker hop, lookups, yield) dominate on devices.
 const AGGREGATION_BATCH = 512;
 /**
- * Past this many identities in one pass (or from an empty index), the word index is rebuilt once at the
- * end instead of batch by batch: on a 207,000-title source, 80 s of a 164 s pass against 13 s (PC).
+ * A pass expected to bring at least this many new titles, and at least a quarter as many as already indexed,
+ * leaves the word index to one rebuild at its end instead of updating it batch by batch: on a
+ * 207,000-title source, 80 s of a 164 s pass against 13 s (PC). Searches keep reading the former index
+ * meanwhile (the former scan when it is empty).
  */
 const SEARCH_REBUILD_AFTER = 20_000;
 // Between batches: lets callbacks run and waits while a screen builds what it shows (Live catalog).
@@ -247,6 +249,22 @@ const sourceUpsertHead = 'INSERT INTO aggregation_sources(id,playlist_id,origin_
 const sourceUpsertTail = ` ON CONFLICT(id) DO UPDATE SET legacy_kind=excluded.legacy_kind,legacy_id=excluded.legacy_id,
     provider_id=excluded.provider_id,canonical_id=excluded.canonical_id,raw_json=excluded.raw_json,normalized_json=excluded.normalized_json,
     decision_json=excluded.decision_json,fingerprint=excluded.fingerprint,language=excluded.language,available=1`;
+/**
+ * Whether this pass leaves the word index to a rebuild at its end: 'unreadable' when the index has nothing
+ * worth reading (empty, or not built), 'readable' when it is kept for searches meanwhile, null to update it
+ * batch by batch. New titles are estimated as provider entries without an aggregation source.
+ */
+export async function deferredSearchIndex(db: DB): Promise<'readable' | 'unreadable' | null> {
+  if (!await searchIndexReady(db) || !await db.getFirstAsync('SELECT 1 AS found FROM search_documents LIMIT 1')) return 'unreadable';
+  // Already owed by a pass interrupted after it left the index: updating it batch by batch is wasted.
+  if ((await db.getFirstAsync<{ rebuild: number }>('SELECT rebuild FROM search_index_state WHERE id=1'))?.rebuild) return 'readable';
+  const counts = await db.getFirstAsync<{ payloads: number; sources: number }>('SELECT (SELECT COUNT(*) FROM aggregation_payloads) AS payloads,(SELECT COUNT(*) FROM aggregation_sources) AS sources');
+  const expected = Math.max(0, (counts?.payloads ?? 0) - (counts?.sources ?? 0));
+  if (expected < SEARCH_REBUILD_AFTER) return null;
+  // Bounded count: only whether the index holds more than four times the expected titles matters.
+  const indexed = (await db.getFirstAsync<{ n: number }>(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM search_documents LIMIT ${expected * 4 + 1})`))?.n ?? 0;
+  return indexed <= expected * 4 ? 'readable' : null;
+}
 type Bind = string | number | null;
 // One multi-row statement per chunk (direct call: no prepare/finalize round trips for small batches).
 async function runValues(db: DB, head: string, rows: readonly (readonly Bind[])[], tail = '') {
@@ -683,9 +701,9 @@ export class AggregationRepository {
       const db = await getDatabase(), writer = batchWriter(db);
       const startedAt = Date.now();
       try {
-        const identities = await buildSearchIndex(db, task => writer.transaction(task), pause);
+        const build = await buildSearchIndex(db, task => writer.transaction(task), pause);
         const titles = await buildProgrammeIndex(db, task => writer.transaction(task));
-        if (identities || titles) perfMark('searchIndex', startedAt, { identities, titles });
+        if (build || titles) perfMark('searchIndex', startedAt, { ...build ?? { identities: 0 }, titles });
       } finally { await writer.close(); }
     })().catch(() => undefined).finally(() => { indexing = null; });
     return indexing;
@@ -709,7 +727,7 @@ export class AggregationRepository {
     // restarts the rebuild; batches only make sources available again. So when none is unavailable
     // now (a first import), no copy can be one at a new address. Read from the narrow canonical index.
     const anyUnavailable = Boolean(await db.getFirstAsync('SELECT 1 AS found FROM aggregation_sources INDEXED BY aggregation_by_canonical WHERE available=0 LIMIT 1'));
-    let searchDeferred = !await searchIndexReady(db) || !await db.getFirstAsync('SELECT 1 AS found FROM search_documents LIMIT 1');
+    const searchDeferral = await deferredSearchIndex(db);
     // Reads, parsing and worker normalization of a page: pure with respect to the batch being
     // written, so the next page is prepared while the current one is persisted.
     const prepare = async (from: string) => {
@@ -925,9 +943,8 @@ export class AggregationRepository {
         }
         await batch.flush();
         const termsAt = Date.now();
-        if (!searchDeferred && metrics.processed >= SEARCH_REBUILD_AFTER) searchDeferred = true;
-        // Rebuilt by `indexSearch` once the pass is over; meanwhile searches read the former scan.
-        if (searchDeferred) await markSearchIndexStale(tx);
+        // Rebuilt by `indexSearch` once the pass is over.
+        if (searchDeferral) await markSearchIndexStale(tx, searchDeferral === 'readable');
         else await refreshSearchTerms(tx, batch.searchIds);
         metrics.stages.searchTerms = (metrics.stages.searchTerms ?? 0) + Date.now() - termsAt;
         const closeAt = Date.now();

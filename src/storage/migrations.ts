@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 35;
+export const DATABASE_VERSION = 36;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -588,4 +588,10 @@ export const migrationV35 = `
   WHEN OLD.provider_order IS NOT NEW.provider_order
   BEGIN UPDATE live_catalog_revision SET value = value + 1 WHERE id = 1; END;
   UPDATE live_catalog_revision SET value = value + 1 WHERE id = 1;
+`;
+
+// V36: a pass that brings most of a catalog leaves the word index to one rebuild at its end, while
+// searches keep reading the former one: the rebuild still owed survives a restart.
+export const migrationV36 = `
+  ALTER TABLE search_index_state ADD COLUMN rebuild INTEGER NOT NULL DEFAULT 0;
 `;

@@ -124,8 +124,15 @@ function identityRows(db: DB, ids: readonly string[]) {
  * reindex that keeps names and titles unchanged writes nothing.
  */
 export async function refreshSearchTerms(db: DB, ids: Iterable<string>) {
-  // An index waiting for its rebuild is written by the rebuild alone, started over if it is running.
-  if (!await searchIndexReady(db)) { generation++; return; }
+  const list = [...ids];
+  // Changes during a rebuild are replayed on the new index when it replaces the old one (a rebuild
+  // started over at each change never ended while movie details arrived). An index that cannot be read
+  // is written by its rebuild alone, which reads identities once it starts.
+  if (rebuilding) for (const id of list) changedMeanwhile.add(id);
+  if (await searchIndexReady(db)) await writeSearchTerms(db, list);
+}
+
+async function writeSearchTerms(db: DB, ids: Iterable<string>) {
   const all = [...new Set(ids)];
   for (let i = 0; i < all.length; i += CHUNK) {
     const chunk = all.slice(i, i + CHUNK), marks = chunk.map(() => '?').join(',');
@@ -216,25 +223,40 @@ export async function buildProgrammeIndex(db: DB, transaction: (task: (tx: DB) =
 }
 
 let ready = false;
-/** Moves whenever identities change while the index waits for a rebuild: a rebuild in progress starts over. */
+/** Set by a stale mark that made the index unreadable: only the rebuild makes it readable again. */
+let awaitingRebuild = false;
+/** Moves at each stale mark: a rebuild in progress starts over, and an older read of `ready` is ignored. */
 let generation = 0;
+/** True from the first identity a rebuild reads until its index replaces the old one. */
+let rebuilding = false;
+/** Identities changed while the index waits for or undergoes a rebuild: replayed on the new index. */
+const changedMeanwhile = new Set<string>();
 /** True once every identity has its words (always for catalogs aggregated after this index existed). */
 export async function searchIndexReady(db: DB) {
-  if (!ready) ready = Boolean((await db.getFirstAsync<{ ready: number }>('SELECT ready FROM search_index_state WHERE id=1').catch(() => null))?.ready);
+  if (!ready && !awaitingRebuild) {
+    const asked = generation;
+    const value = Boolean((await db.getFirstAsync<{ ready: number }>('SELECT ready FROM search_index_state WHERE id=1').catch(() => null))?.ready);
+    // Another connection can still read ready=1 while a stale mark waits for its commit: only the
+    // rebuild that follows may make the index readable again.
+    if (value && asked === generation && !awaitingRebuild) ready = true;
+  }
   return ready;
 }
 
 /**
- * Until rebuilt, searches read the former scan: a pass that changes most of the catalog (a first import)
- * leaves the index for one rebuild at its end instead of updating it batch by batch.
+ * The index is rebuilt once the pass is over instead of batch by batch (see `buildSearchIndex`). It stays
+ * readable meanwhile, without this pass's changes, unless it has nothing worth reading (`readable` false:
+ * an empty index, as in a first import), when searches read the former scan until the rebuild.
  */
-export async function markSearchIndexStale(db: DB) {
+export async function markSearchIndexStale(db: DB, readable: boolean) {
   generation++;
-  ready = false;
-  await db.runAsync("UPDATE search_index_state SET ready=0,cursor='' WHERE id=1");
+  if (!readable) { awaitingRebuild = true; ready = false; }
+  await db.runAsync(`UPDATE search_index_state SET rebuild=1${readable ? '' : ',ready=0'} WHERE id=1`);
 }
 
 const STAGED = 'search_terms_staged';
+const NEXT_TERMS = 'search_terms_next';
+const NEXT_DOCUMENTS = 'search_documents_next';
 /** Identities whose words are staged per transaction. */
 const STAGE_BATCH = CHUNK * 10;
 /** Words sorted and written per transaction (a few MB of sort memory). */
@@ -251,65 +273,104 @@ function sortBucket(term: string) {
   return first.charCodeAt(0) < 0x80 ? first : first + second;
 }
 
+type Transaction = (task: (tx: DB) => Promise<void>) => Promise<void>;
+export type SearchIndexBuild = { identities: number; stagingMs: number; writingMs: number; swapMs: number; replayed: number; attempts: number };
+
 /**
- * Indexes every identity again from scratch (a catalog aggregated before the word index, or after a large
- * pass); returns how many. Words are staged in arrival order, appended to their sort bucket, then
- * written to the index in its own order, a group of buckets at a time: updating the index batch by batch
- * dirtied most of its pages at every commit (64 s for 125,000 identities on a PC, against 13 s), and
- * sorting the whole catalog at once held every word in memory (190 MB). Starts over when identities
- * change meanwhile (see `generation`).
+ * Indexes every identity again, beside the index searches keep reading, then replaces it in one
+ * transaction (a catalog aggregated before the word index, or after a pass left it stale). Words are
+ * staged in arrival order, appended to their sort bucket, then written in index order a group of buckets
+ * at a time: updating the index batch by batch dirtied most of its pages at every commit (64 s for
+ * 125,000 identities on a PC, against 13 s), and sorting the whole catalog at once held every word in
+ * memory (190 MB). Returns null when the index needs no rebuild.
  */
-export async function buildSearchIndex(db: DB, transaction: (task: (tx: DB) => Promise<void>) => Promise<void>, pause: () => Promise<void>) {
-  if (await searchIndexReady(db)) return 0;
-  for (;;) {
-    const started = generation;
-    const indexed = await stageAndWriteIndex(db, transaction, pause, () => generation !== started);
-    if (indexed === null) continue;
-    await transaction(async tx => {
-      await tx.execAsync(`DROP TABLE ${STAGED}`);
-      if (generation === started) await tx.runAsync("UPDATE search_index_state SET ready=1,cursor='' WHERE id=1");
-    });
-    ready = generation === started;
-    if (ready) return indexed;
-  }
+export async function buildSearchIndex(db: DB, transaction: Transaction, pause: () => Promise<void>): Promise<SearchIndexBuild | null> {
+  const state = await db.getFirstAsync<{ ready: number; rebuild: number }>('SELECT ready,rebuild FROM search_index_state WHERE id=1');
+  if (state?.ready && !state.rebuild && !awaitingRebuild) return null;
+  const build: SearchIndexBuild = { identities: 0, stagingMs: 0, writingMs: 0, swapMs: 0, replayed: 0, attempts: 0 };
+  rebuilding = true;
+  try {
+    for (;;) {
+      const started = generation;
+      build.attempts++;
+      const identities = await stageAndWriteIndex(db, transaction, pause, () => generation !== started, build);
+      if (identities === null) continue;
+      const swapAt = Date.now();
+      let replaced = false, replayed: string[] = [];
+      await transaction(async tx => {
+        if (generation !== started) return;
+        // Changes made since their identities were staged join the new index in the transaction that
+        // makes it the index: a kill in between cannot leave them with their former words.
+        replayed = [...changedMeanwhile];
+        await tx.execAsync(`DROP TABLE IF EXISTS search_terms_old; DROP TABLE IF EXISTS search_documents_old;
+          ALTER TABLE search_terms RENAME TO search_terms_old; ALTER TABLE ${NEXT_TERMS} RENAME TO search_terms;
+          ALTER TABLE search_documents RENAME TO search_documents_old; ALTER TABLE ${NEXT_DOCUMENTS} RENAME TO search_documents;
+          DROP TABLE ${STAGED};`);
+        await writeSearchTerms(tx, replayed);
+        await tx.runAsync("UPDATE search_index_state SET ready=1,rebuild=0,cursor='' WHERE id=1");
+        replaced = true;
+      });
+      if (!replaced) continue;
+      for (const id of replayed) changedMeanwhile.delete(id);
+      rebuilding = false; awaitingRebuild = false; ready = true;
+      // Changed while that transaction ran: their reads may have seen the former index.
+      const late = [...changedMeanwhile];
+      changedMeanwhile.clear();
+      if (late.length) await transaction(tx => writeSearchTerms(tx, late));
+      // The former index, dropped apart from the swap that searches wait on.
+      await transaction(tx => tx.execAsync('DROP TABLE IF EXISTS search_terms_old; DROP TABLE IF EXISTS search_documents_old;'));
+      build.swapMs = Date.now() - swapAt;
+      build.identities = identities;
+      build.replayed = replayed.length + late.length;
+      return build;
+    }
+  } finally { rebuilding = false; }
 }
 
-/** One rebuild attempt; null when identities changed meanwhile (`stale`). */
-async function stageAndWriteIndex(db: DB, transaction: (task: (tx: DB) => Promise<void>) => Promise<void>, pause: () => Promise<void>, stale: () => boolean) {
-  await transaction(tx => tx.execAsync(`DROP TABLE IF EXISTS ${STAGED};
+/** One rebuild attempt into the `_next` tables; null when a pass left the index stale meanwhile (`stale`). */
+async function stageAndWriteIndex(db: DB, transaction: Transaction, pause: () => Promise<void>, stale: () => boolean, build: SearchIndexBuild) {
+  let at = Date.now();
+  await transaction(tx => tx.execAsync(`DROP TABLE IF EXISTS ${STAGED}; DROP TABLE IF EXISTS ${NEXT_TERMS}; DROP TABLE IF EXISTS ${NEXT_DOCUMENTS};
     CREATE TABLE ${STAGED}(bucket TEXT NOT NULL, seq INTEGER NOT NULL, term TEXT NOT NULL, search_key TEXT NOT NULL, canonical_id TEXT NOT NULL, PRIMARY KEY(bucket, seq)) WITHOUT ROWID;
-    DELETE FROM search_terms; DELETE FROM search_documents;`));
+    CREATE TABLE ${NEXT_TERMS}(term TEXT NOT NULL, search_key TEXT NOT NULL, canonical_id TEXT NOT NULL, PRIMARY KEY(term, search_key, canonical_id)) WITHOUT ROWID;
+    CREATE TABLE ${NEXT_DOCUMENTS}(canonical_id TEXT PRIMARY KEY, search_key TEXT NOT NULL, terms TEXT NOT NULL) WITHOUT ROWID;`));
   let indexed = 0, seq = 0, after = '';
   for (;;) {
     if (stale()) return null;
     const ids = (await db.getAllAsync<{ id: string }>('SELECT id FROM canonical_contents WHERE id>? ORDER BY id LIMIT ?', after, STAGE_BATCH)).map(row => row.id);
     if (!ids.length) break;
     await transaction(async tx => {
-      for (let at = 0; at < ids.length; at += CHUNK) {
+      for (let from = 0; from < ids.length; from += CHUNK) {
         const staged: (string | number)[][] = [], documents: [string, string, string][] = [];
-        for (const row of await identityRows(tx, ids.slice(at, at + CHUNK))) {
+        for (const row of await identityRows(tx, ids.slice(from, from + CHUNK))) {
           const terms = identityTerms(row.title, row.sources, row.categories);
           for (const term of new Set(terms)) staged.push([sortBucket(term), seq++, term, row.search_key, row.id]);
           documents.push([row.id, row.search_key, terms.join(' ')]);
         }
         await writeRows(tx, `INSERT INTO ${STAGED}(bucket,seq,term,search_key,canonical_id) VALUES`, '', staged);
-        await writeRows(tx, 'INSERT INTO search_documents(canonical_id,search_key,terms) VALUES', '', documents);
+        await writeRows(tx, `INSERT INTO ${NEXT_DOCUMENTS}(canonical_id,search_key,terms) VALUES`, '', documents);
       }
     });
     after = ids.at(-1)!;
     indexed += ids.length;
     await pause();
   }
-  // Read in key order without sorting; consecutive buckets are grouped up to SORT_GROUP words.
+  build.stagingMs += Date.now() - at;
+  at = Date.now();
+  // Read in key order without sorting; consecutive buckets are grouped up to SORT_GROUP words. Identities
+  // a source removal deleted since they were staged are left out (its sweep only sees the former index).
   const buckets = await db.getAllAsync<{ bucket: string; words: number }>(`SELECT bucket,COUNT(*) AS words FROM ${STAGED} GROUP BY bucket ORDER BY bucket`);
-  for (let at = 0; at < buckets.length;) {
+  for (let next = 0; next < buckets.length;) {
     if (stale()) return null;
-    const first = buckets[at]!.bucket;
+    const first = buckets[next]!.bucket;
     let words = 0, last = first;
-    while (at < buckets.length && (words === 0 || words + buckets[at]!.words <= SORT_GROUP)) { words += buckets[at]!.words; last = buckets[at]!.bucket; at++; }
-    await transaction(tx => tx.runAsync(`INSERT OR IGNORE INTO search_terms(term,search_key,canonical_id)
-      SELECT term,search_key,canonical_id FROM ${STAGED} WHERE bucket>=? AND bucket<=? ORDER BY term,search_key,canonical_id`, first, last).then(() => undefined));
+    while (next < buckets.length && (words === 0 || words + buckets[next]!.words <= SORT_GROUP)) { words += buckets[next]!.words; last = buckets[next]!.bucket; next++; }
+    await transaction(tx => tx.runAsync(`INSERT OR IGNORE INTO ${NEXT_TERMS}(term,search_key,canonical_id)
+      SELECT s.term,s.search_key,s.canonical_id FROM ${STAGED} s WHERE s.bucket>=? AND s.bucket<=?
+        AND EXISTS(SELECT 1 FROM canonical_contents c WHERE c.id=s.canonical_id) ORDER BY s.term,s.search_key,s.canonical_id`, first, last).then(() => undefined));
     await pause();
   }
+  await transaction(tx => tx.runAsync(`DELETE FROM ${NEXT_DOCUMENTS} WHERE NOT EXISTS(SELECT 1 FROM canonical_contents c WHERE c.id=${NEXT_DOCUMENTS}.canonical_id)`).then(() => undefined));
+  build.writingMs += Date.now() - at;
   return indexed;
 }

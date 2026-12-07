@@ -1,5 +1,5 @@
-import { buildSearchIndex, facetTerm, indexProgrammeTitles, indexTerms, markSearchIndexStale, pruneProgrammeTitles, refreshSearchTerms, searchProgrammes, searchWords, termRanges } from '../repositories/searchIndex';
-import { migrationV21, migrationV22, migrationV23 } from '../storage/migrations';
+import { buildSearchIndex, facetTerm, indexProgrammeTitles, indexTerms, markSearchIndexStale, pruneProgrammeTitles, refreshSearchTerms, searchIndexReady, searchProgrammes, searchWords, termRanges } from '../repositories/searchIndex';
+import { migrationV21, migrationV22, migrationV23, migrationV36 } from '../storage/migrations';
 
 type Sqlite = { exec(sql: string): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): unknown } };
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -14,6 +14,7 @@ function database() {
   db.exec(migrationV21);
   db.exec(migrationV22);
   db.exec(migrationV23);
+  db.exec(migrationV36);
   const store = {
     getAllAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).all(...params),
     getFirstAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).get(...params) ?? null,
@@ -99,33 +100,66 @@ describe('catalog word index', () => {
     await refreshSearchTerms(updated.store, ['c1', 'c2', 'c3', 'c4', 'c5']);
     // Words of a former catalog go: the rebuild starts from nothing.
     rebuilt.db.exec("INSERT INTO search_terms VALUES('stale','x','gone'); INSERT INTO search_documents VALUES('gone','x','stale')");
-    await markSearchIndexStale(rebuilt.store);
-    expect(await buildSearchIndex(rebuilt.store, task => task(rebuilt.store), async () => {})).toBe(5);
+    await markSearchIndexStale(rebuilt.store, false);
+    expect(await buildSearchIndex(rebuilt.store, task => task(rebuilt.store), async () => {})).toMatchObject({ identities: 5, attempts: 1 });
     const rows = (db: Sqlite, table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY 1,2,3`).all();
     expect(rows(rebuilt.db, 'search_terms')).toEqual(rows(updated.db, 'search_terms'));
     expect(rows(rebuilt.db, 'search_documents')).toEqual(rows(updated.db, 'search_documents'));
     expect(matching(rebuilt.db, 'الحب')).toEqual(['c2']);
-    expect(rebuilt.db.prepare("SELECT name FROM sqlite_master WHERE name='search_terms_staged'").all()).toEqual([]);
-    expect(rebuilt.db.prepare('SELECT ready FROM search_index_state').get()).toEqual({ ready: 1 });
+    expect(rebuilt.db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'search_%' ORDER BY name").all()).toEqual(
+      [{ name: 'search_documents' }, { name: 'search_index_state' }, { name: 'search_terms' }]);
+    expect(rebuilt.db.prepare('SELECT ready,rebuild FROM search_index_state').get()).toEqual({ ready: 1, rebuild: 0 });
+    // Nothing owed any more.
+    expect(await buildSearchIndex(rebuilt.store, task => task(rebuilt.store), async () => {})).toBeNull();
   });
 
-  it('leaves an index waiting for its rebuild to the rebuild, started over when identities change meanwhile', async () => {
+  it('leaves an unreadable index to its rebuild, then brings identities changed meanwhile in line', async () => {
     const { db, store } = database();
     db.exec(`INSERT INTO canonical_contents VALUES('c1','La Casa de Papel','la casa de papel');
       INSERT INTO aggregation_sources(id,canonical_id,raw_json) VALUES('s1','c1','{"name":"La Casa de Papel"}');`);
-    await markSearchIndexStale(store);
+    await markSearchIndexStale(store, false);
     await refreshSearchTerms(store, ['c1']);
     expect(words(db, 'c1')).toEqual([]);
-    // Renamed once its words are staged: the rebuild starts over and keeps the new title only.
+    // Another connection still answering ready=1 before the stale mark commits does not make it readable.
+    db.exec('UPDATE search_index_state SET ready=1');
+    expect(await searchIndexReady(store)).toBe(false);
+    // Movie details keep arriving during the rebuild, each one touching an identity: it still ends, and
+    // keeps the last title.
     let pauses = 0;
-    await buildSearchIndex(store, task => task(store), async () => {
-      if (pauses++) return;
-      db.exec("UPDATE canonical_contents SET title='Money Heist', search_key='money heist' WHERE id='c1'");
+    const build = await buildSearchIndex(store, task => task(store), async () => {
+      pauses++;
+      db.exec(`UPDATE canonical_contents SET title='Money Heist ${pauses}', search_key='money heist ${pauses}' WHERE id='c1'`);
       await refreshSearchTerms(store, ['c1']);
     });
-    expect(words(db, 'c1')).toEqual(['casa', 'de', 'heist', 'la', 'money', 'papel']);
-    expect(db.prepare("SELECT DISTINCT search_key FROM search_terms WHERE canonical_id='c1'").all()).toEqual([{ search_key: 'money heist' }]);
-    expect(db.prepare('SELECT ready FROM search_index_state').get()).toEqual({ ready: 1 });
+    expect(build).toMatchObject({ attempts: 1, replayed: 1 });
+    expect(words(db, 'c1')).toEqual(['2', 'casa', 'de', 'heist', 'la', 'money', 'papel']);
+    expect(db.prepare("SELECT DISTINCT search_key FROM search_terms WHERE canonical_id='c1'").all()).toEqual([{ search_key: 'money heist 2' }]);
+    expect(await searchIndexReady(store)).toBe(true);
+  });
+
+  it('keeps the former index readable during a rebuild and replaces it at once', async () => {
+    const { db, store } = database();
+    db.exec(`INSERT INTO canonical_contents VALUES('c1','La Casa de Papel','la casa de papel'),('c2','Narcos','narcos');
+      INSERT INTO aggregation_sources(id,canonical_id,raw_json) VALUES('s1','c1','{"name":"La Casa de Papel"}'),('s2','c2','{"name":"Narcos"}');`);
+    await refreshSearchTerms(store, ['c1', 'c2']);
+    // A large pass renames c1 and adds c3 without touching the index, then a source removal deletes c2.
+    db.exec(`UPDATE canonical_contents SET title='Money Heist', search_key='money heist' WHERE id='c1';
+      INSERT INTO canonical_contents VALUES('c3','Dark','dark'); INSERT INTO aggregation_sources(id,canonical_id,raw_json) VALUES('s3','c3','{"name":"Dark"}');`);
+    await markSearchIndexStale(store, true);
+    expect(await searchIndexReady(store)).toBe(true);
+    const seen: string[][] = [];
+    await buildSearchIndex(store, task => task(store), async () => {
+      seen.push(matching(db, 'casa'), matching(db, 'dark'));
+      if (seen.length === 2) db.exec("DELETE FROM aggregation_sources WHERE canonical_id='c2'; DELETE FROM canonical_contents WHERE id='c2'; DELETE FROM search_documents WHERE canonical_id='c2'");
+    });
+    // Searches read the former words until the new index replaces them.
+    expect(seen.slice(0, 2)).toEqual([['c1'], []]);
+    expect(matching(db, 'heist')).toEqual(['c1']);
+    expect(matching(db, 'dark')).toEqual(['c3']);
+    // Staged before its removal, c2 is left out of the new index.
+    expect(matching(db, 'narcos')).toEqual([]);
+    expect(db.prepare("SELECT canonical_id FROM search_documents ORDER BY 1").all()).toEqual([{ canonical_id: 'c1' }, { canonical_id: 'c3' }]);
+    expect(db.prepare('SELECT ready,rebuild FROM search_index_state').get()).toEqual({ ready: 1, rebuild: 0 });
   });
 
   it('finds guide programmes by title words and forgets titles no longer broadcast', async () => {
