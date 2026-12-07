@@ -70,3 +70,26 @@ it('finds the film each saga card opens by its identity, not by the id of one of
   expect(sagas.map((saga) => films.get(saga.id)?.id)).toEqual(['m:rocky@1976', 'm:john wick@2014']);
   expect(films.get('rocky@1976')?.name).toBe('rocky');
 });
+
+it('suggests films, not fight cards, to a viewer of sport, and each title once', async () => {
+  for (const id of ['drama', 'action']) db.prepare("INSERT OR IGNORE INTO canonical_categories(id, label_fr, label_en, axis) VALUES (?, ?, ?, 'genre')").run(id, id, id);
+  film('ufc 300', 2024, { category: 'sports' });
+  db.prepare("INSERT INTO canonical_assignments(canonical_id, category_id, origin, confidence) VALUES ('ufc 300@2024', 'action', 'name', 80)").run();
+  film('basketball', 2019, { category: 'drama' });
+  film('basketball', 2001, { category: 'drama' });
+  film('heat', 1995, { category: 'action' });
+  const ids = await recommendationRepository.forYou('movie', { themes: ['sports', 'action', 'drama'], learnFromHistory: false });
+  expect(ids).not.toContain('ufc 300@2024');
+  expect(ids.filter((id) => id.startsWith('basketball@'))).toHaveLength(1);
+  expect(ids).toContain('heat@1995');
+});
+
+it('puts forward the latest titles released, not those announced for next year', async () => {
+  const year = new Date().getFullYear();
+  film('avatar 5', year + 1);
+  film('dune', year);
+  const { aggregationRepository } = jest.requireActual<typeof import('../repositories/AggregationRepository')>('../repositories/AggregationRepository');
+  const latest = (await aggregationRepository.catalogPage('movie', { recent: true }, 0, 5, false)).items.map((item) => item.canonicalId);
+  expect(latest[0]).toBe(`dune@${year}`);
+  expect(latest).not.toContain(`avatar 5@${year + 1}`);
+});

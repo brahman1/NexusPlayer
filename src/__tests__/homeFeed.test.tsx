@@ -3,7 +3,7 @@ import { render } from '@testing-library/react-native';
 import { HomeHero, type HomeFeature } from '../components/HomeHero';
 import { LiveNowCard } from '../components/LiveNowCard';
 import { guideNowNext, guideOnAir, type StationGuide } from '../repositories/LiveProgrammeRepository';
-import { airedShare, featuredLiveTile, guideByStream, homeLiveRows, homeRowsShown, liveTileNamed, plausibleYear } from '../services/homeFeed';
+import { airedShare, featuredLiveTile, placeholderPlot, guideByStream, homeLiveRows, homeRowsShown, liveTileNamed, plausibleYear } from '../services/homeFeed';
 import type { LiveStation } from '../services/liveCatalog';
 import { getDatabase } from '../storage/database';
 
@@ -99,7 +99,11 @@ describe('home live rows', () => {
     expect(airedShare(slot('x'), Date.parse('2026-12-04T20:15:00Z'))).toBeCloseTo(0.25);
     expect(airedShare(slot('x'), Date.parse('2026-12-04T22:00:00Z'))).toBe(1);
     expect(plausibleYear(2050, new Date('2026-12-04'))).toBeNull();
-    expect(plausibleYear(2027, new Date('2026-12-04'))).toBe(2027);
+    // Next year is an announcement (`Avatar 5` · 2027), not a release.
+    expect(plausibleYear(2027, new Date('2026-12-04'))).toBeNull();
+    expect(plausibleYear(2026, new Date('2026-12-04'))).toBe(2026);
+    expect(['TBA', ' tba. ', 'À venir', 'Coming soon', null, ''].map(placeholderPlot)).toEqual([true, true, true, true, false, false]);
+    expect(placeholderPlot('TBA: the story of a team')).toBe(false);
     expect(plausibleYear(1994)).toBe(1994);
   });
 });

@@ -126,7 +126,12 @@ export function airedShare(slot: { startsAt: string; endsAt: string }, now: numb
 
 /** A release year worth showing: some sources give a year still to come that belongs to the title. */
 export function plausibleYear(year: number | null | undefined, now = new Date()) {
-  return year && year >= 1888 && year <= now.getFullYear() + 1 ? year : null;
+  return year && year >= 1888 && year <= now.getFullYear() ? year : null;
+}
+
+/** A plot that says nothing yet: an announced title (`TBA`, « À venir »), not one to put forward. */
+export function placeholderPlot(plot: string | null | undefined) {
+  return /^\s*(?:TBA|TBD|N\/?A|À VENIR|A VENIR|PROCHAINEMENT|COMING SOON|TO BE ANNOUNCED)\s*[.!]*\s*$/i.test(plot ?? '');
 }
 
 /** A movie's length as viewers read it: `1 h 52`, `47 min`; nothing when unknown or implausible. */

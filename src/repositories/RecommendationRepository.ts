@@ -173,7 +173,8 @@ export class RecommendationRepository {
   async forYou(kind: Kind, options: SuggestionOptions = {}, limit = 18, known?: Trace[]): Promise<string[]> {
     const traces = known ?? await this.traces();
     const learned = options.learnFromHistory === false ? traces.filter(trace => trace.favorite).map(trace => ({ ...trace, watchedSeconds: 0, completed: false, plays: 0 })) : traces;
-    const taste = topTaste(tasteProfile(learned, options.themes ?? []), 10);
+    // Sport is live: a taste for it fills films and series with fight cards and replays (UFC, NBA).
+    const taste = topTaste(tasteProfile(learned, options.themes ?? []), 11).filter(([genre]) => genre !== 'sports').slice(0, 10);
     // Platforms alone (`Netflix`) say where titles come from, not what the user likes.
     if (!taste.some(([genre]) => !isPlatform(genre))) return [];
     const languages = this.languages(options.learnFromHistory === false ? [] : traces, options.languages);
@@ -187,6 +188,7 @@ export class RecommendationRepository {
         SELECT a.canonical_id AS id,SUM(w.weight) AS score,GROUP_CONCAT(w.id) AS genres
         FROM w JOIN canonical_categories k ON COALESCE(k.merged_into,k.id)=w.id AND k.hidden=0 JOIN canonical_assignments a ON a.category_id=k.id
         JOIN canonical_contents c ON c.id=a.canonical_id WHERE c.kind=? AND ${catalogParental.allowed() ? '1=1' : 'c.adult=0'}
+          AND NOT EXISTS(SELECT 1 FROM canonical_assignments sport WHERE sport.canonical_id=a.canonical_id AND sport.category_id='sports')
         GROUP BY a.canonical_id HAVING ${TOPICAL}>0 ORDER BY score DESC,c.release_year DESC LIMIT 1200
       )
       SELECT id,score,genres,${languages.length ? `CASE WHEN EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=scored.id AND s.available=1 AND s.language IN(${placeholders(languages)})) THEN 2

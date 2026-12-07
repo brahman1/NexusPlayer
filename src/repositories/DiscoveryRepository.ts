@@ -7,6 +7,7 @@ import { aggregationRepository,legacyCatalogVisibility } from './AggregationRepo
 import { searchProgrammes } from './searchIndex';
 import { preferences } from '../storage/preferences';
 import { rankSearchResults } from '../services/searchRanking';
+import { placeholderPlot } from '../services/homeFeed';
 
 type ChannelRow = { id: string; playlist_id: string; category_id: string | null; name: string; display_name: string; stream_url: string; tvg_id: string | null; tvg_name: string | null; logo_url: string | null; language: string | null; country: string | null; is_favorite: number; last_watched_at: string | null };
 type MovieRow = { id: string; playlist_id: string; category_id: string | null; name: string; display_name: string; stream_url: string; poster_url: string | null; plot: string | null; release_year: number | null; genre: string | null; rating: number | null; backdrop_url: string | null; added_at: string | null; is_favorite: number; cast_names?: string | null; director?: string | null; duration_seconds?: number | null };
@@ -130,9 +131,10 @@ export class DiscoveryRepository {
     const ids = latest.map((item) => item.canonicalId);
     const spoken = new Set((await db.getAllAsync<{ id: string }>(`SELECT DISTINCT canonical_id AS id FROM aggregation_sources
       WHERE canonical_id IN (${ids.map(() => '?').join(',')}) AND available=1 AND language=?`, ...ids, language)).map((row) => row.id));
-    const chosen = [...ids.filter((id) => spoken.has(id)), ...ids.filter((id) => !spoken.has(id))].slice(0, limit);
-    const rows = await aggregationRepository.mediaRows<MovieRow>(kind, { canonicalIds: chosen }, limit);
-    return rows.map((row) => kind === 'movie' ? movie(row) : series(row as SeriesRow));
+    const chosen = [...ids.filter((id) => spoken.has(id)), ...ids.filter((id) => !spoken.has(id))].slice(0, limit * 2);
+    // Announced titles (plot « TBA ») are not put forward: the next ones take their place.
+    const rows = (await aggregationRepository.mediaRows<MovieRow>(kind, { canonicalIds: chosen }, limit * 2)).filter((row) => !placeholderPlot(row.plot));
+    return rows.slice(0, limit).map((row) => kind === 'movie' ? movie(row) : series(row as SeriesRow));
   }
   async recommendedMovies(themes: ContentThemeId[], countries: string[], limit = 18) {
     if (await aggregationRepository.ready()) return (await aggregationRepository.mediaRows<MovieRow>('movie', {preferredThemes:themes,preferredCountries:countries}, limit)).map(movie);

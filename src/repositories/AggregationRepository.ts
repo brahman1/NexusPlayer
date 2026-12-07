@@ -500,10 +500,11 @@ export class AggregationRepository {
     const ranked = filter.canonicalIds?.slice(0, 200) ?? null;
     if (ranked) { clauses.push(ranked.length ? `c.id IN(${ranked.map(() => '?').join(',')})` : '0'); params.push(...ranked); }
     if (filter.year) { clauses.push('c.release_year=?'); params.push(filter.year); }
-    // Latest first: a year still to come is a title (`Death Race 2050`), not a release. Filtering keeps
+    // Latest first: a year still to come is a title (`Death Race 2050`) or an announcement (`Avatar 5`
+    // · 2027, plot « TBA »), not a release: up to this year only. Filtering keeps
     // the `canonical_kind_recent` index usable, where an expression in ORDER BY would sort every identity.
     const recent = filter.recent || filter.sort === 'recent';
-    if (recent) clauses.push(`(c.release_year IS NULL OR c.release_year<=${new Date().getFullYear() + 1})`);
+    if (recent) clauses.push(`(c.release_year IS NULL OR c.release_year<=${new Date().getFullYear()})`);
     // Added lately, or well rated, by the provider: read from the titles' own rows through their indexes
     // (`CROSS JOIN` keeps that order: from the sources, it read every title of the catalog).
     const own = kind === 'movie' ? 'movies' : 'series';

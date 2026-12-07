@@ -120,15 +120,17 @@ export function inFranchise(candidateKey: string, franchise: Franchise) {
 /**
  * The same film often exists as separate identities per language (`Harry Potter and the Prisoner
  * of Azkaban` / `... et le Prisonnier d'Azkaban`): same release year and same franchise means one
- * title, keep the first (best ranked).
+ * title, keep the first (best ranked). A row never shows the same title twice either, whatever the
+ * years (`Basketball` 2019 and `Basketball` without a year).
  */
 export function distinctTitles<T extends { key: string; year: number | null }>(items: T[]) {
   const seen = new Set<string>();
   return items.filter(item => {
     const franchise = franchisePrefix(item.key)?.prefix ?? item.key;
-    const id = item.year ? `${franchise}\u0000${item.year}` : `\u0000${item.key}`;
-    if (seen.has(id)) return false;
-    seen.add(id);
+    const title = `\u0000${item.key}`;
+    const id = item.year ? `${franchise}\u0000${item.year}` : title;
+    if (seen.has(id) || seen.has(title)) return false;
+    seen.add(id); seen.add(title);
     return true;
   });
 }
