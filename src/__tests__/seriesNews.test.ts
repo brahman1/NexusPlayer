@@ -1,31 +1,17 @@
-import * as migrations from '../storage/migrations';
 import { coordinateDatabaseWrites } from '../storage/databaseWrites';
 import { seriesToReadAgain, syncXtreamCatalog } from '../repositories/XtreamSyncRepository';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { episodesAfter } from '../services/seriesNews';
 import type { XtreamCatalog, XtreamEpisode } from '../services/xtreamClient';
 import { xtreamId } from '../utils/ids';
+import { migrate, openSqlite, sqliteConnection as connection, type Sqlite } from '../testSupport/sqliteConnection';
 
-type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): { changes: number | bigint } } };
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { mkdtempSync, rmSync } = require('node:fs') as { mkdtempSync(prefix: string): string; rmSync(path: string, options: { recursive: boolean; force: boolean }): void };
 const { tmpdir } = require('node:os') as { tmpdir(): string };
 const { join } = require('node:path') as { join(...parts: string[]): string };
-const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: new (path: string, options?: { enableForeignKeyConstraints?: boolean }) => Sqlite };
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-const connection = (db: Sqlite) => ({
-  execAsync: async (sql: string) => db.exec(sql),
-  runAsync: async (sql: string, ...params: unknown[]) => ({ changes: Number(db.prepare(sql).run(...params).changes) }),
-  getAllAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).all(...params),
-  getFirstAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).get(...params) ?? null,
-  prepareAsync: async (sql: string) => { const statement = db.prepare(sql); return { executeAsync: async (...params: unknown[]) => statement.run(...params), finalizeAsync: async () => undefined }; },
-  withTransactionAsync: async (task: () => Promise<void>) => {
-    db.exec('BEGIN');
-    try { await task(); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }
-  },
-  closeAsync: async () => db.close(),
-});
 
 let directory: string;
 let main: Sqlite;
@@ -45,10 +31,10 @@ const news = () => main.prepare('SELECT season, episode, count FROM series_news 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'nexus-news-'));
   const file = join(directory, 'nexus.db');
-  const open = () => new DatabaseSync(file, { enableForeignKeyConstraints: false });
+  const open = () => openSqlite(file);
   main = open();
   main.exec('PRAGMA journal_mode = WAL;');
-  for (let version = 1; version <= migrations.DATABASE_VERSION; version++) main.exec((migrations as unknown as Record<string, string>)[`migrationV${version}`]!);
+  migrate(main);
   mockDatabase = coordinateDatabaseWrites(connection(main) as never, async () => connection(open()) as never);
   main.prepare("INSERT INTO playlists(id, name, source_kind, sync_status, created_at, updated_at) VALUES ('p', 'p', 'xtream', 'ready', 'now', 'now')").run();
 });

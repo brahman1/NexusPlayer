@@ -1,31 +1,18 @@
-import * as migrations from '../storage/migrations';
 import { coordinateDatabaseWrites } from '../storage/databaseWrites';
 import { purgeOrphanRows } from '../storage/orphanRows';
 import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
 import { finishSourceRemovals } from '../repositories/sourceRemoval';
+import { migrate, openSqlite, sqliteConnection as connection, type Sqlite } from '../testSupport/sqliteConnection';
 
-type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): { changes: number | bigint } } };
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { mkdtempSync, rmSync } = require('node:fs') as { mkdtempSync(prefix: string): string; rmSync(path: string, options: { recursive: boolean; force: boolean }): void };
 const { tmpdir } = require('node:os') as { tmpdir(): string };
 const { join } = require('node:path') as { join(...parts: string[]): string };
-const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: new (path: string, options?: { enableForeignKeyConstraints?: boolean }) => Sqlite };
 // Like expo-sqlite's connections (Node's enables foreign keys by default).
 /* eslint-enable @typescript-eslint/no-require-imports */
-const openWithoutForeignKeys = () => new DatabaseSync(file, { enableForeignKeyConstraints: false });
+const openWithoutForeignKeys = () => openSqlite(file);
 
 // The app's connections, on a real SQLite file: each new connection starts with foreign keys off.
-const connection = (db: Sqlite) => ({
-  execAsync: async (sql: string) => db.exec(sql),
-  runAsync: async (sql: string, ...params: unknown[]) => ({ changes: Number(db.prepare(sql).run(...params).changes) }),
-  getAllAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).all(...params),
-  getFirstAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).get(...params) ?? null,
-  withTransactionAsync: async (task: () => Promise<void>) => {
-    db.exec('BEGIN');
-    try { await task(); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }
-  },
-  closeAsync: async () => db.close(),
-});
 
 let directory: string;
 let file: string;
@@ -51,9 +38,9 @@ function seed(db: Sqlite, playlist: string) {
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'nexus-sources-'));
   file = join(directory, 'nexus.db');
-  main = new DatabaseSync(file, { enableForeignKeyConstraints: false });
+  main = openSqlite(file);
   main.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-  for (let version = 1; version <= migrations.DATABASE_VERSION; version++) main.exec((migrations as unknown as Record<string, string>)[`migrationV${version}`]!);
+  migrate(main);
   mockDatabase = coordinateDatabaseWrites(connection(main) as never, async () => connection(openWithoutForeignKeys()) as never);
   // Like the app's batch writer: its own connection, with the main connection's PRAGMAs.
   mockBatchWriter = async () => {

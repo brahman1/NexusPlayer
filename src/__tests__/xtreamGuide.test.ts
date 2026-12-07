@@ -1,31 +1,18 @@
-import * as migrations from '../storage/migrations';
 import { coordinateDatabaseWrites } from '../storage/databaseWrites';
 import { createXmltvStream, parseXmltv } from '../services/xmltvParser';
 import { syncXtreamGuide, syncXtreamGuides } from '../services/xtreamGuide';
 import { guideLoading, subscribeGuideUpdates } from '../services/guideUpdates';
 import { fetch as streamingFetch } from 'expo/fetch';
 import { EpgRepository } from '../repositories/EpgRepository';
+import { migrate, openSqlite, sqliteConnection as connection, type Sqlite } from '../testSupport/sqliteConnection';
 
-type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): { changes: number | bigint } } };
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { mkdtempSync, rmSync } = require('node:fs') as { mkdtempSync(prefix: string): string; rmSync(path: string, options: { recursive: boolean; force: boolean }): void };
 const { tmpdir } = require('node:os') as { tmpdir(): string };
 const { join } = require('node:path') as { join(...parts: string[]): string };
 const { gzipSync } = require('node:zlib') as { gzipSync(input: string): Uint8Array };
-const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: new (path: string, options?: { enableForeignKeyConstraints?: boolean }) => Sqlite };
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-const connection = (db: Sqlite) => ({
-  execAsync: async (sql: string) => db.exec(sql),
-  runAsync: async (sql: string, ...params: unknown[]) => ({ changes: Number(db.prepare(sql).run(...params).changes) }),
-  getAllAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).all(...params),
-  getFirstAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).get(...params) ?? null,
-  withTransactionAsync: async (task: () => Promise<void>) => {
-    db.exec('BEGIN');
-    try { await task(); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }
-  },
-  closeAsync: async () => db.close(),
-});
 
 let directory: string;
 let main: Sqlite;
@@ -54,12 +41,12 @@ const account = { username: 'bench', password: 'bench-local' };
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'nexus-guide-'));
   const file = join(directory, 'nexus.db');
-  main = new DatabaseSync(file);
+  main = openSqlite(file, true);
   main.exec('PRAGMA journal_mode = WAL;');
-  for (let version = 1; version <= migrations.DATABASE_VERSION; version++) main.exec((migrations as unknown as Record<string, string>)[`migrationV${version}`]!);
-  mockDatabase = coordinateDatabaseWrites(connection(main) as never, async () => connection(new DatabaseSync(file)) as never);
+  migrate(main);
+  mockDatabase = coordinateDatabaseWrites(connection(main) as never, async () => connection(openSqlite(file, true)) as never);
   mockBatchWriter = async () => {
-    const writer = connection(new DatabaseSync(file));
+    const writer = connection(openSqlite(file, true));
     return { transaction: (task: (db: unknown) => Promise<void>) => writer.withTransactionAsync(() => task(writer)), close: writer.closeAsync };
   };
   main.exec(`INSERT INTO playlists(id, name, source_kind, endpoint, created_at, updated_at) VALUES ('p', 'Source', 'xtream', 'http://provider.test', '', '');
