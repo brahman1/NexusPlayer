@@ -412,3 +412,44 @@ Presque toutes les lignes réécrites étaient inchangées.
 - Une empreinte calculée en JavaScript a été essayée puis écartée : sur PC, l'actualisation passait de 5,3 s à 7,3 s, et l'import de 1,9 s à 3,8 s.
 - Banc au quart du volume : actualisation de 5,2 s à 2,5 s, et de 286 à 94 appels.
 - op-sqlite n'apporterait presque rien ici.
+
+## Premier import d'une vraie source (2026-12-07)
+
+Même catalogue réel (44 920 chaînes, 132 625 films, 28 712 séries), servi par `scripts/fake-xtream-server.cjs` à un émulateur Android TV neuf (`pm clear`). Durées comptées depuis « Continuer », d'après les jalons `perf:import:*`.
+
+| Étape | Avant (`1416c40`) | Index à côté (`f470139`) |
+|---|---|---|
+| Live regardable | 29 s | 27 s |
+| Catalogue enregistré | 3 min 03 | 2 min 59 |
+| Classement terminé (films et séries par catégorie) | 11 min 50 (528 s) | **8 min 29** (330 s) |
+| Recherche par mots prête | 11 min 50 | **10 min 44** |
+
+Le Live était déjà regardable en moins de 30 s : l'objectif « Live en 90 s » est tenu. Le premier import est dominé par le classement.
+
+**Ce qui a changé :**
+- Le classement n'écrit plus l'index de mots lot par lot. Chaque lot dispersait ses écritures dans tout l'index, et chaque validation réécrivait des pages partout.
+- L'index est reconstruit une fois le classement fini, dans des tables à part, puis échangé d'un coup avec l'ancien.
+  - Les mots sont insérés dans l'ordre de l'index, par groupes de 50 000.
+  - Pendant la reconstruction, la recherche lit l'ancien index. S'il est vide (premier import), elle lit l'ancien balayage.
+- Cette reconstruction est choisie au premier import, ou quand un passage apporte au moins 20 000 titres nouveaux pour un index pas plus de 4 fois plus grand. Sinon, l'index reste mis à jour lot par lot (actualisations).
+- Les titres modifiés pendant la reconstruction (détails des films) sont repris dans la transaction de l'échange. Une première version recommençait la reconstruction à chaque détail reçu et ne finissait jamais sur appareil.
+
+**Reconstruction sur l'émulateur** (124 903 titres, 135 s, une tentative, 42 titres repris) :
+- préparation des mots : 113 s ;
+- écriture dans l'ordre de l'index : 15 s ;
+- échange : 7 s.
+
+**Profil PC sur une copie de la vraie base** :
+- classement de 164 s à 87 s, puis 93 s mesurés pendant une compilation Android ;
+- reconstruction en 17 s : préparation 12,8 s, écriture 4,4 s, échange 0,24 s ;
+- index identique à l'ancien chemin : 1 206 979 mots et 125 511 titres, aucune différence (`EXCEPT` dans les deux sens) ;
+- fichier plus gros de 124 Mo : la table de préparation laisse 137 Mo de pages libres, réutilisées par les écritures suivantes. Les pages occupées baissent de 14 Mo.
+
+**Reste à gagner :**
+- La préparation des mots coûte 9 fois plus sur l'émulateur que sur PC. Elle relit chaque source et extrait le nom et la langue de son JSON brut, puis découpe les mots en JavaScript.
+  - Pistes : lire ces champs dans une colonne allégée (catalogue allégé), ou garder les mots calculés pendant le classement.
+- Le classement lui-même (330 s sur l'émulateur) :
+  - lecture des entrées : 59 s ;
+  - aller-retour avec le worker : 62 s ;
+  - normalisation : 36 s ;
+  - écritures : 94 s (titres 29 s, sources 31 s, genres 35 s).
