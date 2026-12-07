@@ -283,6 +283,42 @@ type AssignmentOp = { type: 'delete'; keepTmdb: boolean } | { type: 'explicit'; 
 const byIndexOrder = (a: CanonicalRow, b: CanonicalRow) => a.release_year === b.release_year ? a.rid - b.rid
   : a.release_year === null ? -1 : b.release_year === null ? 1 : a.release_year - b.release_year;
 
+/** Copies preferred by the user (`prioritize`), which a pass does not wait for: their priority orders the sources. */
+let preferredCopies = 0;
+
+/**
+ * Genres of the sources of identities created by this pass, in the order SQLite reads them back
+ * (`aggregation_by_canonical`: new sources by insertion order, each source's genres in order, first
+ * occurrence kept as `SELECT DISTINCT` does). Such an identity's genres are written from memory instead
+ * of reading every copy's normalized JSON again: a title found in 30 folders read 30 rows of 2 KB at
+ * each new copy (34 s of a 331 s first import on an Android TV emulator). Only that read is replaced:
+ * deletions, other genres (by hand, TMDB, the provider's details) and `other` go through the same
+ * statements. An identity goes back to SQLite for good when one of its sources is not in memory in
+ * SQLite's order: a source that existed before the pass, or an M3U entry (which writes sources itself).
+ * Every identity does once a copy is preferred meanwhile (`prioritize`): SQLite reads that copy last.
+ */
+export class PassGenres {
+  private readonly epoch = preferredCopies;
+  private readonly created = new Set<string>();
+  private readonly elsewhere = new Set<string>();
+  private readonly genres = new Map<string, Set<string>>();
+  create(id: string) { this.created.add(id); }
+  leave(id: string) { this.elsewhere.add(id); this.genres.delete(id); }
+  add(id: string, genres: readonly unknown[]) {
+    if (!this.created.has(id) || this.elsewhere.has(id)) return;
+    // json_each returns other JSON values as other SQL types: left to SQLite.
+    if (!genres.every(genre => typeof genre === 'string')) { this.leave(id); return; }
+    const known = this.genres.get(id) ?? new Set<string>();
+    for (const genre of genres as readonly string[]) known.add(genre);
+    this.genres.set(id, known);
+  }
+  /** The identity's genres, or null when SQLite must read its sources. */
+  of(id: string): ReadonlySet<string> | null {
+    if (preferredCopies !== this.epoch) return null;
+    return this.created.has(id) && !this.elsewhere.has(id) ? this.genres.get(id) ?? new Set() : null;
+  }
+}
+
 /**
  * Writes of one rebuild batch, deferred and flushed as a few multi-row statements.
  * Every read made while rows are pending sees the same state as immediate writes:
@@ -315,7 +351,8 @@ class AggregationBatch {
   // One timestamp per batch transaction: per-row dates cost more than they tell on TV devices.
   private readonly now = new Date().toISOString();
   /** `anyUnavailable`: whether any source was unavailable when the rebuild started (see `rebuildBatches`). */
-  constructor(private readonly db: DB, private readonly stages: Record<string, number> = {}, private readonly anyUnavailable = true) {}
+  constructor(private readonly db: DB, private readonly stages: Record<string, number> = {}, private readonly anyUnavailable = true,
+    private readonly passGenres: PassGenres | null = null) {}
   private time(stage: string, startedAt: number) { this.stages[stage] = (this.stages[stage] ?? 0) + Date.now() - startedAt; }
 
   async prefetch(lookups: readonly { kind: string; key: string; ref: string | null }[], ids: readonly string[]) {
@@ -375,6 +412,7 @@ class AggregationBatch {
   async canonical(id: string, value: NormalizedContent, parent: string | null, verified: ReadonlySet<string>) {
     this.searchIds.add(id);
     const before = await this.row(id);
+    if (!before) this.passGenres?.create(id);
     if (before && verified.has(id)) keepVerifiedFields(value, before.metadata_json);
     const now = this.now, json = JSON.stringify(value), pending = this.canonicals.get(id);
     // First write of a cycle keeps kind/created_at (INSERT), later writes only change UPDATE columns.
@@ -392,10 +430,14 @@ class AggregationBatch {
     return json;
   }
   identify(id: string) { this.identified.add(id); }
-  async source(values: Bind[], previousCanonical: string | null) {
+  /** `genres`: those serialized in the source's normalized JSON (`values[9]`). */
+  async source(values: Bind[], previousCanonical: string | null, genres: readonly unknown[] = []) {
     const [id, playlist] = values as [string, string], canonical = values[7] as string;
     this.searchIds.add(canonical);
     if (previousCanonical) this.searchIds.add(previousCanonical);
+    // A source that existed before the pass, or an M3U entry, is not in the identity's genres in memory.
+    if (previousCanonical || values[2] === 'channel') { this.passGenres?.leave(canonical); if (previousCanonical) this.passGenres?.leave(previousCanonical); }
+    else this.passGenres?.add(canonical, genres);
     if (previousCanonical && previousCanonical !== canonical && this.assignments.get(previousCanonical)?.some(op => op.type === 'sources')) await this.flush();
     this.sources.push([...values, 1]);
     this.dirtySources.set(id, { canonical_id: canonical, playlist_id: playlist });
@@ -445,7 +487,11 @@ class AggregationBatch {
       }
       await runValues(this.db, 'INSERT OR IGNORE INTO canonical_assignments(canonical_id,category_id,origin,confidence) VALUES',
         ops.flatMap(([id, op]) => op.type === 'explicit' ? [...new Set(op.genres)].map(genre => [id, genre, op.origin, op.confidence]) : []));
-      await runValues(this.db, 'WITH t(cid,origin,confidence) AS (VALUES', ops.flatMap(([id, op]) => op.type === 'sources' ? [[id, op.origin, op.confidence]] : []),
+      const sourced = ops.flatMap(([id, op]) => op.type === 'sources' ? [{ id, op, genres: this.passGenres?.of(id) ?? null }] : []);
+      // Same rows in the same order as the statement below, which reads every available copy.
+      if (sourced.length && sourced.every(entry => entry.genres)) await runValues(this.db, 'INSERT OR IGNORE INTO canonical_assignments(canonical_id,category_id,origin,confidence) VALUES',
+        sourced.flatMap(({ id, op, genres }) => [...genres!].map(genre => [id, genre, op.origin, op.confidence])));
+      else await runValues(this.db, 'WITH t(cid,origin,confidence) AS (VALUES', sourced.map(({ id, op }) => [id, op.origin, op.confidence]),
         `) INSERT OR IGNORE INTO canonical_assignments(canonical_id,category_id,origin,confidence)
         SELECT DISTINCT t.cid,j.value,t.origin,t.confidence FROM t JOIN aggregation_sources s ON s.canonical_id=t.cid AND s.available=1,json_each(s.normalized_json,'$.genres') j`);
       // A copy classified elsewhere (`PT/BR - TERROR`) classifies the whole identity: drop `other`.
@@ -728,6 +774,8 @@ export class AggregationRepository {
     // now (a first import), no copy can be one at a new address. Read from the narrow canonical index.
     const anyUnavailable = Boolean(await db.getFirstAsync('SELECT 1 AS found FROM aggregation_sources INDEXED BY aggregation_by_canonical WHERE available=0 LIMIT 1'));
     const searchDeferral = await deferredSearchIndex(db);
+    const passGenres = new PassGenres();
+    let searchMarked = false;
     // Reads, parsing and worker normalization of a page: pure with respect to the batch being
     // written, so the next page is prepared while the current one is persisted.
     const prepare = async (from: string) => {
@@ -775,6 +823,25 @@ export class AggregationRepository {
       next = prepare(rows.at(-1)!.page_key);
       // Settled later by `await next`; a write failure must not leave it unhandled meanwhile.
       next.catch(() => undefined);
+      // A page of unchanged sources writes nothing when none can be restored: no transaction (the 80 pages
+      // of channels a first import's earlier pass already classified waited 0.9 s each behind the guide).
+      // Its cursor is saved with the next written page; an interrupted pass reads it again.
+      if (!anyUnavailable && unchanged.every(Boolean)) {
+        metrics.unchanged += raws.length;
+        // Marked as a written page does it: only while the catalog has not changed, else the pass starts again.
+        if (searchDeferral && !searchMarked) {
+          await writer.transaction(async tx => {
+            if (await revision(tx) !== batchRevision) throw new Error('Catalog changed during aggregation');
+            await markSearchIndexStale(tx, searchDeferral === 'readable');
+          });
+          searchMarked = true;
+        }
+        cursor = rows.at(-1)!.page_key;
+        const skippedAt = Date.now();
+        await pause();
+        metrics.stages.yield = (metrics.stages.yield ?? 0) + Date.now() - skippedAt;
+        continue;
+      }
       const persist = async (tx: DB) => {
         if (await revision(tx) !== batchRevision) {
           await tx.runAsync("UPDATE aggregation_jobs SET cursor='',status='pending' WHERE id=1");
@@ -789,8 +856,9 @@ export class AggregationRepository {
         const verified = new Set((await tx.getAllAsync<{ id: string }>("SELECT id FROM canonical_contents WHERE status='verified'")).map(r => r.id));
         const overrides = new Map((await tx.getAllAsync<{ canonical_id: string; value_json: string }>('SELECT canonical_id,value_json FROM canonical_overrides')).map(r => [r.canonical_id, r.value_json]));
         // Includes the ids M3U entries materialize to, so progress is copied only when it exists.
-        const progressIds = raws.flatMap(raw => [raw.legacyId, ...raw.legacyKind === 'channel' ? ['movie', 'series', 'episode'].map(kind => `m3u-${kind}:${raw.legacyId}`) : []]);
-        const progressKeys = new Set((await tx.getAllAsync<{ media_id: string; media_kind: string }>(`SELECT media_id,media_kind FROM watch_progress WHERE media_id IN(${progressIds.map(()=>'?').join(',')})`, ...progressIds)).map(r => `${r.media_kind}:${r.media_id}`));
+        // Only changed rows read it.
+        const progressIds = raws.flatMap((raw, i) => unchanged[i] ? [] : [raw.legacyId, ...raw.legacyKind === 'channel' ? ['movie', 'series', 'episode'].map(kind => `m3u-${kind}:${raw.legacyId}`) : []]);
+        const progressKeys = new Set(progressIds.length ? (await tx.getAllAsync<{ media_id: string; media_kind: string }>(`SELECT media_id,media_kind FROM watch_progress WHERE media_id IN(${progressIds.map(()=>'?').join(',')})`, ...progressIds)).map(r => `${r.media_kind}:${r.media_id}`) : []);
         metrics.stages.batchLookups = (metrics.stages.batchLookups ?? 0) + Date.now() - lookupAt;
         // Directory references are pure, so every identity lookup key is known before any
         // write: candidates and likely identities are read once for the whole batch.
@@ -817,9 +885,11 @@ export class AggregationRepository {
           if (value.kind === 'live' && value.metadata.placeholder) value.genres = ['placeholder'];
           else if (value.kind === 'live' && value.metadata.separator && !reference && !raw.tvgId) value.genres = ['separator'];
           lookups.push({ kind: value.kind, key: value.key, ref: providerRef(value) });
-          ids.push(`canonical:${raw.sourceId}`, `canonical-split:${raw.sourceId}`, ...previous ? [previous.canonical_id] : []);
+          // A split identity is only looked up for a channel the user separated (below).
+          const separate = raw.legacyKind === 'channel' && legacyCorrections[correctionKey(raw.playlistId, raw.legacyId)]?.separate;
+          ids.push(`canonical:${raw.sourceId}`, ...separate ? [`canonical-split:${raw.sourceId}`] : [], ...previous ? [previous.canonical_id] : []);
         }
-        const batch = new AggregationBatch(tx, metrics.stages, anyUnavailable);
+        const batch = new AggregationBatch(tx, metrics.stages, anyUnavailable, passGenres);
         const prefetchAt = Date.now();
         metrics.stages.references = (metrics.stages.references ?? 0) + prefetchAt - referencesAt;
         await batch.prefetch(lookups, ids);
@@ -920,8 +990,10 @@ export class AggregationRepository {
           const legacy = await materializeM3u(tx, raw, value, canonicalId, parent);
           // Its series source carries the episode's language and quality: the series' index words follow.
           if (raw.legacyKind === 'channel' && value.kind === 'episode' && parent) batch.searchIds.add(parent);
+          // materializeM3u wrote the series source of its parent itself.
+          if (raw.legacyKind === 'channel' && parent) passGenres.leave(parent);
           await batch.source([raw.sourceId, raw.playlistId, raw.legacyKind, raw.legacyId, legacy.kind, legacy.id, raw.providerId, canonicalId,
-            rawJsons[i]!, valueJson, JSON.stringify(decision), fingerprint, value.language], previousCanonical);
+            rawJsons[i]!, valueJson, JSON.stringify(decision), fingerprint, value.language], previousCanonical, value.genres);
           batch.assign(canonicalId, { type: 'delete', keepTmdb: !override?.genres });
           // Genres of every available source of this identity, read and written in one statement.
           if (override?.genres) batch.assign(canonicalId, { type: 'explicit', genres: override.genres, origin: 'user', confidence: raw.genre ? 90 : 60 });
@@ -948,7 +1020,8 @@ export class AggregationRepository {
         else await refreshSearchTerms(tx, batch.searchIds);
         metrics.stages.searchTerms = (metrics.stages.searchTerms ?? 0) + Date.now() - termsAt;
         const closeAt = Date.now();
-        const restored = await tx.runAsync(`UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId));
+        // Without any unavailable source when the pass started, none can be restored (see `anyUnavailable`).
+        const restored = anyUnavailable ? await tx.runAsync(`UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId)) : { changes: 0 };
         await tx.runAsync('UPDATE aggregation_bulk SET active=0 WHERE id=1');
         if (metrics.processed > processedBefore || restored.changes > 0) await tx.runAsync('UPDATE aggregation_presentation_clock SET value=value+1');
         // The live catalog keeps its snapshot while only movies and series change.
@@ -958,8 +1031,13 @@ export class AggregationRepository {
         metrics.stages.batchClose = (metrics.stages.batchClose ?? 0) + Date.now() - closeAt;
       };
       const indexAt = Date.now();
-      await writer.transaction(persist);
-      metrics.stages.indexation = (metrics.stages.indexation ?? 0) + Date.now() - indexAt;
+      let bodyAt = 0, bodyDone = 0;
+      await writer.transaction(async tx => { bodyAt = Date.now(); await persist(tx); bodyDone = Date.now(); });
+      const indexed = Date.now();
+      metrics.stages.indexation = (metrics.stages.indexation ?? 0) + indexed - indexAt;
+      // Waits for the write queue and `BEGIN`, then `COMMIT`: neither is in the batch's own stages.
+      metrics.stages.queue = (metrics.stages.queue ?? 0) + bodyAt - indexAt;
+      metrics.stages.commit = (metrics.stages.commit ?? 0) + indexed - bodyDone;
       cursor = rows.at(-1)!.page_key;
       const yieldAt = Date.now();
       await pause();
@@ -1218,6 +1296,7 @@ export class AggregationRepository {
     return [...found.values()].map(row => ({ ...row, favorite: favorites.has(row.canonical) ? 1 : 0, watched: watched.has(row.canonical) ? 1 : 0 }));
   }
   async prioritize(sourceId: string) {
+    preferredCopies++;
     const db = await getDatabase();
     await db.runAsync(`UPDATE aggregation_sources SET priority=CASE WHEN id=? THEN 100 ELSE 0 END WHERE canonical_id=(SELECT canonical_id FROM aggregation_sources WHERE id=?)`, sourceId, sourceId);
     const series=await db.getFirstAsync<{canonical_id:string;playlist_id:string}>(`SELECT s.canonical_id,s.playlist_id FROM aggregation_sources s JOIN canonical_contents c ON c.id=s.canonical_id WHERE s.id=? AND c.kind='series'`,sourceId);
