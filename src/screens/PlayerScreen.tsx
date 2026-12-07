@@ -31,7 +31,7 @@ import { useCatalogPlaybackAccess } from '../hooks/useCatalogPlaybackAccess';
 import { ChannelNumberEntry, LiveChannelPanel, LiveZapBanner } from '../components/LiveZapping';
 import { CHANNEL_NUMBER_SETTLE_MS, typeChannelDigit } from '../services/channelNumberEntry';
 import { emptyWatchTrail, followWatchTrail, type WatchTrail } from '../services/channelRecall';
-import { zapNeighbour, zapScope } from '../services/liveSchedule';
+import { keptZapScope, zapNeighbour, type ZapOrigin } from '../services/liveSchedule';
 import { ZapBurst } from '../services/zapBurst';
 import { CopyNotice } from '../components/CopyNotice';
 import { LiveFailurePanel } from '../components/LiveFailurePanel';
@@ -340,7 +340,12 @@ export function PlayerScreen() {
   // The channel watched before, for the recall gesture: the exact version that played comes back.
   const followed = currentStation && channel ? followWatchTrail(trail, { channelId: channel.id, versions: currentStation.variants.map((variant) => variant.id), name: currentStation.name }) : trail;
   if (followed !== trail) setTrail(followed);
-  const zapping = useMemo(() => currentStation && liveStations?.length ? zapScope(liveStations, currentStation) : null, [currentStation, liveStations]);
+  // The list zapping started from stays the list for the whole run: TFX stays after TF1 as the provider
+  // lists them, wherever else TFX is filed. A channel outside it (a related one, a search) starts a new one.
+  const [zapOrigin, setZapOrigin] = useState<ZapOrigin | null>(null);
+  const kept = useMemo(() => currentStation && channel && liveStations?.length ? keptZapScope(liveStations, zapOrigin, currentStation, channel.id) : null, [channel, currentStation, liveStations, zapOrigin]);
+  if (kept && (kept.origin.station !== zapOrigin?.station || kept.origin.channel !== zapOrigin.channel)) setZapOrigin(kept.origin);
+  const zapping = kept?.scope ?? null;
   const zapStations = useMemo(() => zapping?.stations ?? [], [zapping]);
   const tuneTo = useCallback((id: string) => {
     const request = ++zapRequest.current;

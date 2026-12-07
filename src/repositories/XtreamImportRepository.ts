@@ -3,7 +3,7 @@ import { providerPayloadConflict, providerPayloadHead, serializeProviderPayload 
 import { insertRows } from '../storage/preparedStatements';
 import { translate } from '../i18n';
 import { xtreamId } from '../utils/ids';
-import { deduplicateXtreamCatalog, type XtreamCatalog, type XtreamSection, type XtreamSectionCatalog, xtreamArtwork, xtreamRating, xtreamTimestamp } from '../services/xtreamClient';
+import { deduplicateXtreamCatalog, type XtreamCatalog, type XtreamSection, type XtreamSectionCatalog, xtreamArtwork, xtreamProviderOrder, xtreamRating, xtreamTimestamp } from '../services/xtreamClient';
 import { categoryDisplayName, categorySortKey, channelDisplayName, inferChannelMetadata, mediaDisplayName, naturalSortKey } from '../services/channelPresentation';
 
 type DB=Awaited<ReturnType<typeof getDatabase>>;
@@ -39,10 +39,10 @@ async function persistSection<S extends XtreamSection>(database: DB, playlistId:
     const id = xtreamId(payloadKind, payloadKind === 'channel' ? `${playlistId}:live:${provider}` : `${playlistId}:${provider}`);
     return [playlistId, payloadKind, id, serializeProviderPayload((item as unknown as { rawPayload?: unknown }).rawPayload ?? item)];
   }, providerPayloadConflict);
-  if (section === 'live') await insertRows(database, 'INSERT INTO channels (id, playlist_id, category_id, name, display_name, sort_name, stream_url, tvg_id, tvg_name, logo_url, language, country)', clean.liveStreams, item => {
+  if (section === 'live') await insertRows(database, 'INSERT INTO channels (id, playlist_id, category_id, name, display_name, sort_name, stream_url, tvg_id, tvg_name, logo_url, language, country, provider_order)', clean.liveStreams.map((item, index) => ({ ...item, order: xtreamProviderOrder(item, index) })), item => {
     const displayName = channelDisplayName(item.name);
     const metadata = inferChannelMetadata(item.name, categoryNames.get(String(item.category_id)) ?? '');
-    return [xtreamId('channel', `${playlistId}:live:${item.stream_id}`), playlistId, categoryIds.get(String(item.category_id)) ?? null, item.name, displayName, naturalSortKey(displayName), `xtream://live/${item.stream_id}.${item.container_extension || 'ts'}`, item.epg_channel_id || null, item.name, item.stream_icon || null, metadata.language, metadata.country];
+    return [xtreamId('channel', `${playlistId}:live:${item.stream_id}`), playlistId, categoryIds.get(String(item.category_id)) ?? null, item.name, displayName, naturalSortKey(displayName), `xtream://live/${item.stream_id}.${item.container_extension || 'ts'}`, item.epg_channel_id || null, item.name, item.stream_icon || null, metadata.language, metadata.country, item.order];
   });
   if (section === 'vod') await insertRows(database, 'INSERT INTO movies (id, playlist_id, category_id, name, display_name, sort_name, stream_url, poster_url, plot, release_year, external_id, genre, rating, backdrop_url, added_at)', clean.vodStreams, item => {
     const displayName = mediaDisplayName(item.name);

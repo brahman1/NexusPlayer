@@ -39,27 +39,55 @@ export function laneLayout(slot: { startsAt: string; endsAt: string }, windowSta
 
 /**
  * The channels a remote steps through with up and down while watching: the user's favorites when
- * watching one of them, otherwise the provider folder of the channel (as in the source's own list),
- * otherwise the whole list. It wraps around at both ends.
+ * watching one of them, otherwise the provider folder of the stream playing, in the provider's own
+ * order (as in the source's list: TF1 before TFX), otherwise the whole list. It wraps around at both
+ * ends. The player keeps the list of the channel zapping started from: see `PlayerScreen`.
  */
 export type ZapScope = { kind: 'favorites' | 'folder' | 'all'; folder?: string; stations: LiveStation[] };
 
-export function zapScope(stations: LiveStation[], current: LiveStation): ZapScope {
+export function zapScope(stations: LiveStation[], current: LiveStation, playingId?: string): ZapScope {
   if (current.isFavorite) {
     const favorites = stations.filter((station) => station.isFavorite);
     if (favorites.length > 1) return { kind: 'favorites', stations: favorites };
   }
-  const folder = current.variants[0]?.categoryName;
-  if (folder) {
-    const playlist = current.variants[0]!.playlistId;
-    const siblings = stations.filter((station) => station.variants.some((variant) => variant.categoryName === folder && variant.playlistId === playlist));
-    if (siblings.length > 1) return { kind: 'folder', folder, stations: siblings };
+  // A channel grouped from several folders zaps through the folder of the stream playing.
+  const playing = current.variants.find((variant) => variant.id === playingId) ?? current.variants[0];
+  const folder = playing?.categoryName;
+  if (playing && folder) {
+    const siblings = stations.flatMap((station, index) => {
+      let order = Number.MAX_SAFE_INTEGER;
+      let found = false;
+      for (const variant of station.variants) {
+        if (variant.categoryName !== folder || variant.playlistId !== playing.playlistId) continue;
+        found = true;
+        if (variant.providerOrder && variant.providerOrder < order) order = variant.providerOrder;
+      }
+      return found ? [{ station, order, index }] : [];
+    });
+    // The provider's order where it is known; channels without one keep the catalog's order, after.
+    siblings.sort((a, b) => a.order - b.order || a.index - b.index);
+    if (siblings.length > 1) return { kind: 'folder', folder, stations: siblings.map((entry) => entry.station) };
   }
   return { kind: 'all', stations };
 }
 
-export function zapList(stations: LiveStation[], current: LiveStation): LiveStation[] {
-  return zapScope(stations, current).stations;
+/** The channel a run of zapping started from, and the stream it was playing. */
+export type ZapOrigin = { station: string; channel: string };
+
+/**
+ * The list a run of zapping goes through: the one it started from, as long as the channel watched is
+ * in it (TFX stays after TF1, wherever else TFX is filed); else the list of the channel watched, which
+ * starts a new run (a related channel, one found by search).
+ */
+export function keptZapScope(stations: LiveStation[], origin: ZapOrigin | null, current: LiveStation, playingId: string): { scope: ZapScope; origin: ZapOrigin } {
+  const start = origin ? stations.find((station) => station.id === origin.station) : undefined;
+  const kept = origin && start ? zapScope(stations, start, origin.channel) : null;
+  if (origin && kept?.stations.some((station) => station.id === current.id)) return { scope: kept, origin };
+  return { scope: zapScope(stations, current, playingId), origin: { station: current.id, channel: playingId } };
+}
+
+export function zapList(stations: LiveStation[], current: LiveStation, playingId?: string): LiveStation[] {
+  return zapScope(stations, current, playingId).stations;
 }
 
 export function zapNeighbour(list: LiveStation[], currentId: string, step: number): LiveStation | null {

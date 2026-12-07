@@ -2,13 +2,13 @@ import { episodesAfter, SERIES_NEWS_DAYS, type EpisodeNumber } from '../services
 import { getDatabase } from '../storage/database';
 import { providerPayloadSql, serializeProviderPayload } from './AggregationRepository';
 import { withPreparedStatements } from '../storage/preparedStatements';
-import { deduplicateXtreamCatalog, type XtreamCatalog, type XtreamEpisode, xtreamArtwork, xtreamRating, xtreamTimestamp } from '../services/xtreamClient';
+import { deduplicateXtreamCatalog, type XtreamCatalog, type XtreamEpisode, xtreamArtwork, xtreamProviderOrder, xtreamRating, xtreamTimestamp } from '../services/xtreamClient';
 import { createEntitySyncReport, type SyncEntity, type XtreamSyncReport } from '../services/xtreamSync';
 import { categoryDisplayName, categorySortKey, channelDisplayName, episodeDisplayName, inferChannelMetadata, mediaDisplayName, naturalSortKey } from '../services/channelPresentation';
 import { stableId, xtreamId } from '../utils/ids';
 
 type CategoryRecord = SyncEntity & { name: string; kind: 'live' | 'movie' | 'series'; position: number };
-type ChannelRecord = SyncEntity & { categoryId: string | null; name: string; marker: string; tvgId: string | null; logoUrl: string | null };
+type ChannelRecord = SyncEntity & { categoryId: string | null; name: string; marker: string; tvgId: string | null; logoUrl: string | null; order: number };
 type MovieRecord = SyncEntity & { categoryId: string | null; name: string; marker: string; posterUrl: string | null; plot: string | null; releaseYear: number | null; externalId: string; genre: string | null; rating: number | null; backdropUrl: string | null; addedAt: string | null };
 type SeriesRecord = SyncEntity & { categoryId: string | null; name: string; posterUrl: string | null; plot: string | null; externalId: string; genre: string | null; rating: number | null; backdropUrl: string | null; releaseYear: number | null; addedAt: string | null };
 type EpisodeRecord = SyncEntity & { seriesId: string; season: number; episode: number; name: string; marker: string; duration: number | null };
@@ -53,12 +53,13 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
   addCategories(clean.seriesCategories, 'series');
   const categoryNames = new Map(categories.map((item) => [item.id, item.name]));
 
-  const channels: ChannelRecord[] = clean.liveStreams.map((item) => {
+  const channels: ChannelRecord[] = clean.liveStreams.map((item, index) => {
     const categoryId = categoryIds.get(`live:${item.category_id}`) ?? null;
     const marker = `xtream://live/${item.stream_id}.${item.container_extension || 'ts'}`;
     const tvgId = item.epg_channel_id || null;
     const logoUrl = item.stream_icon || null;
-    return { id: xtreamId('channel', `${playlistId}:live:${item.stream_id}`), categoryId, name: item.name, marker, tvgId, logoUrl, signature: signature(categoryId, item.name, marker, tvgId, item.name, logoUrl) };
+    const order = xtreamProviderOrder(item, index);
+    return { id: xtreamId('channel', `${playlistId}:live:${item.stream_id}`), categoryId, name: item.name, marker, tvgId, logoUrl, order, signature: signature(categoryId, item.name, marker, tvgId, item.name, logoUrl, order) };
   });
   const movies: MovieRecord[] = clean.vodStreams.map((item) => {
     const categoryId = categoryIds.get(`movie:${item.category_id}`) ?? null;
@@ -119,7 +120,7 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
 
   const write = async (database: Awaited<ReturnType<typeof getDatabase>>) => withPreparedStatements(database, [
     `INSERT INTO categories (id, playlist_id, name, display_name, sort_name, kind, position) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, kind=excluded.kind, position=excluded.position`,
-    `INSERT INTO channels (id, playlist_id, category_id, name, display_name, sort_name, stream_url, tvg_id, tvg_name, logo_url, language, country) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, tvg_id=excluded.tvg_id, tvg_name=excluded.tvg_name, logo_url=excluded.logo_url, language=excluded.language, country=excluded.country`,
+    `INSERT INTO channels (id, playlist_id, category_id, name, display_name, sort_name, stream_url, tvg_id, tvg_name, logo_url, language, country, provider_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, tvg_id=excluded.tvg_id, tvg_name=excluded.tvg_name, logo_url=excluded.logo_url, language=excluded.language, country=excluded.country, provider_order=excluded.provider_order`,
     // Details the list leaves out keep what was read from the movie's own page.
     `INSERT INTO movies (id, playlist_id, category_id, name, display_name, sort_name, stream_url, poster_url, plot, release_year, external_id, genre, rating, backdrop_url, added_at, list_signature) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, poster_url=excluded.poster_url, plot=COALESCE(excluded.plot, movies.plot), release_year=COALESCE(excluded.release_year, movies.release_year), external_id=excluded.external_id, genre=COALESCE(excluded.genre, movies.genre), rating=COALESCE(excluded.rating, movies.rating), backdrop_url=COALESCE(excluded.backdrop_url, movies.backdrop_url), added_at=excluded.added_at, list_signature=excluded.list_signature`,
     `INSERT INTO series (id, playlist_id, category_id, name, display_name, sort_name, poster_url, plot, external_id, genre, rating, backdrop_url, release_year, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, poster_url=excluded.poster_url, plot=excluded.plot, external_id=excluded.external_id, genre=excluded.genre, rating=excluded.rating, backdrop_url=excluded.backdrop_url, release_year=excluded.release_year, added_at=excluded.added_at`,
@@ -138,7 +139,7 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
         const displayName = channelDisplayName(item.name);
         const rawCategory = item.categoryId ? categoryNames.get(item.categoryId) ?? '' : '';
         const metadata = inferChannelMetadata(item.name, rawCategory);
-        await statements[1]!.executeAsync(item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.marker, item.tvgId, item.name, item.logoUrl, metadata.language, metadata.country);
+        await statements[1]!.executeAsync(item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.marker, item.tvgId, item.name, item.logoUrl, metadata.language, metadata.country, item.order);
       }
       for (const item of movies) {
         const displayName = mediaDisplayName(item.name);

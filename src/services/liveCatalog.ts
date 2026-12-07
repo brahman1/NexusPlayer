@@ -7,6 +7,8 @@ export type LiveRecord = {
   name: string; tvgId: string | null; tvgName: string | null; logoUrl: string | null;
   country: string | null; language: string | null; isFavorite: boolean; lastWatchedAt: string | null;
   sourceKind?: string;
+  /** The channel's place in the provider's own list (Xtream `num`, M3U line), when known. */
+  providerOrder?: number | null;
 };
 export type CatalogEvidence = { origin: 'personal' | 'directory' | 'name' | 'folder' | 'import' | 'unknown'; confidence: 'strong' | 'hint' | 'unknown' };
 export type LiveVariant = LiveRecord & { quality: ContentQuality | null; displayName: string; searchText: string;
@@ -74,7 +76,7 @@ type DerivedChannel = { inputs: unknown[]; correction: string; variant: LiveVari
  * derives the channels whose row or personal correction changed.
  */
 export type LiveCatalogMemo = Map<string, DerivedChannel>;
-const RECORD_INPUTS = ['playlistId', 'sourceName', 'sourceKind', 'categoryName', 'name', 'tvgId', 'tvgName', 'logoUrl', 'country', 'language', 'isFavorite', 'lastWatchedAt'] as const;
+const RECORD_INPUTS = ['playlistId', 'sourceName', 'sourceKind', 'categoryName', 'name', 'tvgId', 'tvgName', 'logoUrl', 'country', 'language', 'isFavorite', 'lastWatchedAt', 'providerOrder'] as const;
 
 // Called for every channel of every build: no closure, no destructuring (each one costs a helper
 // call once compiled for the TV, millions of them on a large catalog).

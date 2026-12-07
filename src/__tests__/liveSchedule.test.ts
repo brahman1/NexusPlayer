@@ -1,5 +1,5 @@
 import { buildLiveCatalog, type LiveRecord, type LiveStation } from '../services/liveCatalog';
-import { laneLayout, tonightProgrammes, tonightWindow, zapList, zapNeighbour, zapScope } from '../services/liveSchedule';
+import { keptZapScope, laneLayout, tonightProgrammes, tonightWindow, zapList, zapNeighbour, zapScope } from '../services/liveSchedule';
 
 const row = (id: string, name: string, categoryName = 'FR', extra: Partial<LiveRecord> = {}): LiveRecord => ({ id, name, playlistId: 's', sourceName: '', categoryName, tvgId: null, tvgName: null, logoUrl: null, language: null, country: null, isFavorite: false, lastWatchedAt: null, ...extra });
 const byName = (stations: LiveStation[], name: string) => stations.find((station) => station.name.startsWith(name))!;
@@ -66,6 +66,45 @@ describe('zapping', () => {
     const scope = zapScope(stations, byName(stations, 'Delta'));
     expect(scope).toMatchObject({ kind: 'folder', folder: 'Info' });
     expect(scope.stations.map((station) => station.name).sort()).toEqual(['Delta', 'Gamma']);
+  });
+  it('follows the provider order of the folder, not the alphabet', () => {
+    const french = buildLiveCatalog([
+      row('tfx', 'TFX', 'FR| TNT', { providerOrder: 11 }), row('tf1', 'TF1', 'FR| TNT', { providerOrder: 1 }),
+      row('f2', 'France 2', 'FR| TNT', { providerOrder: 2 }), row('arte', 'Arte', 'FR| TNT'), row('tmc', 'TMC', 'FR| TNT', { providerOrder: 10 }),
+    ]);
+    expect(zapList(french, byName(french, 'TF1')).map((station) => station.name)).toEqual(['TF1', 'France 2', 'TMC', 'TFX', 'Arte']);
+  });
+  it('zaps through the folder of the stream playing, when a channel is in several', () => {
+    const [sport, tnt, ...others] = [
+      row('tf1-sport', 'TF1', 'Sport', { providerOrder: 40 }), row('tf1', 'TF1', 'FR| TNT', { providerOrder: 1 }),
+      row('f2', 'France 2', 'FR| TNT', { providerOrder: 2 }), row('eq', 'L’Équipe', 'Sport', { providerOrder: 41 }),
+    ].map((record) => buildLiveCatalog([record])[0]!);
+    // One channel, two streams: as aggregation groups them.
+    const tf1 = { ...tnt!, variants: [...sport!.variants, ...tnt!.variants] };
+    const catalog = [tf1, ...others];
+    expect(zapScope(catalog, tf1, 'tf1')).toMatchObject({ kind: 'folder', folder: 'FR| TNT' });
+    expect(zapScope(catalog, tf1, 'tf1-sport')).toMatchObject({ kind: 'folder', folder: 'Sport' });
+  });
+  it('keeps the list zapping started from, even on a channel filed first in another folder', () => {
+    const [tf1, f2, tfxTnt, tfxShows, gulli] = [
+      row('tf1', 'TF1', 'FR| TNT', { providerOrder: 1 }), row('f2', 'France 2', 'FR| TNT', { providerOrder: 2 }),
+      row('tfx-tnt', 'TFX', 'FR| TNT', { providerOrder: 11 }), row('tfx-shows', 'TFX', 'FR| Divertissement', { providerOrder: 228 }),
+      row('gulli', 'Gulli', 'FR| Divertissement', { providerOrder: 229 }),
+    ].map((record) => buildLiveCatalog([record])[0]!);
+    // TFX's first stream is filed in « Divertissement »: its own list would be that folder's.
+    const tfx = { ...tfxShows!, variants: [...tfxShows!.variants, ...tfxTnt!.variants] };
+    const catalog = [tf1!, f2!, tfx, gulli!];
+    expect(zapScope(catalog, tfx, 'tfx-shows').folder).toBe('FR| Divertissement');
+    const start = keptZapScope(catalog, null, tf1!, 'tf1');
+    expect(start.scope.stations.map((station) => station.name)).toEqual(['TF1', 'France 2', 'TFX']);
+    // Zapped to TFX, then on: the list and its numbers stay those of « FR| TNT ».
+    const zapped = keptZapScope(catalog, start.origin, tfx, 'tfx-shows');
+    expect(zapped.origin).toBe(start.origin);
+    expect(zapped.scope.stations.map((station) => station.name)).toEqual(['TF1', 'France 2', 'TFX']);
+    // A channel outside it starts a new run.
+    const elsewhere = keptZapScope(catalog, start.origin, gulli!, 'gulli');
+    expect(elsewhere.origin).toEqual({ station: gulli!.id, channel: 'gulli' });
+    expect(elsewhere.scope.folder).toBe('FR| Divertissement');
   });
   it('falls back to every channel', () => {
     expect(zapList(stations, byName(stations, 'Epsilon'))).toBe(stations);

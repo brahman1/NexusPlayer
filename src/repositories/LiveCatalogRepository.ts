@@ -28,7 +28,8 @@ export function staleLiveCatalog() { return cached?.resolved ?? previous; }
 /** Settles once the last built catalog is saved (or its save gave up). */
 export function liveCatalogSaved() { return saving; }
 export function clearLiveCatalogCache() { cached = null; previous = null; staleRead = null; derived.clear(); }
-const INDEX_VERSION = 6;
+// 7: channels carry the provider's order.
+const INDEX_VERSION = 7;
 /**
  * What the channels saved for the home screen must have been built with to be shown at startup: the
  * same catalog format and personal corrections, parental controls locked. Null while they are
@@ -184,7 +185,7 @@ export class LiveCatalogRepository {
           `SELECT ch.id, ch.playlist_id AS playlistId, p.name AS sourceName, p.source_kind AS sourceKind,
        COALESCE(c.name, '') AS categoryName, ch.name, ch.tvg_id AS tvgId,
        ch.tvg_name AS tvgName, ch.logo_url AS logoUrl, ch.country, ch.language,
-       ch.is_favorite AS isFavorite, ch.last_watched_at AS lastWatchedAt,
+       ch.is_favorite AS isFavorite, ch.last_watched_at AS lastWatchedAt, ch.provider_order AS providerOrder,
        agg.canonical_id AS canonicalId,cc.kind AS canonicalKind,COALESCE(cc.adult,0) AS adult,
        (SELECT json_extract(value_json,'$.hidden') FROM canonical_overrides WHERE canonical_id=cc.id) AS hidden,
        (SELECT GROUP_CONCAT(category_id) FROM canonical_assignments ca WHERE ca.canonical_id=cc.id) AS canonicalGenres

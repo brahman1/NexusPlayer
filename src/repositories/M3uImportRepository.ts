@@ -69,13 +69,14 @@ async function insertChannels(
   const channelStatement = await database.prepareAsync(
     `INSERT INTO channels (
       id, playlist_id, category_id, name, display_name, sort_name, stream_url, tvg_id, tvg_name,
-      logo_url, language, country, is_favorite, last_watched_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      logo_url, language, country, is_favorite, last_watched_at, provider_order
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
 
   try {
     const categoryIds = new Map<string, string>();
-    for (const channel of channels) {
+    // The playlist's own order: its line in the file.
+    for (const [index, channel] of channels.entries()) {
       let categoryId = categoryIds.get(channel.groupTitle);
       if (!categoryId) {
         categoryId = stableId('category', `${playlistId}:${channel.groupTitle}`);
@@ -108,6 +109,7 @@ async function insertChannels(
         metadata.country,
         previous?.isFavorite ? 1 : 0,
         previous?.lastWatchedAt ?? null,
+        index + 1,
       );
       await retainProviderPayload(database, playlistId, 'channel', stableId('channel', `${playlistId}:${channel.entryKey ?? channel.streamUrl}`),
         { ...channel.attributes, rawLine: channel.rawLine, original: channel });

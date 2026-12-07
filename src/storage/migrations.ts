@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 34;
+export const DATABASE_VERSION = 35;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -573,4 +573,19 @@ export const migrationV33 = `
 // publish, until other details came (the next day, once the daily reading was spent).
 export const migrationV34 = `
   ALTER TABLE vod_enrichment ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
+`;
+
+// V35: the provider's own channel order (Xtream `num`, the line of an M3U entry). Zapping and channel
+// numbers follow it instead of the alphabet. Channels already imported take it from the provider's
+// saved entry, without a new synchronization; the trigger is set after, not to fire once per row.
+export const migrationV35 = `
+  ALTER TABLE channels ADD COLUMN provider_order INTEGER;
+  UPDATE channels SET provider_order = (
+    SELECT NULLIF(CAST(json_extract(raw.payload, '$.num') AS INTEGER), 0) FROM aggregation_payloads raw
+    WHERE raw.playlist_id = channels.playlist_id AND raw.kind = 'channel' AND raw.legacy_id = channels.id
+  );
+  CREATE TRIGGER IF NOT EXISTS live_index_order AFTER UPDATE OF provider_order ON channels
+  WHEN OLD.provider_order IS NOT NEW.provider_order
+  BEGIN UPDATE live_catalog_revision SET value = value + 1 WHERE id = 1; END;
+  UPDATE live_catalog_revision SET value = value + 1 WHERE id = 1;
 `;

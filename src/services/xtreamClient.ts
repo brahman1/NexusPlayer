@@ -8,7 +8,7 @@ import { readSubscription, type SubscriptionStatus } from './subscriptionStatus'
 export type XtreamLiveCategory = { category_id: string; category_name: string };
 export type XtreamVodCategory = XtreamLiveCategory;
 export type XtreamSeriesCategory = XtreamLiveCategory;
-export type XtreamLiveStream = { stream_id: number; name: string; category_id?: string; stream_icon?: string; epg_channel_id?: string; container_extension?: string };
+export type XtreamLiveStream = { stream_id: number; name: string; num?: number | string; category_id?: string; stream_icon?: string; epg_channel_id?: string; container_extension?: string };
 export type XtreamVodStream = { stream_id: number; name: string; category_id?: string; stream_icon?: string; plot?: string; releaseDate?: string; container_extension?: string; genre?: string; rating?: string | number; backdrop_path?: string[] | string; added?: string };
 export type XtreamSeriesItem = { series_id: number; name: string; category_id?: string; cover?: string; plot?: string; genre?: string; rating?: string | number; backdrop_path?: string[] | string; releaseDate?: string; last_modified?: string };
 export type XtreamCatalog = {
@@ -74,6 +74,11 @@ const isId = (value: unknown) => typeof value === 'number' ? Number.isSafeIntege
 const optionalText = (value: unknown) => typeof value === 'string' ? value : typeof value === 'number' && Number.isFinite(value) ? String(value) : undefined;
 function invalidCatalog(): never {
   throw new Error(translate('Le serveur a renvoyé un catalogue Xtream invalide. Réessayez sans supprimer votre source.', 'The server returned an invalid Xtream catalog. Retry without deleting your source.'));
+}
+/** A channel's place in the provider's own list: its `num`, else its place in the list sent. */
+export function xtreamProviderOrder(item: { num?: unknown }, index: number) {
+  const number = typeof item.num === 'number' || typeof item.num === 'string' && item.num.trim() ? Number(item.num) : Number.NaN;
+  return Number.isSafeInteger(number) && number > 0 ? number : index + 1;
 }
 function readCatalogItems(value: unknown, idKey: 'category_id' | 'stream_id' | 'series_id') {
   if (!Array.isArray(value)) return invalidCatalog();
