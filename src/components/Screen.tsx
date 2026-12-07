@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useRailLayout } from '../hooks/useRailLayout';
 import { colors } from '../theme/tokens';
+import { BackgroundActivityBar } from './BackgroundActivityBar';
 import { NexusSidebar } from './NexusNavigation';
 
 type ScreenProps = PropsWithChildren<{ fullscreen?: boolean; navigation?: boolean }>;
@@ -16,7 +17,10 @@ export function NexusScreen({ children, fullscreen = false, navigation = false }
       <View style={[styles.column, rail && styles.row]}>
         {navigation && <NexusSidebar />}
         {/* Coming back from the rail lands on what had the focus here, not on the nearest card. */}
-        <TVFocusGuideView autoFocus={rail} style={styles.content}>{children}</TVFocusGuideView>
+        <View style={styles.content}>
+          {navigation && <BackgroundActivityBar />}
+          <TVFocusGuideView autoFocus={rail} style={styles.content}>{children}</TVFocusGuideView>
+        </View>
       </View>
     </SafeAreaView>
   );

@@ -1,19 +1,40 @@
 import { useSyncExternalStore } from 'react';
+import { catalogOrganizing } from './catalogOrganizing';
 import type { RefreshStep, XtreamImportProgress } from './xtreamImportService';
+
+/** An import's progress, then `organizing` while the films and series it brought are being classified. */
+export type ImportActivity = Omit<XtreamImportProgress, 'stage'> & { stage: XtreamImportProgress['stage'] | 'organizing' };
 
 /**
  * The import running in the background, if any: the viewer leaves the add screen as soon as live TV is
- * ready, and the other screens keep showing how far films and series have come.
+ * ready, and the other screens keep showing how far films and series have come, until they are classified.
  */
-let current: XtreamImportProgress | null = null;
+let current: ImportActivity | null = null;
+let stopWatching: (() => void) | null = null;
 const listeners = new Set<() => void>();
+
+function publish(next: ImportActivity | null) {
+  stopWatching?.(); stopWatching = null;
+  current = next;
+  if (next?.stage === 'organizing') {
+    // The classification ends after the import: the line goes with it, not before.
+    stopWatching = catalogOrganizing.subscribe(() => { if (!catalogOrganizing.get()) publish(null); });
+  }
+  for (const listener of [...listeners]) listener();
+}
+
+/** Once live TV is in, an import that ends leaves its films and series to classify. */
+const settled = (last: ImportActivity | null): ImportActivity | null =>
+  last && (last.stage === 'movies' || last.stage === 'series' || last.stage === 'done' || last.stage === 'organizing') && catalogOrganizing.get() ? { ...last, stage: 'organizing' } : null;
 
 export const importActivity = {
   get: () => current,
   set(progress: XtreamImportProgress | null) {
-    current = progress && progress.stage !== 'done' ? progress : null;
-    for (const listener of listeners) listener();
+    if (progress === null) publish(null);
+    else publish(progress.stage === 'done' ? settled(progress) : progress);
   },
+  /** The import is over, done or failed: what it brought may still be classified. */
+  end() { publish(settled(current)); },
   subscribe(listener: () => void) {
     listeners.add(listener);
     return () => void listeners.delete(listener);
@@ -34,7 +55,7 @@ export function connectionStep(stage: XtreamImportProgress['stage']) {
 }
 
 /** One line on what the background import is doing, in the viewer's words; null when nothing runs. */
-export function describeImportActivity(progress: XtreamImportProgress | null, language: string, tx: (fr: string, en: string) => string) {
+export function describeImportActivity(progress: ImportActivity | null, language: string, tx: (fr: string, en: string) => string) {
   if (!progress) return null;
   const count = (value: number) => value.toLocaleString(language === 'en' ? 'en-GB' : 'fr-FR');
   const channels = count(progress.channels);
@@ -44,6 +65,7 @@ export function describeImportActivity(progress: XtreamImportProgress | null, la
     case 'live-saving': return tx(`Enregistrement de ${channels} chaînes…`, `Saving ${channels} channels…`);
     case 'movies': return tx(`${channels} chaînes prêtes · films en cours d’ajout…`, `${channels} channels ready · adding movies…`);
     case 'series': return tx(`${channels} chaînes et ${count(progress.movies)} films prêts · séries en cours d’ajout…`, `${channels} channels and ${count(progress.movies)} movies ready · adding series…`);
+    case 'organizing': return tx('Chaînes prêtes · films et séries en cours de classement…', 'Channels ready · sorting movies and series…');
     default: return null;
   }
 }

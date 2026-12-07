@@ -9,7 +9,7 @@ import { ContentPreferencesRepository, type ContentFacet } from '../repositories
 import { LiveCatalogRepository } from '../repositories/LiveCatalogRepository';
 import { localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
 import { allContentThemes, contentThemeLabel } from '../services/contentTaxonomy';
-import { describeImportActivity, useImportActivity } from '../services/importActivity';
+import { describeImportActivity, importActivity, useImportActivity } from '../services/importActivity';
 import { useCatalogOrganizing } from '../services/catalogOrganizing';
 import { experience } from '../storage/experience';
 import { colors, spacing, typography } from '../theme/tokens';
@@ -56,7 +56,8 @@ export function WelcomeWorldScreen() {
 
   const finish = (chosenThemes = themes) => {
     experience.set({ liveLanguages: languages, countries, themes: chosenThemes, completed: true });
-    router.replace('/(tabs)');
+    // Films and series still on their way: the channels are what can be watched now.
+    router.replace(importActivity.get() ? '/(tabs)/live' : '/(tabs)');
   };
   const next = () => (step < 2 ? setStep(step + 1) : finish());
   // « Passer » leaves this question unanswered: what it suggested is not kept.

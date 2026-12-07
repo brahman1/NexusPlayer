@@ -179,7 +179,7 @@ export function AddPlaylistScreen() {
         setError(`${caught.message} ${describeSourceError(caught.cause)}`);
       } else { setStatus(null); setLiveReady(false); setError(describeSourceError(caught)); }
     }
-    finally { importActivity.set(null); setConnecting(null); setBusy(false); submissionRef.current = false; }
+    finally { importActivity.end(); setConnecting(null); setBusy(false); submissionRef.current = false; }
   }
 
   /** The pasted link or message: connects at once when it says everything, otherwise asks what is missing. */

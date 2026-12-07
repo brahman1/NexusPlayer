@@ -39,7 +39,6 @@ import { subscriptions } from '../storage/subscriptions';
 import { useSubscriptionsVersion } from '../hooks/useSubscriptions';
 import { describeSubscription, subscriptionNeedingAttention, type SubscriptionStatus } from '../services/subscriptionStatus';
 import { preferences } from '../storage/preferences';
-import { describeImportActivity, useImportActivity } from '../services/importActivity';
 import { colors, layout, spacing, typography } from '../theme/tokens';
 import type { Channel, Movie, Playlist, Series } from '../types/domain';
 
@@ -87,7 +86,6 @@ function rankHome(stations: LiveStation[], choices: ViewingPreferences) {
 export function HomeScreen() {
   const { language, tx } = useI18n();
   useSubscriptionsVersion();
-  const importRunning = useImportActivity();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
@@ -355,7 +353,6 @@ export function HomeScreen() {
     const status = subscriptions.get(item.id);
     return status ? [{ name: item.name, status }] : [];
   }));
-  const importing = describeImportActivity(importRunning, language, tx);
   const endingNotice = ending ? subscriptionReminder(ending.name, ending.status, language === 'fr' ? 'fr' : 'en') : null;
   return <Screen navigation>
     {dialog}
@@ -368,7 +365,6 @@ export function HomeScreen() {
         <EmptyState icon="add-circle-outline" title={tx('Ajoutez votre abonnement', 'Add your subscription')} detail={tx('Collez le lien ou le message reçu de votre fournisseur : vos chaînes sont prêtes en quelques secondes, les films et séries suivent.', 'Paste the link or message from your provider: your channels are ready in seconds, movies and series follow.')} action={<ActionButton autoFocus icon="add" label={tx('Ajouter mon abonnement', 'Add my subscription')} onPress={() => router.push('/add-playlist')} />} /></>
       : <>
         {compact && <View style={styles.topBar}><Text accessibilityRole="header" style={styles.greeting}>{localGreeting(language)}</Text><SearchShortcut /></View>}
-        {importing && <Text accessibilityLiveRegion="polite" style={styles.importing}>{importing}</Text>}
         {endingNotice && <Text accessibilityRole="alert" style={[styles.reminder, ending?.status.state !== 'active' && styles.reminderOver]}>{endingNotice}</Text>}
         {error && <Text accessibilityRole="alert" style={styles.notice}>{tx('Actualisation impossible. Vos données locales restent conservées.', 'Unable to refresh. Your local data is preserved.')}</Text>}
         {hero && !pinned && <HomeHero autoFocus bleed={compact ? 0 : gutter} feature={hero} />}
@@ -403,7 +399,6 @@ const styles = StyleSheet.create({
   topBar: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between' },
   greeting: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700', letterSpacing: -0.4 },
   notice: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 23, marginTop: spacing.sm },
-  importing: { color: colors.textMuted, fontSize: textScale.label },
   reminder: { color: colors.warning, fontSize: textScale.body, fontWeight: '600', lineHeight: 26 },
   reminderOver: { color: colors.danger },
   welcomePanel: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.accentDeep, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, justifyContent: 'space-between' },

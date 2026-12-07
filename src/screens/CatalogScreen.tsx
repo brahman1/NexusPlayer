@@ -21,6 +21,8 @@ import { HomeHero, type HomeFeature } from '../components/HomeHero';
 import { RevealProvider, RevealRow, useFocusReveal } from '../hooks/useFocusReveal';
 import { PlatformTile } from '../components/Showcase';
 import { latestOnly } from '../utils/latestOnly';
+import { useCatalogOrganizing } from '../services/catalogOrganizing';
+import { useImportActivity } from '../services/importActivity';
 
 const repository = new CatalogRepository();
 const progressRepository = new WatchProgressRepository();
@@ -107,6 +109,9 @@ function CatalogGrid({ kind, filter, columns, width }: { kind: CatalogKind; filt
 export function CatalogScreen({ kind }: { kind: CatalogKind }) {
   const { language, tx } = useI18n();
   const router = useRouter();
+  // An empty catalog while an import or its classification runs is one still arriving, not one without titles.
+  const importing = useImportActivity() !== null, organizing = useCatalogOrganizing();
+  const arriving = importing || organizing;
   const { width } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
   const columns = Platform.isTV ? 5 : width >= 1000 ? 4 : width >= 700 ? 3 : 2;
@@ -272,7 +277,8 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
     : <>
       {pinned && <HomeHero autoFocus feature={hero} inset={gutter} />}
       {!overview ? <View style={[styles.container, { paddingHorizontal: gutter }]}>{toolbar}{error ? <Text accessibilityRole="alert" style={styles.error}>{tx('Chargement impossible. Revenez sur cet onglet pour réessayer.', 'Unable to load. Return to this tab to try again.')}</Text> : <LoadingSkeleton />}</View>
-        : overview.total === 0 ? <View style={[styles.container, { paddingHorizontal: gutter }]}>{toolbar}<EmptyState title={tx('Aucun titre importé', 'No titles imported')} detail={tx('Ajoutez ou actualisez une source contenant des films et séries.', 'Add or refresh a source containing movies and series.')} /></View>
+        : overview.total === 0 ? <View style={[styles.container, { paddingHorizontal: gutter }]}>{toolbar}{arriving ? <EmptyState icon="hourglass-outline" title={tx('Films et séries en cours de chargement', 'Movies and series on their way')} detail={tx('Ils apparaissent ici dès qu’ils sont classés. Les chaînes sont déjà regardables.', 'They appear here as soon as they are sorted. Channels can already be watched.')} action={<ActionButton autoFocus icon="tv-outline" label={tx('Regarder la TV en direct', 'Watch live TV')} onPress={() => router.navigate('/(tabs)/live')} />} />
+          : <EmptyState title={tx('Aucun titre importé', 'No titles imported')} detail={tx('Ajoutez ou actualisez une source contenant des films et séries.', 'Add or refresh a source containing movies and series.')} />}</View>
         : <RevealProvider value={reveal}><FlatList removeClippedSubviews={!Platform.isTV} data={editorialGroups} ref={list} key={`${kind}:${revision}:${preferences.getShowRawCategories()}`} keyExtractor={(group) => group.id} ListHeaderComponent={header} ListFooterComponent={footer}
           contentContainerStyle={[styles.editorial, { paddingHorizontal: gutter }, pinned && styles.pinnedRows]} initialNumToRender={3} maxToRenderPerBatch={2} windowSize={5}
           renderItem={({ item }) => <CategoryRail group={item} kind={kind} onBrowse={selectBrowse} onFocusCard={follow} width={railWidth} />} /></RevealProvider>}

@@ -2,6 +2,7 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import { WelcomeWorldScreen } from '../screens/WelcomeWorldScreen';
 import { initializeAppLanguage } from '../i18n';
 import { catalogOrganizing } from '../services/catalogOrganizing';
+import { importActivity } from '../services/importActivity';
 import { experience } from '../storage/experience';
 
 const mockReplace = jest.fn();
@@ -24,6 +25,17 @@ describe('Mon univers', () => {
     await fireEvent.press(view.getByText('Commencer sans centres d’intérêt'));
     expect(experience.get()).toMatchObject({ liveLanguages: [], countries: ['FR'], themes: [], completed: true });
     expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
+    await view.unmount();
+  });
+
+  it('opens on the channels while films and series still arrive', async () => {
+    importActivity.set({ stage: 'movies', channels: 900, movies: 0, series: 0 });
+    const view = await render(<WelcomeWorldScreen />);
+    await act(async () => {});
+    for (const label of ['Passer cette question', 'Passer cette question']) await fireEvent.press(view.getByText(label));
+    await fireEvent.press(view.getByText('Commencer sans centres d’intérêt'));
+    expect(mockReplace).toHaveBeenCalledWith('/(tabs)/live');
+    importActivity.set(null);
     await view.unmount();
   });
 
