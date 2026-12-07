@@ -1,7 +1,8 @@
 # Feuille de route NexusPlayer
 
 Ce document est la référence durable du projet. NexusPlayer cible les téléphones,
-les tablettes, Android TV et Apple TV à partir d'un socle TypeScript partagé.
+les tablettes, Android TV et Apple TV à partir d'un socle TypeScript partagé, puis
+les TV Samsung et LG (voir « Passer un cap sur tous les appareils »).
 
 ## Principes produit
 
@@ -134,47 +135,141 @@ Le MVP est atteint quand un utilisateur peut importer une source M3U ou Xtream,
 parcourir et rechercher ses chaînes, gérer ses favoris, lire un flux HLS, consulter
 le programme actuel et utiliser l'ensemble au toucher comme à la télécommande.
 
-## Objectif concurrentiel — Dépasser IBO Player
+## Objectif concurrentiel — Passer un cap sur tous les appareils
 
-NexusPlayer doit d'abord terminer les jalons existants, dans cet ordre :
+Plan adopté le 7 décembre 2026, après un test sur une vraie source Xtream
+(44 897 chaînes, environ 207 000 titres) sur émulateur Android TV.
 
-1. J7 et J4 : gestion des playlists, détection des doublons, catégories, favoris,
-   récents, logos, virtualisation et restauration du focus.
-2. J5 et J6 : lecteur TV avancé, zapping rapide, erreurs compréhensibles et EPG.
-3. J3 et J8 : Xtream Codes, VOD, séries, saisons, épisodes et reprise de lecture.
-4. J9 et J11 : finition télécommande, appareils physiques, accessibilité, qualité
-   et publication sur les stores.
+### Constat
+
+| Mesure | Valeur | Cible |
+|---|---|---|
+| Premier import, avant de pouvoir regarder | 18 min 30 | 90 s pour le Live, 5 min pour tout |
+| Actualisation complète | 8 min, dont environ 6 min d'enregistrement | 60 s d'enregistrement |
+| Classement complet (207 226 titres) | 755 s | 60 s si cœur natif |
+| Base de données avec le WAL | environ 2,3 Go | 600 Mo |
+| Recherche juste après le démarrage | jusqu'à 30 s | 500 ms, même pendant un import |
+| Accueil utilisable à froid | 1,4 s | 1,5 s sur Fire TV 4K Max, 3 s sur Fire TV Stick Lite |
+
+**Cause commune :** le travail lourd passe par du JavaScript et expo-sqlite :
+- écritures ligne par ligne dans `XtreamSyncRepository` ;
+- 3 appels natifs par chaîne dans l'import M3U ;
+- le JSON brut du fournisseur gardé pour chaque titre.
+
+**Règle constante :** aucune base de métadonnées externe. Tout est classé sur l'appareil.
+
+### Familles d'appareils
+
+| Niveau | Appareils | Technologie |
+|---|---|---|
+| 1 | Android TV, Google TV, Fire TV, boîtiers Android ; téléphones et tablettes Android | React Native (en place) |
+| 2 | iPhone, iPad, Apple TV ; Vision Pro en compatibilité iPad | React Native (en place) |
+| 3 | TV Samsung (Tizen) et LG (webOS) | Application web TypeScript, cœur partagé |
+| 4 | Windows et Mac | Tauri, en option |
+| À surveiller | Fire TV sous Vega OS | À évaluer en P0 |
+
+**Écartés :**
+- **Web public :** CORS et flux en http, il faudrait un relais, donc un portail.
+- **Roku :** réécriture totale.
+- **Xbox, Vizio, voitures :** audience faible ou store fermé.
+- **Hisense VIDAA :** seulement s'il y a de la demande.
+
+### Phases
+
+**P0 — Mesurer sur de vrais appareils**
+- Banc d'essai sur une vraie source (`scripts/bench-import.cjs`, identifiants en variables d'environnement, jamais écrits).
+- Jalons de l'actualisation.
+- Appareils de référence : Fire TV Stick Lite et 4K Max, Chromecast avec Google TV, boîtier Amlogic 2 Go, téléphone Android d'entrée de gamme.
+- Contrôles CI : nombre d'appels SQLite, équivalence du classement, taille de la base.
+
+**P1 — Stockage rapide**
+- op-sqlite à la place d'expo-sqlite, derrière la même interface (`src/storage/database.ts`, `databaseWrites.ts`, `preparedStatements.ts`).
+- Un seul adaptateur de test `node:sqlite`.
+- Écritures en lot dans `XtreamSyncRepository`, `M3uImportRepository`, `EpgRepository.replaceEpg` et la synchronisation des épisodes.
+- Bascule d'un coup vers la nouvelle version, pour garder la dernière version valide.
+- Le Live d'abord, les films et séries ensuite.
+- Catalogue allégé et recherche en FTS5.
+
+**P2 — Démarrage, fluidité et zapping**
+- Priorité à l'écran (`foregroundWork`).
+- Classement des seuls changements, en pause pendant la lecture.
+- Catalogue des chaînes reconstruit par différence.
+- Préconnexion des chaînes voisines.
+
+**Décision — cœur Rust :** on le lance si, sur Fire TV Stick Lite, le premier import dépasse 10 min ou le classement 3 min.
+
+**P3 — Téléphones Android et diffusion**
+- Import en arrière-plan (WorkManager et service au premier plan).
+- Chromecast.
+- Guide en Wi-Fi uniquement par défaut, sur 48 h.
+- Ergonomie au doigt et tailles d'écran communes.
+- Tests sur émulateur téléphone.
+
+**P4 — Cœur Rust `nexus-core`, si décidé**
+- Lecture en continu des listes, écritures, classement.
+- uniffi pour React Native, WebAssembly pour P6.
+
+**P5 — Apple**
+- AirPlay.
+- Import repris au retour dans l'app.
+- Point de départ : `docs/IOS_BETA.md`.
+
+**P6 — Samsung et LG**
+- Cœur TypeScript isolé de MMKV, SecureStore, fichiers et `Platform`.
+- SQLite en WebAssembly ; AVPlay chez Samsung, vidéo HTML5 chez LG.
+- Langues sorties du code (arabe, turc, espagnol…).
+
+**P7 — Ordinateur, en option :** Tauri.
+
+### Stores
+
+- **Règle commune :** « apportez votre propre liste », sans contenu fourni ni logo de vraie chaîne sur les captures.
+- **Google Play :** test fermé de 12 testeurs pendant 14 jours pour un nouveau compte personnel, et revue TV séparée.
+- **Autres stores :** Amazon Appstore pour Fire TV. Revues strictes chez Apple, Samsung et LG.
+
+### À couper ou reporter
+
+- **Portails Stalker (J10) :** coupés.
+- **Profils et recommandations avancées :** après P2.
+- **Synchronisation entre appareils :** sans serveur, par export chiffré ou QR code sur le réseau local.
+
+### Décisions en attente
+
+1. Appareils de référence, environ 220 €.
+2. Cœur Rust, après P1 et P2.
+3. Mac et compte Apple Developer.
+4. TV Samsung et LG d'occasion.
+5. Comptes des stores.
+6. Synchronisation sans serveur.
 
 ### Fonctions concurrentielles à ajouter
 
 - [ ] Contrôle parental par PIN et masquage des catégories
-- [ ] Interface multilingue
-- [ ] Profils utilisateur
+- [ ] Interface multilingue (P6)
+- [ ] Profils utilisateur (après P2)
 - [ ] Personnalisation des sous-titres
 - [ ] Lecture automatique de l'épisode suivant
 - [ ] Passer l'introduction
 - [ ] Sélection de qualité et format d'image
 - [ ] Import et export des réglages
 - [ ] Diagnostic de source avec données sensibles masquées
-- [ ] Synchronisation multi-appareil facultative et chiffrée
+- [ ] Synchronisation multi-appareil sans serveur
+- [ ] Diffusion Chromecast (P3) et AirPlay (P5)
 
 ### Différenciation NexusPlayer
 
 - Fonctionnement local sans portail ni compte obligatoire.
+- Catalogue rangé sur l'appareil : doublons regroupés, versions par langue, guide propre.
 - Identifiants protégés dans SecureStore et URLs sensibles masquées.
 - Conservation de la dernière version valide après un échec de synchronisation.
-- Synchronisation non bloquante avec rapport des ajouts, modifications, suppressions
-  et flux inaccessibles.
-- Recherche globale Live, VOD et séries.
-- Mini-guide EPG dans le lecteur, chaîne précédente et zapping haut/bas.
-- Favoris accessibles rapidement et restauration exacte du dernier focus.
-- Diagnostic réseau exploitable sans divulguer les secrets de la source.
+- Synchronisation non bloquante avec rapport des ajouts, modifications et suppressions.
+- Recherche globale Live, VOD et séries ; reprise de lecture.
 
 ### Objectifs de qualité
 
-- Recherche inférieure à 100 ms sur 10 000 chaînes.
+- Live regardable en 90 s ou moins après l'ajout d'une source.
+- Recherche en 500 ms ou moins, même pendant un import.
 - Défilement fluide jusqu'à 50 000 éléments.
-- Import et synchronisation sans blocage visible de l'interface.
-- Démarrage à chaud inférieur à deux secondes sur les appareils cibles.
-- Zapping inférieur à deux secondes lorsque la source le permet.
+- Démarrage à chaud en moins de deux secondes sur les appareils cibles.
+- Zapping en 1 s ou moins en médiane, jamais plus de 5 s si la source le permet.
 - Plus de 99,5 % des sessions sans crash.
