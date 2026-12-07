@@ -7,6 +7,7 @@ import { stableId } from '../utils/ids';
 import { translate } from '../i18n';
 import type { XtreamCredentials } from '../types/domain';
 import { backgroundTurn } from './foregroundWork';
+import { notifyGuideUpdated, setGuideLoading } from './guideUpdates';
 import { withHttpResponse } from './httpRequest';
 import { perfMark } from './perfMarkers';
 import { createXmltvStream, type ParsedXmltvProgramme } from './xmltvParser';
@@ -22,22 +23,39 @@ const MAX_GUIDE_BYTES = 1024 * 1024 * 1024;
 // Rows per transaction: each one holds the other writes (favorites, resume points) for a moment only.
 const ROWS_PER_TRANSACTION = 2000;
 const ROWS_PER_STATEMENT = 100;
+// The screens hear of the first programmes, then every so many transactions: each tells them to read the guide again.
+const NOTIFY_EVERY = 25;
+// A guide that failed is tried again when the app comes back to the foreground, five minutes after the failure at the earliest.
+const RETRY_AFTER_FAILURE_MS = 5 * 60 * 1000;
 
 let guidesRequested = false;
 let guidesJob: Promise<void> | null = null;
+let guidesRetry = false;
 
-/** Downloads the guide of every Xtream source whose guide is missing or older than six hours. */
-export function syncXtreamGuides(): Promise<void> {
+/**
+ * Downloads the guide of every Xtream source whose guide is missing or older than six hours; with
+ * `retryFailed`, also those whose last download failed (a locked database, a stalled connection), which
+ * otherwise wait an hour.
+ */
+export function syncXtreamGuides({ retryFailed = false } = {}): Promise<void> {
   guidesRequested = true;
+  guidesRetry ||= retryFailed;
   guidesJob ??= (async () => {
     try {
       while (guidesRequested) {
         guidesRequested = false;
+        const retry = guidesRetry;
+        guidesRetry = false;
         const database = await getDatabase();
+        const now = Date.now();
+        // A failure is recorded to expire an hour after its attempt: five minutes after it, it expires in less than 55.
+        const failedBefore = new Date(now + RETRY_MS - RETRY_AFTER_FAILURE_MS).toISOString();
         const due = await database.getAllAsync<{ id: string; endpoint: string }>(
           `SELECT p.id, p.endpoint FROM playlists p LEFT JOIN epg_sources e ON e.playlist_id = p.id
            WHERE p.source_kind = 'xtream' AND p.endpoint IS NOT NULL AND p.sync_status <> 'deleting'
-             AND (e.expires_at IS NULL OR e.expires_at < ?)`, new Date().toISOString());
+             AND (e.expires_at IS NULL OR e.expires_at < ? OR (? AND e.last_error IS NOT NULL AND e.expires_at < ?))`,
+          new Date(now).toISOString(), retry ? 1 : 0, failedBefore);
+        if (due.length) setGuideLoading(true);
         for (const source of due) {
           const credentials = await loadCredentials(source.id);
           if (!credentials || !('username' in credentials)) continue;
@@ -46,6 +64,7 @@ export function syncXtreamGuides(): Promise<void> {
       }
     } finally {
       guidesJob = null;
+      setGuideLoading(false);
     }
   })();
   return guidesJob;
@@ -86,6 +105,7 @@ export async function syncXtreamGuide(playlistId: string, serverUrl: string, cre
     });
     stats.transactions++;
     stats.longestMs = Math.max(stats.longestMs, Date.now() - started);
+    if (stats.transactions % NOTIFY_EVERY === 1) notifyGuideUpdated();
   };
   const stream = createXmltvStream((channel) => channels.has(channel), (programme) => {
     if (programme.endsAt < from || programme.startsAt > to) return;
@@ -153,6 +173,7 @@ export async function syncXtreamGuide(playlistId: string, serverUrl: string, cre
     throw error;
   } finally {
     await writer.close();
+    notifyGuideUpdated();
   }
 }
 

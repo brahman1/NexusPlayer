@@ -15,6 +15,7 @@ import { LiveCatalogRepository, staleLiveCatalog, type LiveCatalog } from '../re
 import { guideBetween, stationsWithGuide, type GuideSlot } from '../repositories/LiveProgrammeRepository';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { alignToEpgSlot, EPG_SLOT_MINUTES, shiftHours } from '../services/epgTimeline';
+import { guideLoading, subscribeGuideUpdates } from '../services/guideUpdates';
 import { bestLiveVariant, filterLiveCatalog, liveFacets, type LiveFilters, type LiveStation } from '../services/liveCatalog';
 import { laneLayout } from '../services/liveSchedule';
 import { perfMark } from '../services/perfMarkers';
@@ -48,6 +49,9 @@ export function GuideScreen() {
   const [guided, setGuided] = useState<{ key: string; stations: LiveStation[] } | null>(null);
   const [schedules, setSchedules] = useState<{ key: string; rows: ReadonlyMap<string, GuideSlot[]> }>({ key: '', rows: new Map() });
   const [selected, setSelected] = useState<Selected | null>(null);
+  // The guide still downloading: each batch it brings is read again, without emptying the screen.
+  const [revision, setRevision] = useState(0);
+  const [downloading, setDownloading] = useState(guideLoading);
   const choices = experience.get();
   const connection = useViewingConnection(choices.dataMode);
   const compact = !Platform.isTV && width > 0 && width < 600;
@@ -59,6 +63,7 @@ export function GuideScreen() {
   const perMinute = laneWidth / (hours * 60);
 
   useEffect(() => subscribeCatalogInvalidation(() => setGeneration((value) => value + 1)), []);
+  useEffect(() => subscribeGuideUpdates(() => { setRevision((value) => value + 1); setDownloading(guideLoading()); }), []);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(timer); }, []);
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -79,9 +84,11 @@ export function GuideScreen() {
   useEffect(() => {
     if (!catalog) return;
     let active = true;
-    void stationsWithGuide(filtered, windowStart, windowEnd).then((stations) => { if (active) setGuided({ key: listKey, stations }); }).catch(() => { if (active) setGuided({ key: listKey, stations: [] }); });
+    // A new guide batch keeps the rows shown until the list read again replaces them.
+    void stationsWithGuide(filtered, windowStart, windowEnd).then((stations) => { if (active) setGuided({ key: listKey, stations }); })
+      .catch(() => { if (active) setGuided((current) => current?.key === listKey ? current : { key: listKey, stations: [] }); });
     return () => { active = false; };
-  }, [catalog, filtered, listKey, windowEnd, windowStart]);
+  }, [catalog, filtered, listKey, revision, windowEnd, windowStart]);
 
   // Programmes of the rows in view, read in small batches for the window on screen.
   const scheduleKey = `${windowStart.getTime()}`;
@@ -98,6 +105,8 @@ export function GuideScreen() {
     focusedRow.current = index;
     list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: true });
   }, []);
+  // The rows in view, read again when the guide brings more programmes.
+  const inView = useRef<LiveStation[]>([]);
   const read = useCallback((stations: LiveStation[]) => {
     const key = `${windowStart.getTime()}`;
     const missing = stations.filter((station) => !asked.current.has(`${key}|${station.id}`));
@@ -115,8 +124,14 @@ export function GuideScreen() {
   const reader = useRef(read);
   useEffect(() => { reader.current = read; }, [read]);
   const [onViewable] = useState(() => ({ viewableItems }: { viewableItems: ViewToken<LiveStation>[] }) => {
-    reader.current(viewableItems.flatMap((token) => token.item ? [token.item] : []));
+    inView.current = viewableItems.flatMap((token) => token.item ? [token.item] : []);
+    reader.current(inView.current);
   });
+  useEffect(() => {
+    if (!revision) return;
+    asked.current.clear();
+    reader.current(inView.current);
+  }, [revision]);
   const stations = guided?.key === listKey ? guided.stations : null;
   // A new window: the rows already on screen read it at once.
   useEffect(() => { if (stations?.length) read(stations.slice(0, 12)); }, [read, stations]);
@@ -156,7 +171,9 @@ export function GuideScreen() {
         {nowLeft !== null && <View style={[styles.nowMark, { left: nowLeft - 4 }]} />}
       </View>
     </View>}
-    {!catalog || !stations ? <View style={styles.loading}><ActivityIndicator color={colors.accent} /><Text style={styles.muted}>{tx('Lecture du guide…', 'Reading the guide…')}</Text></View>
+    {downloading && stations !== null && stations.length > 0 && <Text style={styles.muted}>{tx('Guide en cours de chargement…', 'Guide loading…')}</Text>}
+    {!catalog || !stations || (downloading && stations.length === 0) ? <View style={styles.loading}><ActivityIndicator color={colors.accent} />
+      <Text style={styles.muted}>{downloading ? tx('Guide en cours de chargement…', 'Guide loading…') : tx('Lecture du guide…', 'Reading the guide…')}</Text></View>
       : stations.length === 0 ? <EmptyState icon="calendar-outline" title={tx('Aucun programme sur ce créneau', 'No programme in this time slot')} detail={tx('Le guide vient de vos sources. Essayez un autre créneau, un autre jour ou Toutes les chaînes.', 'The guide comes from your sources. Try another time, another day or All channels.')} action={<ActionButton label={tx('Revenir à maintenant', 'Back to now')} onPress={() => { toNow(); setFilters({}); }} />} />
         : width > 0 && <FlatList ref={list} removeClippedSubviews={!Platform.isTV} data={stations} extraData={rows} getItemLayout={(_, index) => ({ index, length: ROW_HEIGHT, offset: ROW_HEIGHT * index })}
           initialNumToRender={10} keyExtractor={(item) => item.id} maxToRenderPerBatch={8} onViewableItemsChanged={onViewable} viewabilityConfig={VIEWABILITY} windowSize={5}

@@ -68,7 +68,11 @@ export function AppBootstrap({ children }: PropsWithChildren) {
     const appStateSubscription: NativeEventSubscription = AppState.addEventListener(
       'change',
       (nextState) => {
-        if (nextState === 'active') void runAutomaticSourceSync().catch(() => undefined);
+        if (nextState === 'active') {
+          void runAutomaticSourceSync().catch(() => undefined);
+          // A guide download that failed (a locked database, a stalled connection) is not left for the next start.
+          void syncXtreamGuides({ retryFailed: true }).catch(() => undefined);
+        }
         else if (nextState === 'background') catalogParental.lock();
       },
     );

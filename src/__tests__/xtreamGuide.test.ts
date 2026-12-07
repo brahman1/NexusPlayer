@@ -1,7 +1,9 @@
 import * as migrations from '../storage/migrations';
 import { coordinateDatabaseWrites } from '../storage/databaseWrites';
 import { createXmltvStream, parseXmltv } from '../services/xmltvParser';
-import { syncXtreamGuide } from '../services/xtreamGuide';
+import { syncXtreamGuide, syncXtreamGuides } from '../services/xtreamGuide';
+import { guideLoading, subscribeGuideUpdates } from '../services/guideUpdates';
+import { fetch as streamingFetch } from 'expo/fetch';
 import { EpgRepository } from '../repositories/EpgRepository';
 
 type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): { changes: number | bigint } } };
@@ -31,6 +33,7 @@ let mockDatabase: unknown;
 let mockBatchWriter: () => Promise<unknown>;
 jest.mock('../storage/database', () => ({ getDatabase: async () => mockDatabase, openBatchWriter: () => mockBatchWriter() }));
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
+jest.mock('../storage/credentialVault', () => ({ loadCredentials: async () => ({ username: 'bench', password: 'bench-local' }) }));
 
 const hour = 60 * 60 * 1000;
 const stamp = (time: number) => new Date(time).toISOString().replace(/[-:T]/g, '').slice(0, 14) + ' +0000';
@@ -102,5 +105,36 @@ describe('the guide of an Xtream source', () => {
     await expect(syncXtreamGuide('p', 'http://provider.test', account, broken)).rejects.toThrow('503');
     expect(main.prepare('SELECT title FROM epg_programmes').all()).toEqual([{ title: 'Nouveau' }]);
     expect((main.prepare("SELECT last_error FROM epg_sources WHERE playlist_id = 'p'").get() as { last_error: string }).last_error).toContain('503');
+  });
+
+  it('tells the open screens of its first programmes and of its end', async () => {
+    let heard = 0;
+    const unsubscribe = subscribeGuideUpdates(() => { heard++; });
+    await syncXtreamGuide('p', 'http://provider.test', account, respond(guide(programme('TF1.fr', now, 'Journal'))));
+    unsubscribe();
+    // One batch here: heard once when written, once at the end.
+    expect(heard).toBe(2);
+  });
+
+  it('tries a failed guide again when asked, five minutes after the failure at the earliest', async () => {
+    jest.mocked(streamingFetch).mockImplementation(respond(guide(programme('TF1.fr', now, 'Journal'))) as never);
+    const failed = (minutesAgo: number) => main.prepare(`INSERT INTO epg_sources (playlist_id, endpoint, expires_at, last_error) VALUES ('p', 'x', ?, 'database is locked')
+      ON CONFLICT(playlist_id) DO UPDATE SET expires_at = excluded.expires_at, last_error = excluded.last_error`).run(new Date(Date.now() + hour - minutesAgo * 60_000).toISOString());
+    const programmes = () => (main.prepare('SELECT COUNT(*) AS count FROM epg_programmes').get() as { count: number }).count;
+    failed(1);
+    await syncXtreamGuides({ retryFailed: true });
+    expect(programmes()).toBe(0);
+    failed(10);
+    await syncXtreamGuides();
+    expect(programmes()).toBe(0);
+    const loading: boolean[] = [];
+    const unsubscribe = subscribeGuideUpdates(() => loading.push(guideLoading()));
+    await syncXtreamGuides({ retryFailed: true });
+    unsubscribe();
+    expect(programmes()).toBe(1);
+    // The screens hear that the guide is loading, then that it is done.
+    expect(loading[0]).toBe(true);
+    expect(loading.at(-1)).toBe(false);
+    expect(guideLoading()).toBe(false);
   });
 });
