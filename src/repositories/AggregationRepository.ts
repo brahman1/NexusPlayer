@@ -93,6 +93,16 @@ async function assignVerifiedGenres(db:DB,id:string,genres:unknown){
   if(Array.isArray(genres))for(const genre of genres)if(genre&&typeof genre==='object'&&'id'in genre){const category=tmdbGenreIds[Number(genre.id)];if(category)await db.runAsync("INSERT OR IGNORE INTO canonical_assignments VALUES(?,?,'tmdb',100)",id,category);}
 }
 
+/**
+ * A copy in the app language goes first among equals. Xtream episodes carry no language of their own:
+ * theirs is their series' (« FR | La casa de papel »). The language is a fixed code, never the viewer's text.
+ */
+const inAppLanguage = (alias: string) => `COALESCE(${alias}.language,(SELECT series_copy.language FROM episodes copy_episode JOIN aggregation_sources series_copy ON series_copy.legacy_kind='series' AND series_copy.legacy_id=copy_episode.series_id WHERE ${alias}.legacy_kind='episode' AND copy_episode.id=${alias}.legacy_id LIMIT 1)) IS '${getAppLanguage() === 'en' ? 'en' : 'fr'}'`;
+/** The copy the viewer already played goes first: « Reprendre » goes on where they were. */
+const watchedCopy = (alias: string) => `EXISTS(SELECT 1 FROM watch_progress watched WHERE watched.media_id=${alias}.legacy_id AND watched.media_kind=${alias}.legacy_kind)`;
+/** An episode of the series shown (or played) goes first: the version chosen is the one played. */
+const ofSeries = (alias: string) => `(SELECT own.series_id FROM episodes own WHERE own.id=${alias}.legacy_id)`;
+
 // JSON tuples are collision-free keys; no 32-bit title hash becomes a real identity.
 export const aggregationSourceId = (playlist: string, kind: string, id: string) => JSON.stringify([playlist, kind, id]);
 export function legacyCatalogVisibility(alias:string,kind:'movie'|'series'|'channel'){
@@ -970,19 +980,19 @@ export class AggregationRepository {
     const db = await getDatabase();
     return db.getAllAsync<EpisodeRow>(`WITH ranked AS (
       SELECT s.legacy_id,c.title,COALESCE(c.season_number,-1) AS season,COALESCE(c.episode_number,-1) AS episode,
-        ROW_NUMBER() OVER(PARTITION BY c.id ORDER BY s.priority DESC,s.id) AS n
+        ROW_NUMBER() OVER(PARTITION BY c.id ORDER BY ${ofSeries('s')} IS ? DESC,s.priority DESC,${inAppLanguage('s')} DESC,s.id) AS n
       FROM canonical_contents c JOIN aggregation_sources s ON s.canonical_id=c.id AND s.available=1 AND s.legacy_kind='episode'
       WHERE c.parent_id=(SELECT canonical_id FROM aggregation_sources WHERE legacy_kind='series' AND legacy_id=? LIMIT 1)
       AND ${catalogParental.allowed() ? '1=1' : 'c.adult=0'}
     ) SELECT e.id,r.season AS season_number,r.episode AS episode_number,r.title AS name,e.duration_seconds
-      FROM ranked r JOIN episodes e ON e.id=r.legacy_id WHERE r.n=1 ORDER BY r.season<0,r.season,r.episode<0,r.episode,r.title`, seriesId);
+      FROM ranked r JOIN episodes e ON e.id=r.legacy_id WHERE r.n=1 ORDER BY r.season<0,r.season,r.episode<0,r.episode,r.title`, seriesId, seriesId);
   }
   async resumeSeries(seriesId: string) {
     const db = await getDatabase();
     return db.getFirstAsync<{ id: string; position_seconds: number }>(`SELECT s.legacy_id AS id,u.position AS position_seconds
       FROM canonical_contents c JOIN canonical_user_state u ON u.canonical_id=c.id JOIN aggregation_sources s ON s.canonical_id=c.id AND s.available=1
       WHERE c.parent_id=(SELECT canonical_id FROM aggregation_sources WHERE legacy_kind='series' AND legacy_id=? LIMIT 1)
-      AND u.position IS NOT NULL AND u.duration>0 ORDER BY u.progress_updated_at DESC,s.priority DESC,s.id LIMIT 1`, seriesId);
+      AND u.position IS NOT NULL AND u.duration>0 ORDER BY u.progress_updated_at DESC,${ofSeries('s')} IS ? DESC,${watchedCopy('s')} DESC,s.priority DESC,${inAppLanguage('s')} DESC,s.id LIMIT 1`, seriesId, seriesId);
   }
   async nextEpisode(episodeId: string) {
     const db = await getDatabase();
@@ -993,7 +1003,7 @@ export class AggregationRepository {
       AND c.season_number>=0 AND c.episode_number>0
       AND (c.season_number>current.season_number OR (c.season_number=current.season_number AND c.episode_number>COALESCE(current.episode_end,current.episode_number)))
       AND ${catalogParental.allowed() ? '1=1' : 'c.adult=0'}
-      ORDER BY c.season_number,c.episode_number,s.priority DESC,s.id LIMIT 1`, episodeId);
+      ORDER BY c.season_number,c.episode_number,${ofSeries('s')} IS (SELECT series_id FROM episodes WHERE id=?) DESC,s.priority DESC,${inAppLanguage('s')} DESC,s.id LIMIT 1`, episodeId, episodeId);
   }
   async toolsData(kind: 'movie' | 'series', language: 'fr' | 'en') {
     const db = await getDatabase();
@@ -1085,7 +1095,7 @@ export class AggregationRepository {
         AND NOT EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)
         AND EXISTS(SELECT 1 FROM aggregation_sources a WHERE a.canonical_id=c.id AND a.available=1)
         AND (${clauses.length ? clauses.join(' AND ') : '1=1'}) ORDER BY top.tier,top.preferred DESC,top.len,c.search_key,c.id LIMIT ${SEARCH_KEPT}) c
-        CROSS JOIN aggregation_sources s ON s.id=(SELECT pick.id FROM aggregation_sources pick WHERE pick.canonical_id=c.id AND pick.available=1 ORDER BY pick.priority DESC,pick.id LIMIT 1)
+        CROSS JOIN aggregation_sources s ON s.id=(SELECT pick.id FROM aggregation_sources pick WHERE pick.canonical_id=c.id AND pick.available=1 ORDER BY pick.priority DESC,${inAppLanguage('pick')} DESC,pick.id LIMIT 1)
         ORDER BY c.tier,c.preferred DESC,c.len,c.search_key,c.id`, ...m.params, ...tier.params, ...(preferred === '0' ? [] : preferredTerms), ...params);
       // Exact: when fewer identities than kept pass the checks among the first 400, every candidate is checked.
       const first = await once(true);
@@ -1245,7 +1255,7 @@ export class AggregationRepository {
         COALESCE(m.poster_url,series.poster_url) AS imageUrl,
         ROW_NUMBER() OVER(PARTITION BY COALESCE(c.parent_id,c.id) ORDER BY u.progress_updated_at DESC) AS series_rank
       FROM canonical_user_state u CROSS JOIN canonical_contents c ON c.id=u.canonical_id
-      JOIN aggregation_sources s ON s.id=(SELECT pick.id FROM aggregation_sources pick WHERE pick.canonical_id=c.id AND pick.available=1 ORDER BY pick.priority DESC,pick.id LIMIT 1)
+      JOIN aggregation_sources s ON s.id=(SELECT pick.id FROM aggregation_sources pick WHERE pick.canonical_id=c.id AND pick.available=1 ORDER BY ${watchedCopy('pick')} DESC,pick.priority DESC,${inAppLanguage('pick')} DESC,pick.id LIMIT 1)
       LEFT JOIN canonical_contents parent ON parent.id=c.parent_id LEFT JOIN movies m ON c.kind='movie' AND m.id=s.legacy_id
       LEFT JOIN episodes ep ON c.kind='episode' AND ep.id=s.legacy_id LEFT JOIN series ON series.id=ep.series_id
       WHERE c.kind IN('movie','episode') AND ${catalogParental.allowed()?'1=1':'c.adult=0 AND COALESCE(parent.adult,0)=0'}

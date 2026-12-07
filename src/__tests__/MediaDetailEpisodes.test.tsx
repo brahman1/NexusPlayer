@@ -6,10 +6,11 @@ import { aggregationRepository } from '../repositories/AggregationRepository';
 // A series page as a viewer opens it: the series is known at once, its episodes may have to be downloaded.
 let mockId = 'casa';
 const mockEpisodes = jest.fn();
+const mockReplace = jest.fn();
 jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: () => null }));
 jest.mock('expo-image', () => ({ Image: () => null }));
 jest.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
-jest.mock('expo-router', () => ({ Stack: { Screen: () => null }, useLocalSearchParams: () => ({ kind: 'series', id: mockId }), useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) }));
+jest.mock('expo-router', () => ({ Stack: { Screen: () => null }, useLocalSearchParams: () => ({ kind: 'series', id: mockId }), useRouter: () => ({ push: jest.fn(), replace: mockReplace }) }));
 jest.mock('../components/Screen', () => ({ Screen: jest.requireActual('react-native').View }));
 jest.mock('../components/MediaOrganization', () => ({ MediaOrganization: () => null }));
 jest.mock('../repositories/DiscoveryRepository', () => ({ DiscoveryRepository: jest.fn().mockImplementation(() => ({
@@ -21,7 +22,7 @@ jest.mock('../repositories/WatchProgressRepository', () => ({ WatchProgressRepos
 jest.mock('../repositories/RecommendationRepository', () => ({ recommendationRepository: { similar: async () => [] } }));
 jest.mock('../services/xtreamImportService', () => ({ syncXtreamSeriesEpisodes: jest.fn(), syncXtreamMovieDetails: jest.fn(), prefetchXtreamMedia: jest.fn() }));
 jest.mock('../repositories/AggregationRepository', () => ({ aggregationRepository: {
-  presentation: async () => null, sources: async () => [], enrich: async () => ({ status: 'skipped' }), ensure: jest.fn(() => new Promise(() => {})),
+  presentation: async () => null, sources: jest.fn(async () => []), enrich: async () => ({ status: 'skipped' }), ensure: jest.fn(() => new Promise(() => {})),
 } }));
 jest.mock('../services/perfMarkers', () => ({ perfMark: jest.fn() }));
 
@@ -74,5 +75,30 @@ it('never shows the episodes of the version left while those of the version chos
   expect(screen.getByText('Chargement des épisodes…')).toBeTruthy();
   await act(async () => { french.resolve([row('fr1', 1), row('fr2', 2)]); });
   expect(screen.getByText('Épisode 2')).toBeTruthy();
+  await screen.unmount();
+});
+
+it('offers a version that has episodes when the one opened lists none', async () => {
+  const copy = (legacyId: string, language: string | null) => ({ id: `s:${legacyId}`, canonicalId: 'casa', playlistId: 'source', legacyKind: 'series', legacyId, sourceName: 'Mon abonnement', language, quality: null });
+  jest.mocked(aggregationRepository.sources).mockResolvedValue([copy('casa', null), copy('casa-fr', 'fr')] as never);
+  const downloaded = new Set<string>();
+  jest.mocked(syncXtreamSeriesEpisodes).mockImplementation(async (id) => { downloaded.add(id); return id === 'casa-fr' ? 2 : 0; });
+  mockEpisodes.mockImplementation(async (id: string) => id === 'casa-fr' && downloaded.has(id) ? [row('fr1', 1), row('fr2', 2)] : []);
+  const screen = await render(<MediaDetailScreen />);
+  await act(async () => {});
+  expect(screen.getByText('Aucun épisode dans cette version')).toBeTruthy();
+  expect(screen.getByText(/La version Français en propose 2/)).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByLabelText('Voir la version Français')); });
+  expect(mockReplace).toHaveBeenCalledWith({ pathname: '/media/[kind]/[id]', params: { kind: 'series', id: 'casa-fr' } });
+  await screen.unmount();
+});
+
+it('says so plainly when no other version lists episodes either', async () => {
+  jest.mocked(syncXtreamSeriesEpisodes).mockResolvedValue(0);
+  mockEpisodes.mockResolvedValue([]);
+  const screen = await render(<MediaDetailScreen />);
+  await act(async () => {});
+  expect(screen.getByText('Épisodes indisponibles')).toBeTruthy();
+  expect(screen.queryByText(/Voir la version/)).toBeNull();
   await screen.unmount();
 });

@@ -32,6 +32,28 @@ type Version = Awaited<ReturnType<typeof aggregationRepository.sources>>[number]
 
 export { versionLabel };
 
+type Alternative = { id: string; label: string; count: number };
+/** Versions tried when the one opened lists no episode: each may have to be downloaded first. */
+const ALTERNATIVES_TRIED = 3;
+
+/**
+ * Some versions of a series list no episode at their source. The first of three others that does is
+ * offered instead of a dead end: the viewer chose this version, so it is never left for them.
+ */
+async function versionWithEpisodes(id: string, language: 'fr' | 'en'): Promise<Alternative | null> {
+  const versions = await aggregationRepository.sources('series', id);
+  const labels = versionLabels(versions, language);
+  const others = versions.map((version, index) => ({ version, label: labels[index]! })).filter(({ version }) => version.legacyKind === 'series' && version.legacyId !== id).slice(0, ALTERNATIVES_TRIED);
+  for (const { version, label } of others) {
+    try {
+      let count = (await discovery.episodes(version.legacyId)).length;
+      if (count === 0 && await syncXtreamSeriesEpisodes(version.legacyId) > 0) count = (await discovery.episodes(version.legacyId)).length;
+      if (count > 0) return { id: version.legacyId, label, count };
+    } catch { /* This version's source did not answer: the next one is tried. */ }
+  }
+  return null;
+}
+
 export function seasonLabel(season: number, tx: (fr: string, en: string) => string) {
   return season < 0 ? tx('Saison inconnue', 'Unknown season') : season === 0 ? tx('Épisodes spéciaux', 'Specials') : tx(`Saison ${season}`, `Season ${season}`);
 }
@@ -44,7 +66,8 @@ export function MediaDetailScreen() {
   const compact = !Platform.isTV && width < 600;
   const [item, setItem] = useState<Movie | Series | null>(null);
   // The episodes of the series shown: those of the previous one are never kept while the next ones load.
-  const [episodesFor, setEpisodesFor] = useState<{ id: string; rows: EpisodeRow[]; resumeId: string | null; status: 'loading' | 'ready' | 'error' } | null>(null);
+  // `alternative`: another version with episodes, offered when this one has none ('searching' meanwhile).
+  const [episodesFor, setEpisodesFor] = useState<{ id: string; rows: EpisodeRow[]; resumeId: string | null; status: 'loading' | 'ready' | 'error'; alternative?: Alternative | 'searching' | null } | null>(null);
   const [episodesAttempt, setEpisodesAttempt] = useState(0);
   const [hasMovieProgress, setHasMovieProgress] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -113,14 +136,17 @@ export function MediaDetailScreen() {
       const resume = await progressRepository.resumeEpisodeForSeries(id);
       perfMark('episodes', startedAt, { episodes: rows.length }, 'detail');
       if (!active) return;
-      setEpisodesFor({ id, rows, resumeId: resume?.id ?? null, status: 'ready' });
+      setEpisodesFor({ id, rows, resumeId: resume?.id ?? null, status: 'ready', alternative: rows.length ? undefined : 'searching' });
       setSelectedSeason(rows[0]?.season_number ?? null);
       const target = resume?.id ?? rows[0]?.id;
       if (target) void discovery.episodeById(target).then((episode) => episode && prefetchXtreamMedia(episode.playlist_id, episode.stream_url)).catch(() => undefined);
+      if (rows.length) return;
+      const alternative = await versionWithEpisodes(id, language).catch(() => null);
+      if (active) setEpisodesFor({ id, rows, resumeId: null, status: 'ready', alternative });
     };
     load().catch(() => { if (active) setEpisodesFor({ id, rows: [], resumeId: null, status: 'error' }); });
     return () => { active = false; };
-  }, [id, kind, revision, episodesAttempt]);
+  }, [id, kind, language, revision, episodesAttempt]);
 
   // Results of the previous title are never shown while the new ones load.
   const similar = similarFor && similarFor.id === identity?.canonicalId ? similarFor.items : [];
@@ -128,6 +154,7 @@ export function MediaDetailScreen() {
   const episodeState = episodesFor?.id === id ? episodesFor : null;
   const episodes = episodeState?.rows ?? [];
   const resumeEpisodeId = episodeState?.resumeId ?? null;
+  const alternative = episodeState?.alternative;
   const episodesLoading = kind === 'series' && episodes.length === 0 && episodeState?.status !== 'ready' && episodeState?.status !== 'error';
   const labels = versionLabels(versions, language);
   const headerTitle = item?.name ?? (kind === 'series' ? tx('Série', 'Series') : tx('Film', 'Movie'));
@@ -204,7 +231,10 @@ export function MediaDetailScreen() {
         : episodeState?.status === 'error'
           ? <View style={{ paddingHorizontal: gutter }}><EmptyState icon="cloud-offline-outline" title={tx('Épisodes non chargés', 'Episodes not loaded')} detail={tx('La source n’a pas répondu. Vérifiez la connexion, puis réessayez.', 'The source did not respond. Check the connection, then try again.')}
             action={<ActionButton icon="refresh" label={tx('Réessayer', 'Try again')} onPress={() => { setEpisodesFor({ id, rows: [], resumeId: null, status: 'loading' }); setEpisodesAttempt((value) => value + 1); }} variant="secondary" />} /></View>
-          : <View style={{ paddingHorizontal: gutter }}><EmptyState title={tx('Épisodes indisponibles', 'Episodes unavailable')} detail={tx('La source n’a pas fourni de détail pour ces épisodes.', 'The source has not supplied details for these episodes.')} /></View>}
+          : <View style={{ paddingHorizontal: gutter }}>{alternative && alternative !== 'searching'
+            ? <EmptyState title={tx('Aucun épisode dans cette version', 'No episodes in this version')} detail={tx(`La source ne liste aucun épisode pour cette version. La version ${alternative.label} en propose ${alternative.count}.`, `The source lists no episodes for this version. The ${alternative.label} version has ${alternative.count}.`)}
+              action={<ActionButton autoFocus icon="swap-horizontal" label={tx(`Voir la version ${alternative.label}`, `See the ${alternative.label} version`)} onPress={() => router.replace({ pathname: '/media/[kind]/[id]', params: { kind, id: alternative.id } })} />} />
+            : <EmptyState title={tx('Épisodes indisponibles', 'Episodes unavailable')} detail={alternative === 'searching' ? tx('La source ne liste aucun épisode pour cette version. Recherche d’une autre version…', 'The source lists no episodes for this version. Looking for another version…') : tx('La source n’a pas fourni de détail pour ces épisodes.', 'The source has not supplied details for these episodes.')} />}</View>}
       renderItem={({ item: episode }) => {
         const minutes = episode.duration_seconds ? Math.round(episode.duration_seconds / 60) : null;
         const resume = episode.id === resumeEpisodeId;
