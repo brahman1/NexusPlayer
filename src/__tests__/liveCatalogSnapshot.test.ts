@@ -9,6 +9,12 @@ describe('the saved channel catalog', () => {
     await expect(liveCatalogSnapshot.read()).resolves.toMatchObject({ revision: 'r1' });
   });
 
+  it('reads a catalog of many parts back in their order', async () => {
+    const parts = ['{}', ...Array.from({ length: 10 }, (_, index) => `[${index}]`)];
+    await liveCatalogSnapshot.write('r1', parts);
+    await expect(liveCatalogSnapshot.read('r1')).resolves.toEqual({ revision: 'r1', parts });
+  });
+
   it('keeps no leftover part from a larger catalog saved before', async () => {
     await liveCatalogSnapshot.write('r1', ['{}', '[1]', '[2]', '[3]']);
     await liveCatalogSnapshot.write('r2', ['{}', '[4]']);
@@ -17,7 +23,7 @@ describe('the saved channel catalog', () => {
 
   it('is forgotten with its revision when a source is removed', async () => {
     await liveCatalogSnapshot.write('r1', ['{}']);
-    liveCatalogSnapshot.forget();
+    await liveCatalogSnapshot.forget();
     expect(liveCatalogSnapshot.revision()).toBeNull();
     await expect(liveCatalogSnapshot.read()).resolves.toBeNull();
   });

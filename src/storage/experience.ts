@@ -1,10 +1,10 @@
-import { createMMKV } from 'react-native-mmkv';
+import { createKeyValueStore, type KeyValueStore } from '../platform/keyValue';
 import { preferences } from './preferences';
 import { recordViewing, type ViewingHistory, type ViewingPreferences } from '../services/personalization';
 import { invalidateCatalogData } from '../services/catalogInvalidation';
 
-let store: ReturnType<typeof createMMKV> | null = null;
-const storage = () => store ??= createMMKV({ id: 'nexusplayer.experience' });
+let store: KeyValueStore | null = null;
+const storage = () => store ??= createKeyValueStore('nexusplayer.experience');
 function read<T>(key: string, fallback: T): T {
   try { return JSON.parse(storage().getString(key) ?? 'null') ?? fallback; } catch { return fallback; }
 }

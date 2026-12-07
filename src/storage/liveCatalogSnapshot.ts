@@ -1,5 +1,5 @@
-import { File, Paths } from 'expo-file-system';
-import { createMMKV } from 'react-native-mmkv';
+import { cacheFiles } from '../platform/files';
+import { createKeyValueStore, type KeyValueStore } from '../platform/keyValue';
 
 /**
  * The saved channel catalog, in files of its own: tens of megabytes with a large provider. Read from
@@ -8,12 +8,12 @@ import { createMMKV } from 'react-native-mmkv';
  * memory at about three times its size, and a 45 MB file ran out of memory on the emulator.
  * Its revision is kept apart, so an outdated catalog is never read in vain.
  */
-let store: ReturnType<typeof createMMKV> | null = null;
-const storage = () => store ??= createMMKV({ id: 'nexusplayer.live-catalog-snapshot' });
+let store: KeyValueStore | null = null;
+const storage = () => store ??= createKeyValueStore('nexusplayer.live-catalog-snapshot');
 const REVISION = 'revision';
 const PARTS = 'parts';
 // In the cache folder: it can be rebuilt, so it stays out of backups and the system may reclaim it.
-const part = (index: number) => new File(Paths.cache, `live-catalog-${index}.json`);
+const part = (index: number) => `live-catalog-${index}.json`;
 const savedParts = () => storage().getNumber(PARTS) ?? 0;
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -24,11 +24,13 @@ export const liveCatalogSnapshot = {
     const saved = this.revision();
     const count = savedParts();
     if (!saved || !count || (revision !== undefined && saved !== revision)) return null;
+    // One part at a time: Android holds about three times a part in memory while reading it. Reading four
+    // at once saved 0.15 s of 2 s on a TV emulator (the cost is the size read, not the order).
     const parts: string[] = [];
     for (let index = 0; index < count; index++) {
-      const file = part(index);
-      if (!file.exists) return null;
-      parts.push(await file.text());
+      const text = await cacheFiles.read(part(index));
+      if (text === null) return null;
+      parts.push(text);
     }
     // Written again while it was read: the parts may belong to another revision.
     return this.revision() === saved ? { revision: saved, parts } : null;
@@ -39,19 +41,19 @@ export const liveCatalogSnapshot = {
     storage().remove(REVISION);
     const before = savedParts();
     for (let index = 0; index < parts.length; index++) {
-      part(index).write(parts[index]!);
+      await cacheFiles.write(part(index), parts[index]!);
       storage().set(PARTS, Math.max(before, index + 1));
       await pause();
     }
-    for (let index = parts.length; index < before; index++) { const file = part(index); if (file.exists) file.delete(); }
+    for (let index = parts.length; index < before; index++) await cacheFiles.remove(part(index));
     storage().set(PARTS, parts.length);
     storage().set(REVISION, revision);
   },
   /** After a source is removed: the channels of a removed source must not be shown again. */
-  forget() {
+  async forget() {
     try {
       storage().remove(REVISION);
-      for (let index = 0; index < savedParts(); index++) { const file = part(index); if (file.exists) file.delete(); }
+      for (let index = 0; index < savedParts(); index++) await cacheFiles.remove(part(index));
       storage().remove(PARTS);
     } catch { /* Nothing saved. */ }
   },

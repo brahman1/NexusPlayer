@@ -1,4 +1,4 @@
-import * as SecureStore from 'expo-secure-store';
+import { deleteSecret, readSecret, saveSecret } from '../platform/secureStore';
 import { z } from 'zod';
 
 import type { SourceCredentials } from '../types/domain';
@@ -19,13 +19,11 @@ function keyFor(sourceId: string) {
 }
 
 export async function saveCredentials(sourceId: string, credentials: SourceCredentials) {
-  await SecureStore.setItemAsync(keyFor(sourceId), JSON.stringify(credentials), {
-    keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-  });
+  await saveSecret(keyFor(sourceId), JSON.stringify(credentials), { deviceOnly: true });
 }
 
 export async function loadCredentials(sourceId: string): Promise<SourceCredentials | null> {
-  const stored = await SecureStore.getItemAsync(keyFor(sourceId));
+  const stored = await readSecret(keyFor(sourceId));
   if (!stored) {
     return null;
   }
@@ -35,5 +33,5 @@ export async function loadCredentials(sourceId: string): Promise<SourceCredentia
 }
 
 export async function deleteCredentials(sourceId: string) {
-  await SecureStore.deleteItemAsync(keyFor(sourceId));
+  await deleteSecret(keyFor(sourceId));
 }

@@ -1,11 +1,11 @@
-import { createMMKV } from 'react-native-mmkv';
+import { createKeyValueStore, type KeyValueStore } from '../platform/keyValue';
 import { correctionKey, type ChannelCorrection, type ChannelCorrections } from '../services/channelDirectory';
 import { invalidateCatalogData } from '../services/catalogInvalidation';
 import { isContentThemeId } from '../services/contentTaxonomy';
 import type { LivePlaybackHealth } from '../services/liveCatalog';
 
-let storage: ReturnType<typeof createMMKV> | null = null;
-const store = () => storage ??= createMMKV({ id: 'nexusplayer.live-catalog' });
+let storage: KeyValueStore | null = null;
+const store = () => storage ??= createKeyValueStore('nexusplayer.live-catalog');
 export const liveCatalogPreferences = {
   health(): LivePlaybackHealth {
     try {

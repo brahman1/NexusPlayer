@@ -1,9 +1,9 @@
-import { createMMKV } from 'react-native-mmkv';
+import { createKeyValueStore, type KeyValueStore } from '../platform/keyValue';
 import type { SubscriptionStatus } from '../services/subscriptionStatus';
 
 /** The last account answer of each Xtream source: dates and counts only, never credentials. */
-let store: ReturnType<typeof createMMKV> | null = null;
-const storage = () => store ??= createMMKV({ id: 'nexusplayer.subscriptions' });
+let store: KeyValueStore | null = null;
+const storage = () => store ??= createKeyValueStore('nexusplayer.subscriptions');
 const listeners = new Set<() => void>();
 let version = 0;
 const changed = () => { version++; for (const listener of listeners) listener(); };

@@ -1,4 +1,4 @@
-import { createMMKV, type MMKV } from 'react-native-mmkv';
+import { createKeyValueStore, type KeyValueStore } from '../platform/keyValue';
 
 const ACTIVE_PLAYLIST_KEY = 'activePlaylistId';
 const LANGUAGE_KEY = 'language';
@@ -23,11 +23,11 @@ const reduceMotionListeners = new Set<() => void>();
 export type AutoSyncIntervalHours = 0 | 1 | 6 | 12 | 24;
 const AUTO_SYNC_INTERVALS: readonly AutoSyncIntervalHours[] = [0, 1, 6, 12, 24];
 
-let storage: MMKV | null = null;
+let storage: KeyValueStore | null = null;
 
 function getStorage() {
   if (!storage) {
-    storage = createMMKV({ id: 'nexusplayer.preferences' });
+    storage = createKeyValueStore('nexusplayer.preferences');
   }
 
   return storage;

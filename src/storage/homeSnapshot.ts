@@ -1,9 +1,9 @@
-import { createMMKV } from 'react-native-mmkv';
+import { createKeyValueStore, type KeyValueStore } from '../platform/keyValue';
 import type { LiveStation } from '../services/liveCatalog';
 
 /** The channels the home screen showed last, so a cold start shows them before the catalog is read. */
-let store: ReturnType<typeof createMMKV> | null = null;
-const storage = () => store ??= createMMKV({ id: 'nexusplayer.home' });
+let store: KeyValueStore | null = null;
+const storage = () => store ??= createKeyValueStore('nexusplayer.home');
 const KEY = 'stations';
 /** Enough for the first rows whatever the guide says is on air now; a few hundred kilobytes at most. */
 const RANKED = 240;

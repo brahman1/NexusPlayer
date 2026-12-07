@@ -1,4 +1,4 @@
-import { File } from 'expo-file-system';
+import { pickedFile } from '../platform/files';
 import { fetch } from 'expo/fetch';
 
 import {
@@ -115,9 +115,11 @@ export async function importM3uFromUrl(name: string, url: string, signal?: Abort
 
 export async function importM3uFromFile(name: string, uri: string, size?: number) {
   if (size && size > MAX_PLAYLIST_BYTES) throw new Error(translate('Le fichier dépasse la taille maximale de 25 Mo.', 'The file exceeds the maximum size of 25 MB.'));
-  const file=new File(uri);
+  const file=pickedFile(uri);
   if(file.size>MAX_PLAYLIST_BYTES)throw new Error(translate('Le fichier dépasse la taille maximale de 25 Mo.','The file exceeds the maximum size of 25 MB.'));
   const content = await file.bytes();
+  // A picker that gives no size (the TV web app): checked once read.
+  if(content.byteLength>MAX_PLAYLIST_BYTES)throw new Error(translate('Le fichier dépasse la taille maximale de 25 Mo.','The file exceeds the maximum size of 25 MB.'));
   const result = await parseContent(content);
   const playlistId = createId('playlist');
   await storeM3uImport({

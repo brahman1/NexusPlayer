@@ -109,7 +109,7 @@ export class SQLitePlaylistRepository implements PlaylistRepository {
       await database.runAsync('DELETE FROM catalog_snapshots');
     });
     homeSnapshot.clear();
-    liveCatalogSnapshot.forget();
+    void liveCatalogSnapshot.forget();
     perfMark('removal-hidden', startedAt);
     void finishSourceRemovals().catch(() => undefined);
   }

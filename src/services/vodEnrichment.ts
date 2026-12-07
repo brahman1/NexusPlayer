@@ -1,5 +1,5 @@
 import { AppState, type NativeEventSubscription } from 'react-native';
-import { createMMKV } from 'react-native-mmkv';
+import { createKeyValueStore, type KeyValueStore } from '../platform/keyValue';
 import { movieDetails, PUBLISH_FORCED_EVERY_MS, type MovieDetails } from '../repositories/movieDetails';
 import { importActivity } from './importActivity';
 import { perfMark } from './perfMarkers';
@@ -22,8 +22,8 @@ const WANTED_MAX = 60;
 /** Movies in a row with nothing to read (no credentials on this device): the rest likely has none either. */
 const NOTHING_IN_A_ROW = 20;
 
-let store: ReturnType<typeof createMMKV> | null = null;
-const storage = () => store ??= createMMKV({ id: 'nexusplayer.vod-enrichment' });
+let store: KeyValueStore | null = null;
+const storage = () => store ??= createKeyValueStore('nexusplayer.vod-enrichment');
 const today = () => new Date().toISOString().slice(0, 10);
 function budgetLeft() {
   if (storage().getString('day') !== today()) { storage().set('day', today()); storage().set('count', 0); }

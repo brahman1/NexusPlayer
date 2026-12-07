@@ -1,4 +1,4 @@
-import * as SecureStore from 'expo-secure-store';
+import { readSecret, saveSecret } from '../platform/secureStore';
 import { getDatabase } from './database';
 import { TmdbEnricher, type EnrichmentResult } from '../aggregation/enrichment';
 import type { NormalizedContent } from '../aggregation/models';
@@ -10,18 +10,18 @@ export const metadataRequestCount = () => requests;
 export async function configureMetadataAccess(token: string, authorized: boolean, approvedLogoUrl: string) {
   const logo = new URL(approvedLogoUrl);
   if (!authorized || logo.protocol !== 'https:' || !/(^|\.)themoviedb\.org$/.test(logo.hostname)) throw new Error('Authorized metadata access and approved TMDB attribution required');
-  await SecureStore.setItemAsync('nexus.metadata.access', JSON.stringify({ token, authorized, approvedLogoUrl }));
+  await saveSecret('nexus.metadata.access', JSON.stringify({ token, authorized, approvedLogoUrl }));
   currentClient = null;
 }
 export async function metadataAttribution() {
   try {
-    const access = JSON.parse(await SecureStore.getItemAsync('nexus.metadata.access') ?? '{}');
+    const access = JSON.parse(await readSecret('nexus.metadata.access') ?? '{}');
     return access.authorized && typeof access.approvedLogoUrl === 'string' ? access.approvedLogoUrl as string : null;
   } catch { return null; }
 }
 async function createClient() {
   let access: { token?: string; authorized?: boolean; approvedLogoUrl?: string } = {};
-  try { access = JSON.parse(await SecureStore.getItemAsync('nexus.metadata.access') ?? '{}'); } catch { /* Remain disabled. */ }
+  try { access = JSON.parse(await readSecret('nexus.metadata.access') ?? '{}'); } catch { /* Remain disabled. */ }
   const db = await getDatabase();
   return new TmdbEnricher({ token: access.token, authorized: access.authorized === true, attributionConfigured: Boolean(access.approvedLogoUrl),
     transport: (url, options) => { requests++; return fetch(url, options); }, cache: {

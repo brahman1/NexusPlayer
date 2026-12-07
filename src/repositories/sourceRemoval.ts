@@ -94,7 +94,7 @@ async function deleteSourceRows(writer: Writer, id: string) {
     await database.runAsync('DELETE FROM catalog_snapshots');
     await database.runAsync("INSERT OR IGNORE INTO pending_cleanups(task) VALUES ('orphan-identities')");
   });
-  liveCatalogSnapshot.forget();
+  void liveCatalogSnapshot.forget();
   perfMark('removal-done', startedAt, stats);
 }
 
