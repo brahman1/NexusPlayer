@@ -52,7 +52,7 @@ export function LiveWatchLayout(props: Props) {
       <View style={[styles.watchColumn, (wide || fullscreen) && styles.wideWatch]}>
         <View testID="live-watch-stage" onLayout={(event) => setStageWidth(event.nativeEvent.layout.width)} style={[styles.stage, !fullscreen && { height: Math.min(stageWidth * 9 / 16, height * (wide ? 0.7 : 0.48)) }, fullscreen && styles.fullStage]}>
           {props.children}
-          <LivePlayerChrome title={title} channelId={channel.id} fullscreen={fullscreen} paused={props.paused} muted={props.muted} blocked={props.playbackProblem} disabled={props.switching} onBack={Platform.isTV ? props.onBack : props.onFullscreen} onFullscreen={props.onFullscreen} onPause={props.onPause} onMute={props.onMute} onVersions={props.onVersions} onPrevious={props.onPrevious} onNext={props.onNext}
+          <LivePlayerChrome title={title} channelId={channel.id} fullscreen={fullscreen} paused={props.paused} muted={props.muted} blocked={props.playbackProblem} disabled={props.switching} onBack={Platform.isTV ? props.onBack : props.onFullscreen} onFullscreen={props.onFullscreen} onPause={props.onPause} onMute={props.onMute} onVersions={props.onVersions} onPrevious={props.onPrevious} onNext={props.onNext} isFavorite={channel.isFavorite} favoriteBusy={props.favoriteBusy} onFavorite={props.onFavorite}
             suppressed={props.chromeSuppressed} behindLive={props.behindLive} onLive={props.onLive} onZap={props.onZap} onChannels={props.onChannels} onRecall={props.onRecall} onDigit={props.onDigit} />
           {props.overlay}
         </View>

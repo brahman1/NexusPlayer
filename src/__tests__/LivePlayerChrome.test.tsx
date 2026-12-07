@@ -138,3 +138,24 @@ it('keeps the controls beside the panel, so the button the viewer is on never go
   // The remote goes from button to button, never onto the picture behind them.
   expect(screen.getByTestId('live-video-touch').props.focusable).toBe(false);
 });
+
+it('carries the favorite heart in full screen, where the side panel is hidden', async () => {
+  const onFavorite = jest.fn();
+  const { screen } = await setup({ onFavorite, isFavorite: false });
+  await act(async () => { jest.advanceTimersByTime(10); });
+  fireEvent.press(screen.getByLabelText('Ajouter aux favoris'));
+  expect(onFavorite).toHaveBeenCalledTimes(1);
+});
+
+it('shows a favorite channel as one', async () => {
+  const { screen } = await setup({ onFavorite: jest.fn(), isFavorite: true });
+  await act(async () => { jest.advanceTimersByTime(10); });
+  expect(screen.getByLabelText('Retirer des favoris').props.accessibilityState).toMatchObject({ selected: true });
+});
+
+it('leaves the heart to the side panel beside it', async () => {
+  const { screen } = await setup({ fullscreen: false, onFavorite: jest.fn(), isFavorite: true });
+  await act(async () => { jest.advanceTimersByTime(10); });
+  expect(screen.getByLabelText('Mettre en pause')).toBeTruthy();
+  expect(screen.queryByLabelText('Retirer des favoris')).toBeNull();
+});

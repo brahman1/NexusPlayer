@@ -101,6 +101,8 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
   const sourceNames = useMemo(() => new Map(catalog?.sources.map((source) => [source.id, source.name]) ?? []), [catalog]);
   const activeFilters = useMemo(() => ({ ...filters, playlistId: playlistId ?? filters.playlistId, query: deferredQuery }), [filters, playlistId, deferredQuery]);
   const results = useMemo(() => filterLiveCatalog(ranked, activeFilters), [ranked, activeFilters]);
+  // Until a first favorite, the list says how to add one: a long press is found by no one.
+  const noFavorite = useMemo(() => stations.length > 0 && !stations.some((station) => station.isFavorite), [stations]);
   useEffect(() => {
     if (opened.current === null || !results.length) return;
     perfMark('screen', opened.current, { stations: results.length }, 'live');
@@ -170,6 +172,7 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
         : tx(`Ce soir, de ${evening.from.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })} à ${evening.to.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })}`, `Tonight, ${evening.from.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })} to ${evening.to.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })}`)}</Text>
       {refreshing && <ActivityIndicator color={colors.accent} size="small" />}
     </View>
+    {mode === 'now' && noFavorite && <Text testID="live-favorite-hint" style={styles.hint}>{Platform.isTV ? tx('Maintenez OK sur une chaîne pour l’ajouter à vos favoris', 'Hold OK on a channel to add it to your favorites') : tx('Appui long sur une chaîne pour l’ajouter à vos favoris', 'Long-press a channel to add it to your favorites')}</Text>}
     {activeEntries.length > 0 && <View style={styles.resultRow}>{activeEntries.map(([key, label]) => <FilterChip key={key} active label={tx(`Retirer : ${label}`, `Remove: ${label}`)} onPress={() => removeFilter(key)} />)}<ActionButton label={tx('Tout effacer', 'Clear all')} variant="secondary" onPress={clearAll} /></View>}
   </View>;
   const noMatch = <EmptyState title={tx('Aucune chaîne pour ces critères', 'No channels match these filters')} detail={tx('Essayez un autre nom ou retirez les filtres. Votre catalogue complet reste accessible.', 'Try another name or remove filters. Your complete catalog remains accessible.')} action={<ActionButton label={tx('Afficher toutes les chaînes', 'Show all channels')} onPress={clearAll} />} />;
@@ -228,6 +231,7 @@ const styles = StyleSheet.create({
   listHeader: { gap: spacing.sm, marginBottom: spacing.xs },
   resultRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   resultCount: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600' },
+  hint: { color: colors.textMuted, fontSize: textScale.meta },
   section: { gap: 14 },
   subtitle: { color: colors.textMuted, flexShrink: 1, fontSize: textScale.label, lineHeight: 21 },
   collectionTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },

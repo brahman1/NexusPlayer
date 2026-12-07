@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
@@ -36,11 +37,12 @@ export function LiveNowCard({ tile, width, now, onPress, onFocus, onLongPress, a
   const next = showNext && tile.next ? tx(`Ensuite ${new Date(tile.next.startsAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })} · ${tile.next.title}`, `Next ${new Date(tile.next.startsAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })} · ${tile.next.title}`) : null;
   const time = slot ? slotTime(slot, language) : null;
   const logo = station.logoUrl && station.logoUrl !== failedLogo ? station.logoUrl : null;
-  return <FocusableCard accessibilityLabel={[station.name, title, time, next].filter(Boolean).join(', ')} accessibilityRole="button" autoFocus={autoFocus} focusKey={`live:${station.id}`} onFocus={onFocus} onLongPress={onLongPress} onPress={onPress} style={[styles.card, { width }]}>
+  return <FocusableCard accessibilityLabel={[station.name, station.isFavorite && tx('favori', 'favorite'), title, time, next].filter(Boolean).join(', ')} accessibilityRole="button" autoFocus={autoFocus} focusKey={`live:${station.id}`} onFocus={onFocus} onLongPress={onLongPress} onPress={onPress} style={[styles.card, { width }]}>
     <View style={[styles.art, { height: Math.round(width * 0.5) }]}>
       {logo ? <Image accessible={false} contentFit="contain" onError={() => setFailedLogo(logo)} source={{ uri: logo }} style={styles.logo} />
         : <Text numberOfLines={2} style={styles.name}>{station.name}</Text>}
       <Text style={styles.badge}>{tx('DIRECT', 'LIVE')}</Text>
+      {station.isFavorite && <View testID="live-card-favorite" style={styles.favorite}><Ionicons name="heart" color={colors.accent} size={Platform.isTV ? 20 : 16} /></View>}
     </View>
     <View style={styles.body}>
       <Text numberOfLines={1} style={[styles.title, !slot && styles.unknown]}>{title}</Text>
@@ -57,6 +59,7 @@ const styles = StyleSheet.create({
   logo: { height: '58%', width: '70%' },
   name: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700', textAlign: 'center' },
   badge: { backgroundColor: colors.live, borderRadius: radii.sm, color: colors.onAccent, fontSize: textScale.badge, fontWeight: '700', left: spacing.sm, letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: spacing.sm },
+  favorite: { backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: radii.sm, padding: 4, position: 'absolute', right: spacing.sm, top: spacing.sm },
   body: { gap: 6, padding: spacing.md, paddingTop: 12 },
   title: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600' },
   unknown: { color: colors.textMuted, fontWeight: '500' },
