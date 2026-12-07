@@ -44,6 +44,19 @@ type Row = { id: string; playlist_id: string; name: string; kind: RawContent['le
   url: string | null; provider_id: string | null; language: string | null; country: string | null; year: number | null;
   genre: string | null; season: number | null; episode: number | null; parent_id: string | null; parent_name: string | null;
   duration: number | null; tvg_id: string | null; payload: string | null; page_key: string; is_favorite: number };
+/**
+ * True when a source needs no new pass: same rules, same raw JSON, same correction, and for a channel the same
+ * channel directory. The directory only names channels: a new one leaves films, series and episodes as they
+ * were (counting it for them made a pass over 207,000 of them, twelve minutes on a TV). Rows written before
+ * the raw JSON left the fingerprint keep matching their full one.
+ */
+export function sameSource(stored: { fingerprint: string; raw_json: string }, kind: string, rawJson: string, correction: string, rules: unknown, directory: number) {
+  const versions = `${JSON.stringify(rules)},${JSON.stringify(directory)}`;
+  const otherDirectory = new RegExp(`^\\[${JSON.stringify(rules).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')},\\d+,`);
+  const fingerprint = kind === 'channel' ? stored.fingerprint : stored.fingerprint.replace(otherDirectory, `[${versions},`);
+  return fingerprint === `[${versions},${correction}]` ? stored.raw_json === rawJson : fingerprint === `[${versions},${rawJson},${correction}]`;
+}
+
 export type AggregationMetrics = { processed: number; unchanged: number; created: number; merged: number; proposed: number; unresolved: number;
   externalRequests: number; elapsedMs: number; stages: Record<string, number>; complete: boolean };
 const emptyMetrics = (): AggregationMetrics => ({ processed: 0, unchanged: 0, created: 0, merged: 0, proposed: 0, unresolved: 0, externalRequests: 0, elapsedMs: 0, stages: {}, complete: false });
@@ -708,8 +721,7 @@ export class AggregationRepository {
       const previousById=new Map(previousRows.map(row=>[row.id,row]));
       const unchanged=raws.map((raw,i)=>{
         const previous=previousById.get(raw.sourceId);
-        if(!previous)return false;
-        return previous.fingerprint===fingerprints[i]?previous.raw_json===rawJsons[i]:previous.fingerprint===`[${versions},${rawJsons[i]},${corrections[i]}]`;
+        return previous ? sameSource(previous, raw.legacyKind, rawJsons[i]!, corrections[i]!, aggregationRules.version, CHANNEL_DIRECTORY_VERSION) : false;
       });
       const changed=raws.filter((_,i)=>!unchanged[i]);
       metrics.stages.parsing = (metrics.stages.parsing ?? 0) + Date.now() - parseAt;
