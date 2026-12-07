@@ -496,3 +496,33 @@ Même banc : catalogue réel servi par `scripts/fake-xtream-server.cjs`, émulat
 - **Index d'expression sur le nom et la langue** (`->>`) : un JSON mal formé ferait échouer les insertions, et l'index coûterait à chaque écriture. Il vaut mieux attendre le catalogue allégé.
 - **Préparation dans un fichier attaché à part :** les validations ne coûtent que 0,7 à 2 s.
 - **Numéro de titre dans `search_terms` lui-même :** la recherche serait 2 à 3 fois plus lente sur les mots fréquents, et il faudrait une migration.
+
+### Classement et guide TV allégés (2026-12-07, `b7575fd`, `5b1732a`, `926fd11`)
+
+Même banc : catalogue réel servi par `scripts/fake-xtream-server.cjs` à l'émulateur Android TV neuf (`pm clear`). Durées comptées depuis « Continuer ». Une mesure par colonne.
+
+| Étape | Avant (`b17800f`) | Genres, pages, guide (`5b1732a`) | Lots de 1 024 (`926fd11`) |
+|---|---|---|---|
+| Live regardable | 27 s | 28 s | 28 s |
+| Catalogue enregistré | 3 min 04 | 3 min 00 | 3 min 01 |
+| Guide TV | 141 s | 89 s | 125 s |
+| Classement | 331 s | 268 s | **245 s** |
+| dont validations (COMMIT et recopie du journal) | 52 à 56 s (estimé) | 53 s | **26 s** |
+| dont attente de la file d'écriture | 93 à 96 s (estimé) | 21 s | 26 s |
+| Recherche prête | 9 min 58 | 9 min 05 | **8 min 41** |
+
+Les chiffres « avant » de la file et des validations viennent d'une mesure instrumentée, perturbée par d'autres travaux sur le PC. Ils servent d'ordre de grandeur.
+
+**Ce qui a changé :**
+- **Genres en mémoire.** Les genres des titres créés par le passage ne sont plus relus dans le JSON de toutes leurs copies : de 34 à 22–27 s.
+- **Pages inchangées sautées.** Les 80 pages de chaînes déjà classées n'ouvrent plus de transaction. Elles attendaient chacune derrière le guide.
+- **Guide lu en octets.** Le guide est lu en octets et filtré avant décodage. La lecture rend la main toutes les 50 ms pendant le classement.
+- **Mots des titres de programmes après le classement.** Leurs 70 transactions passent après le classement, dans la reconstruction de l'index de recherche (138 000 titres, compris dans ses 96 s).
+- **Lots plus gros, journal recopié moins souvent.** Lots de 1 024 titres, point de contrôle du journal à 8 192 pages au lieu de 1 000. Sur PC, un lot de 512 titres touchait 2 600 pages d'index, soit 4,9 Go écrits dans le journal pour tout le classement, et chaque validation les recopiait dans la base.
+
+**Reste à gagner dans le classement (245 s) :**
+- lecture des pages et normalisation dans le worker : 53 s et 61 s ;
+- écriture des titres, des sources et des genres : 34, 29 et 22 s ;
+- recherche des candidats : 25 s.
+
+Le catalogue allégé (P1) réduirait la lecture et l'écriture des sources (JSON brut de 2 Ko par copie).
