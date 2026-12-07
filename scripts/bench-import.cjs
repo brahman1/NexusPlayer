@@ -1,6 +1,8 @@
 // Import benchmark on a deterministic synthetic Xtream catalog (no network, in-memory DB).
-// Usage: node scripts/bench-import.cjs [scale=1] [--json out.json] [--max-ms N] [--max-calls N]
+// Usage: node scripts/bench-import.cjs [scale=1] [--json out.json] [--max-ms N] [--max-calls N] [--max-refresh-calls N]
 // --max-calls is the CI gate: SQLite call counts are deterministic, wall time is not.
+// The refresh stage replays the same list the next day (a few renamed, removed and new titles):
+// --max-refresh-calls gates its SQLite calls apart from the import's.
 // scale=1 reproduces the reference volume: 44,167 live / 131,030 movies / 28,335 series.
 // The native cost on devices is dominated by JS<->SQLite calls, so they are counted per stage.
 const { DatabaseSync } = require('node:sqlite');
@@ -11,11 +13,12 @@ const ts = require('typescript');
 
 const args = process.argv.slice(2);
 const option = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null;
-const optionValues = new Set(['--json', '--max-ms', '--max-calls'].map(option).filter(Boolean));
+const optionValues = new Set(['--json', '--max-ms', '--max-calls', '--max-refresh-calls'].map(option).filter(Boolean));
 const scale = Number(args.find(a => /^[\d.]+$/.test(a) && !optionValues.has(a)) ?? 1);
 const jsonOut = option('--json');
 const maxMs = option('--max-ms') ? Number(option('--max-ms')) : null;
 const maxCalls = option('--max-calls') ? Number(option('--max-calls')) : null;
+const maxRefreshCalls = option('--max-refresh-calls') ? Number(option('--max-refresh-calls')) : null;
 const root = path.resolve(__dirname, '..');
 
 const db = new DatabaseSync(':memory:');
@@ -44,12 +47,14 @@ function load(file) {
   const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   vm.runInNewContext(code, { exports, console, setTimeout, clearTimeout, setImmediate, URL, AbortSignal, TextDecoder, __DEV__: false,
     require(request) {
-      if (request.includes('storage/database')) return { getDatabase: async () => adapter, openBatchWriter: async () => ({ transaction: task => adapter.withTransactionAsync(() => task(adapter)), close: async () => {} }) };
+      if (request.includes('storage/database') || (request.startsWith('.') && path.resolve(path.dirname(filename), request) === path.join(root, 'src', 'storage', 'database'))) return { getDatabase: async () => adapter, openBatchWriter: async () => ({ transaction: task => adapter.withTransactionAsync(() => task(adapter)), close: async () => {} }) };
       if (request.includes('storage/catalogParental')) return { catalogParental: { allowed: () => false } };
       if (request.includes('storage/metadataAccess')) return { enrichMetadata: async () => ({ status: 'disabled' }), metadataRequestCount: () => 0 };
       if (request.includes('storage/liveCatalogPreferences')) return { liveCatalogPreferences: { read: () => ({}), revision: () => 0 } };
       if (request.includes('catalogInvalidation')) return { invalidateCatalogData() {} };
       if (request.endsWith('/i18n')) return { translate: fr => fr, getAppLanguage: () => 'fr' };
+      if (request === 'react-native-mmkv') return { createMMKV: () => { const values = new Map(); return { getString: key => values.get(key), getBoolean: key => values.get(key), getNumber: key => values.get(key), set: (key, value) => values.set(key, value), remove: key => values.delete(key), clearAll: () => values.clear() }; } };
+      if (request === 'react') return { useSyncExternalStore: () => undefined, useEffect() {}, useState: value => [value, () => {}] };
       if (!request.startsWith('.')) throw new Error(`Unmocked dependency: ${request}`);
       return load(path.relative(root, path.resolve(path.dirname(filename), `${request}.ts`)));
     } }, { filename });
@@ -86,11 +91,23 @@ const { catalog } = require('./synthetic-xtream-catalog.cjs');
     stages.aggregationMs = Math.round(performance.now() - t); stages.aggregationCalls = diff(before, snapshot());
   } catch (error) { stages.aggregationSkipped = String(error?.message ?? error).slice(0, 160); }
 
+  const importCalls = calls.prepared + calls.run + calls.read;
+  // The next day's list: 1% of channels renamed, one in a thousand gone, a dozen new movies.
+  const next = structuredClone(data);
+  next.liveStreams.forEach((item, index) => { if (index % 100 === 0) item.name += ' HD'; });
+  next.liveStreams = next.liveStreams.filter((_, index) => index % 1000 !== 1);
+  next.vodStreams.push(...next.vodStreams.slice(0, 12).map((item, index) => ({ ...item, stream_id: 990000 + index })));
+  const { syncXtreamCatalog } = load('src/repositories/XtreamSyncRepository.ts');
+  before = snapshot(); t = performance.now();
+  const refresh = await syncXtreamCatalog('bench', next, new Map());
+  stages.refreshMs = Math.round(performance.now() - t); stages.refreshCalls = diff(before, snapshot());
+  const refreshCalls = stages.refreshCalls.prepared + stages.refreshCalls.run + stages.refreshCalls.read;
+
   const count = table => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
   const report = {
     scale, node: process.version, date: new Date().toISOString(),
     rows: { channels: count('channels'), movies: count('movies'), series: count('series'), categories: count('categories') },
-    stages, totalMs: (stages.importMs ?? 0) + (stages.aggregationMs ?? 0), totalCalls: calls.prepared + calls.run + calls.read,
+    stages, totalMs: (stages.importMs ?? 0) + (stages.aggregationMs ?? 0), totalCalls: importCalls, refreshCalls, refresh,
     importResult: result, aggregation, heapMb: Math.round(process.memoryUsage().heapUsed / 1048576),
     foreignKeyErrors: db.prepare('PRAGMA foreign_key_check').all().length,
   };
@@ -99,5 +116,6 @@ const { catalog } = require('./synthetic-xtream-catalog.cjs');
   if (report.foreignKeyErrors) process.exitCode = 1;
   if (maxMs && report.totalMs > maxMs) { console.error(`Regression: ${report.totalMs} ms > ${maxMs} ms`); process.exitCode = 1; }
   if (maxCalls && report.totalCalls > maxCalls) { console.error(`Regression: ${report.totalCalls} SQLite calls > ${maxCalls}`); process.exitCode = 1; }
+  if (maxRefreshCalls && report.refreshCalls > maxRefreshCalls) { console.error(`Regression: ${report.refreshCalls} refresh SQLite calls > ${maxRefreshCalls}`); process.exitCode = 1; }
   db.close();
 })().catch(error => { console.error(error); process.exitCode = 1; });

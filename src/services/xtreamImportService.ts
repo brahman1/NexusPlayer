@@ -14,6 +14,7 @@ import { episodeDisplayName, naturalSortKey } from './channelPresentation';
 import { translate } from '../i18n';
 import { invalidateCatalogData } from './catalogInvalidation';
 import { perfMark } from './perfMarkers';
+import { sumXtreamSyncReport } from './xtreamSync';
 import { syncXtreamGuides } from './xtreamGuide';
 import { aggregationRepository, retainProviderPayload } from '../repositories/AggregationRepository';
 import { movieDetails, type MovieDetails } from '../repositories/movieDetails';
@@ -113,17 +114,24 @@ export async function refreshXtreamPlaylist(playlist: Playlist, onStep?: (step: 
   if (!credentials || !('username' in credentials)) throw new Error(translate('Identifiants Xtream indisponibles sur cet appareil.', 'Xtream credentials are unavailable on this device.'));
   const database = await getDatabase();
   await database.runAsync(`UPDATE playlists SET sync_status = 'syncing', last_error = NULL WHERE id = ?`, playlist.id);
+  const startedAt = Date.now();
   try {
     onStep?.({ stage: 'download' });
     const catalog = await fetchXtreamCatalog(playlist.endpoint, credentials, (status) => subscriptions.set(playlist.id, status));
+    perfMark('refresh-downloaded', startedAt, { channels: catalog.liveStreams.length, movies: catalog.vodStreams.length, series: catalog.series.length });
     const episodeCatalogs = new Map<string, Awaited<ReturnType<typeof fetchXtreamSeriesEpisodes>>>();
     const again = await seriesToReadAgain(playlist.id, catalog);
     for (const [done, item] of again.entries()) {
       onStep?.({ stage: 'episodes', done, total: again.length });
       episodeCatalogs.set(item.id, await fetchXtreamSeriesEpisodes(playlist.endpoint, credentials, item.externalId));
     }
+    perfMark('refresh-episodes', startedAt, { series: again.length });
     onStep?.({ stage: 'saving' });
+    const savingAt = Date.now();
     const result = await syncXtreamCatalog(playlist.id, catalog, episodeCatalogs);
+    const changes = sumXtreamSyncReport(result);
+    perfMark('refresh-saved', savingAt, { added: changes.added, modified: changes.modified, removed: changes.removed, unchanged: changes.unchanged });
+    perfMark('refresh-done', startedAt);
     invalidateCatalogData();
     return result;
   } catch (error) {
