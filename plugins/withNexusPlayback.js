@@ -1,6 +1,25 @@
-const { AndroidConfig, withAndroidManifest } = require('expo/config-plugins');
+const { AndroidConfig, withAndroidManifest, withMainActivity } = require('expo/config-plugins');
 
-module.exports = (config) => withAndroidManifest(config, (result) => {
+const FOCUS_NET = 'nexus-remote-focus';
+/**
+ * A remote key pressed while no view holds the focus reaches no view: Android TV hands it to nobody and
+ * the app never sees CH+ or the arrows until OK is pressed. MainActivity gives the focus back first.
+ */
+function addRemoteFocusNet(contents) {
+  if (contents.includes(FOCUS_NET)) return contents;
+  const method = `
+  // @generated ${FOCUS_NET}: a remote key with nothing focused would reach no view.
+  override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+    if (event.action == android.view.KeyEvent.ACTION_DOWN && currentFocus == null) window.decorView.requestFocus()
+    return super.dispatchKeyEvent(event)
+  }
+`;
+  const at = contents.lastIndexOf('}');
+  if (at < 0) throw new Error('MainActivity: class body not found');
+  return `${contents.slice(0, at).replace(/\s*$/, '\n')}${method}}\n`;
+}
+
+const withManifest = (config) => withAndroidManifest(config, (result) => {
   const manifest = result.modResults.manifest;
   const application = AndroidConfig.Manifest.getMainApplicationOrThrow(result.modResults);
   // Sources are supplied by the user and can be HTTP-only. Keep TLS certificate
@@ -22,3 +41,12 @@ module.exports = (config) => withAndroidManifest(config, (result) => {
   }
   return result;
 });
+
+const withRemoteFocusNet = (config) => withMainActivity(config, (result) => {
+  if (result.modResults.language !== 'kt') throw new Error('MainActivity: Kotlin expected');
+  result.modResults.contents = addRemoteFocusNet(result.modResults.contents);
+  return result;
+});
+
+module.exports = (config) => withRemoteFocusNet(withManifest(config));
+module.exports.addRemoteFocusNet = addRemoteFocusNet;

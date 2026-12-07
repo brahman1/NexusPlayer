@@ -106,3 +106,35 @@ it('hands the digit keys over for channel numbers, controls shown or not', async
   await press('1'); await press('2');
   expect(onDigit.mock.calls).toEqual([['1'], ['2']]);
 });
+
+it('gives the focus to the picture as soon as the controls hide, so CH+ always reaches the app', async () => {
+  const { screen } = await setup();
+  await act(async () => { jest.advanceTimersByTime(10); });
+  expect(screen.getByTestId('live-video-touch').props.hasTVPreferredFocus).toBe(false);
+  await act(async () => { jest.advanceTimersByTime(CONTROLS_HIDE_MS + 100); });
+  expect(screen.queryByTestId('live-video-controls')).toBeNull();
+  expect(screen.getByTestId('live-video-touch').props.hasTVPreferredFocus).toBe(true);
+});
+
+it('leaves the focus to the channel list while it is open', async () => {
+  const { screen } = await setup({ suppressed: true });
+  await act(async () => { jest.advanceTimersByTime(CONTROLS_HIDE_MS + 100); });
+  expect(screen.getByTestId('live-video-touch').props.hasTVPreferredFocus).toBe(false);
+});
+
+it('keeps the controls beside the panel, so the button the viewer is on never goes away', async () => {
+  const added = jest.spyOn(BackHandler, 'addEventListener');
+  const { callbacks, screen } = await setup({ fullscreen: false });
+  await act(async () => { jest.advanceTimersByTime(CONTROLS_HIDE_MS * 3); });
+  expect(screen.getByTestId('live-video-controls')).toBeTruthy();
+  const pause = screen.getByLabelText('Mettre en pause');
+  await press('down'); await press('right');
+  await act(async () => { jest.advanceTimersByTime(CONTROLS_HIDE_MS * 3); });
+  // The same button, never drawn again: its preferred focus is not taken back from the panel.
+  expect(screen.getByLabelText('Mettre en pause')).toBe(pause);
+  expect(callbacks.onPause).not.toHaveBeenCalled();
+  // Back is the screen's: it leaves the player instead of hiding controls.
+  expect(added).not.toHaveBeenCalled();
+  // The remote goes from button to button, never onto the picture behind them.
+  expect(screen.getByTestId('live-video-touch').props.focusable).toBe(false);
+});

@@ -6,6 +6,7 @@ import { Text } from './NexusText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
 import { colors, typography } from '../theme/tokens';
+import { focusOn } from './tvFocus';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -35,11 +36,15 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
   const [visible, setVisible] = useState(true);
   const [screenReader, setScreenReader] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touch = useRef<View>(null);
+  // On a TV beside the panel (« Votre direct ») the controls stay: hidden, the button the viewer was on
+  // would go with them, and each return would hand the focus back to Pause.
+  const autoHide = !Platform.isTV || fullscreen;
   const clear = useCallback(() => { if (timer.current) clearTimeout(timer.current); }, []);
   const reveal = useCallback(() => {
     clear(); setVisible(true);
-    if (!paused && !screenReader && !blocked) timer.current = setTimeout(() => setVisible(false), CONTROLS_HIDE_MS);
-  }, [blocked, clear, paused, screenReader]);
+    if (autoHide && !paused && !screenReader && !blocked) timer.current = setTimeout(() => setVisible(false), CONTROLS_HIDE_MS);
+  }, [autoHide, blocked, clear, paused, screenReader]);
   useEffect(() => {
     // Schedule the initial reveal/reset without setting state during the effect.
     const initial = setTimeout(reveal, 0);
@@ -54,10 +59,18 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
   // On TV, Back first hides the controls; the next Back leaves the player.
   const shown = visible && !suppressed;
   useEffect(() => {
-    if (!Platform.isTV || !shown || blocked) return;
+    if (!Platform.isTV || !shown || blocked || !autoHide) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { clear(); setVisible(false); return true; });
     return () => subscription.remove();
-  }, [blocked, clear, shown]);
+  }, [autoHide, blocked, clear, shown]);
+  // Controls gone, the picture takes the focus at once: a remote with nothing focused reaches no view,
+  // and CH+ would do nothing until OK.
+  const pictureFocused = Platform.isTV && !shown && !suppressed && !blocked;
+  useEffect(() => {
+    if (!pictureFocused) return;
+    const frame = requestAnimationFrame(() => focusOn(touch.current));
+    return () => cancelAnimationFrame(frame);
+  }, [pictureFocused]);
   useTVEventHandler((event) => {
     // Act once per press, on release: Android TV only reports the release of the arrow and media
     // keys to JavaScript (eventKeyAction 1); tvOS sends no key action at all.
@@ -84,7 +97,8 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
     <Ionicons name={icon} color={colors.text} size={primary ? 27 : 22} />
   </Pressable>;
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-    <Pressable testID="live-video-touch" pointerEvents={blocked ? 'none' : 'auto'} accessible={!visible} accessibilityRole="button" accessibilityLabel={tx('Afficher les commandes vidéo', 'Show video controls')} onPress={() => { if (visible && !paused && !screenReader) { clear(); setVisible(false); } else reveal(); }} style={StyleSheet.absoluteFill} />
+    {/* Beside the panel the remote moves between the buttons only: the picture behind them takes no focus. */}
+    <Pressable ref={touch} testID="live-video-touch" focusable={autoHide} hasTVPreferredFocus={pictureFocused} pointerEvents={blocked ? 'none' : 'auto'} accessible={!visible} accessibilityRole="button" accessibilityLabel={tx('Afficher les commandes vidéo', 'Show video controls')} onPress={() => { if (visible && !paused && !screenReader) { clear(); setVisible(false); } else reveal(); }} style={StyleSheet.absoluteFill} />
     {(shown || blocked && !suppressed) && <View pointerEvents="box-none" testID="live-video-controls" style={StyleSheet.absoluteFill}>
       <LinearGradient pointerEvents="none" colors={['rgba(0,0,0,0.76)', 'transparent', 'transparent', 'rgba(0,0,0,0.90)']} locations={[0, 0.36, 0.52, 1]} style={StyleSheet.absoluteFill} />
       {fullscreen && !blocked && <View pointerEvents="box-none" style={[styles.top, { paddingTop: Math.max(8, insets.top), paddingLeft: Math.max(12, insets.left), paddingRight: Math.max(12, insets.right) }]}>

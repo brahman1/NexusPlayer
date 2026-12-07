@@ -6,6 +6,7 @@ import { Text } from './NexusText';
 import { useI18n } from '../i18n';
 import { colors, radii, spacing, typography } from '../theme/tokens';
 import { formatTime } from '../services/playbackTime';
+import { focusOn } from './tvFocus';
 
 const textScale = typography.tv;
 
@@ -14,9 +15,6 @@ export const VOD_SEEK_SECONDS = 10;
 /** The bar hides after this long without a key press, unless the film is paused or a list is open. */
 export const VOD_CONTROLS_HIDE_MS = 4_000;
 
-// react-native-tvos gives its views an imperative focus request: a preferred focus alone is not taken
-// when the remote moves it.
-const focusOn = (view: ViewHandle | null | undefined) => (view as unknown as { requestTVFocus?: () => void } | null | undefined)?.requestTVFocus?.();
 
 /** One audio or subtitle track, as the viewer reads it. */
 export type VodTrackOption = { key: string; label: string; mark?: string | null; active: boolean; onSelect: () => void };
