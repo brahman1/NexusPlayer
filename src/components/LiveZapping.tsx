@@ -62,7 +62,8 @@ export function ChannelNumberEntry({ typed, station }: { typed: string; station?
 }
 
 /** The channel list opened with Left while watching: the channels zapping goes through, with what is on. */
-export function LiveChannelPanel({ title, stations, currentId, onPlay }: { title: string; stations: LiveStation[]; currentId: string; onPlay: (station: LiveStation) => void }) {
+/** `numbers` gives each channel's number (TNT numbers in a French list); by default its place in the list. */
+export function LiveChannelPanel({ title, stations, numbers, currentId, onPlay }: { title: string; stations: LiveStation[]; numbers?: number[]; currentId: string; onPlay: (station: LiveStation) => void }) {
   const { language, tx } = useI18n();
   const { guide, clock, want } = useStationGuide();
   const [onViewable] = useState(() => ({ viewableItems }: { viewableItems: ViewToken<LiveStation>[] }) => want(viewableItems.flatMap((token) => token.item ? [token.item] : [])));
@@ -75,9 +76,10 @@ export function LiveChannelPanel({ title, stations, currentId, onPlay }: { title
       renderItem={({ item, index }) => {
         const slot = guide.get(item.id)?.now ?? null;
         const current = item.id === currentId;
-        return <FocusableCard accessibilityLabel={[`${index + 1}`, item.name, slot?.title].filter(Boolean).join(', ')} accessibilityRole="button" autoFocus={current} focusedStyle={styles.itemFocused}
+        const number = numbers?.[index] ?? index + 1;
+        return <FocusableCard accessibilityLabel={[`${number}`, item.name, slot?.title].filter(Boolean).join(', ')} accessibilityRole="button" autoFocus={current} focusedStyle={styles.itemFocused}
           onPress={() => onPlay(item)} still style={[styles.item, current && styles.itemCurrent]}>
-          <Text style={styles.itemNumber}>{index + 1}</Text>
+          <Text style={styles.itemNumber}>{number}</Text>
           <Logo size={52} station={item} />
           <View style={styles.itemCopy}>
             <Text numberOfLines={1} style={[styles.itemName, current && styles.itemNameCurrent]}>{item.name}</Text>

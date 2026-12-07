@@ -68,11 +68,12 @@ describe('zapping', () => {
     expect(scope.stations.map((station) => station.name).sort()).toEqual(['Delta', 'Gamma']);
   });
   it('follows the provider order of the folder, not the alphabet', () => {
-    const french = buildLiveCatalog([
-      row('tfx', 'TFX', 'FR| TNT', { providerOrder: 11 }), row('tf1', 'TF1', 'FR| TNT', { providerOrder: 1 }),
-      row('f2', 'France 2', 'FR| TNT', { providerOrder: 2 }), row('arte', 'Arte', 'FR| TNT'), row('tmc', 'TMC', 'FR| TNT', { providerOrder: 10 }),
+    // Channels without a TNT number, which would come first: see tntNumbers.test.ts.
+    const cinema = buildLiveCatalog([
+      row('alpha', 'Alpha Ciné', 'FR| CINÉMA', { providerOrder: 11 }), row('zeta', 'Zeta Ciné', 'FR| CINÉMA', { providerOrder: 1 }),
+      row('mu', 'Mu Ciné', 'FR| CINÉMA', { providerOrder: 2 }), row('beta', 'Beta Ciné', 'FR| CINÉMA'), row('kappa', 'Kappa Ciné', 'FR| CINÉMA', { providerOrder: 10 }),
     ]);
-    expect(zapList(french, byName(french, 'TF1')).map((station) => station.name)).toEqual(['TF1', 'France 2', 'TMC', 'TFX', 'Arte']);
+    expect(zapList(cinema, byName(cinema, 'Zeta')).map((station) => station.name)).toEqual(['Zeta Ciné', 'Mu Ciné', 'Kappa Ciné', 'Alpha Ciné', 'Beta Ciné']);
   });
   it('zaps through the folder of the stream playing, when a channel is in several', () => {
     const [sport, tnt, ...others] = [

@@ -373,21 +373,24 @@ export function PlayerScreen() {
     zapPressedAt.current ||= Date.now();
     tuneTo(trail.previous.channelId);
   }, [burst, trail.previous, tuneTo]);
-  // Channel numbers are positions in the zapping list, the numbers the banner shows.
+  // The numbers the banner shows: TNT numbers in a list of French channels, else places in the list.
+  const zapNumbers = useMemo(() => zapping?.numbers ?? [], [zapping]);
+  const stationAt = useCallback((number: number) => zapStations[zapNumbers.indexOf(number)], [zapNumbers, zapStations]);
+  const lastNumber = zapNumbers.at(-1) ?? 0;
   const goToNumber = useCallback((typed: string) => {
-    const station = zapStations[Number(typed) - 1];
+    const station = stationAt(Number(typed));
     if (!station || station.id === currentStation?.id) return;
     burst.cancel();
     setBanner(station);
     zapPressedAt.current ||= Date.now();
     playStation(station);
-  }, [burst, currentStation?.id, playStation, zapStations]);
+  }, [burst, currentStation?.id, playStation, stationAt]);
   const typeDigit = useCallback((digit: string) => {
     if (zapStations.length < 2) return;
-    const { typed, complete } = typeChannelDigit(typedNumber, digit, zapStations.length);
+    const { typed, complete } = typeChannelDigit(typedNumber, digit, lastNumber);
     setTypedNumber(complete ? '' : typed);
     if (complete) goToNumber(typed);
-  }, [goToNumber, typedNumber, zapStations.length]);
+  }, [goToNumber, lastNumber, typedNumber, zapStations.length]);
   useEffect(() => {
     if (!typedNumber) return;
     const timer = setTimeout(() => { setTypedNumber(''); goToNumber(typedNumber); }, CHANNEL_NUMBER_SETTLE_MS);
@@ -397,7 +400,7 @@ export function PlayerScreen() {
   const goLive = () => { setBehindLive(false); setPaused(false); tune({ type: 'retry' }); };
   const togglePause = () => { if (!paused) setBehindLive(true); setPaused(!paused); };
   const panelTitle = zapping?.kind === 'favorites' ? tx('Mes favoris', 'My favorites') : zapping?.kind === 'folder' ? zapping.folder! : tx('Toutes les chaînes', 'All channels');
-  const bannerPosition = banner ? zapStations.findIndex((station) => station.id === banner.id) + 1 : 0;
+  const bannerPosition = banner ? zapNumbers[zapStations.findIndex((station) => station.id === banner.id)] ?? 0 : 0;
   const toggleFavorite = useCallback(async () => {
     if (!channel || !currentStation || favoriteLock.current) return;
     favoriteLock.current = true; setFavoriteBusy(true);
@@ -428,9 +431,9 @@ export function PlayerScreen() {
         {failover && <CopyNotice text={failover} />}
         {tuner.exhausted && gaveUp?.channel === channel.id && <LiveFailurePanel problem={gaveUp.problem} onRetry={retryManually} onNext={zapStations.length > 1 ? () => zap(1) : undefined} onBack={goBack} />}
         {fullscreen && <>
-          {typedNumber && !panelOpen && <ChannelNumberEntry typed={typedNumber} station={zapStations[Number(typedNumber) - 1]} />}
-          {banner && !panelOpen && <LiveZapBanner position={bannerPosition} station={banner} total={zapStations.length} recall={trail.previous?.name} />}
-          {panelOpen && currentStation && <LiveChannelPanel currentId={currentStation.id} onPlay={pickFromPanel} stations={zapStations} title={panelTitle} />}
+          {typedNumber && !panelOpen && <ChannelNumberEntry typed={typedNumber} station={stationAt(Number(typedNumber))} />}
+          {banner && !panelOpen && <LiveZapBanner position={bannerPosition} station={banner} total={zapping?.tnt ? 0 : zapStations.length} recall={trail.previous?.name} />}
+          {panelOpen && currentStation && <LiveChannelPanel currentId={currentStation.id} numbers={zapNumbers} onPlay={pickFromPanel} stations={zapStations} title={panelTitle} />}
         </>}
       </>}>
       {tuner.engine === 'native' ? <NativeLiveSurface key={`native:${channel.id}:${tuner.generation}`} {...surfaceProps} /> : <VlcLiveSurface key={`vlc:${channel.id}:${tuner.generation}`} {...surfaceProps} />}

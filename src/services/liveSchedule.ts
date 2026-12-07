@@ -1,5 +1,6 @@
 import type { GuideSlot } from '../repositories/LiveProgrammeRepository';
 import type { LiveStation } from './liveCatalog';
+import { numberChannels } from './tntNumbers';
 
 /**
  * "Tonight": from 18:00 (or now, if later) to midnight. Late in the evening it is the next three
@@ -43,12 +44,17 @@ export function laneLayout(slot: { startsAt: string; endsAt: string }, windowSta
  * order (as in the source's list: TF1 before TFX), otherwise the whole list. It wraps around at both
  * ends. The player keeps the list of the channel zapping started from: see `PlayerScreen`.
  */
-export type ZapScope = { kind: 'favorites' | 'folder' | 'all'; folder?: string; stations: LiveStation[] };
+export type ZapScope = {
+  kind: 'favorites' | 'folder' | 'all'; folder?: string; stations: LiveStation[];
+  /** Each channel's number, in the order of `stations`: TNT numbers for French channels (`tnt`), else its place. */
+  numbers: number[]; tnt: boolean;
+};
+const scoped = (kind: ZapScope['kind'], list: LiveStation[], folder?: string): ZapScope => ({ kind, ...(folder ? { folder } : {}), ...numberChannels(list) });
 
 export function zapScope(stations: LiveStation[], current: LiveStation, playingId?: string): ZapScope {
   if (current.isFavorite) {
     const favorites = stations.filter((station) => station.isFavorite);
-    if (favorites.length > 1) return { kind: 'favorites', stations: favorites };
+    if (favorites.length > 1) return scoped('favorites', favorites);
   }
   // A channel grouped from several folders zaps through the folder of the stream playing.
   const playing = current.variants.find((variant) => variant.id === playingId) ?? current.variants[0];
@@ -66,9 +72,9 @@ export function zapScope(stations: LiveStation[], current: LiveStation, playingI
     });
     // The provider's order where it is known; channels without one keep the catalog's order, after.
     siblings.sort((a, b) => a.order - b.order || a.index - b.index);
-    if (siblings.length > 1) return { kind: 'folder', folder, stations: siblings.map((entry) => entry.station) };
+    if (siblings.length > 1) return scoped('folder', siblings.map((entry) => entry.station), folder);
   }
-  return { kind: 'all', stations };
+  return scoped('all', stations);
 }
 
 /** The channel a run of zapping started from, and the stream it was playing. */
