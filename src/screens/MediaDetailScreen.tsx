@@ -43,8 +43,9 @@ export function MediaDetailScreen() {
   const { width } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
   const [item, setItem] = useState<Movie | Series | null>(null);
-  const [episodes, setEpisodes] = useState<EpisodeRow[]>([]);
-  const [resumeEpisodeId, setResumeEpisodeId] = useState<string | null>(null);
+  // The episodes of the series shown: those of the previous one are never kept while the next ones load.
+  const [episodesFor, setEpisodesFor] = useState<{ id: string; rows: EpisodeRow[]; resumeId: string | null; status: 'loading' | 'ready' | 'error' } | null>(null);
+  const [episodesAttempt, setEpisodesAttempt] = useState(0);
   const [hasMovieProgress, setHasMovieProgress] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
@@ -93,23 +94,6 @@ export function MediaDetailScreen() {
       perfMark('series', startedAt, undefined, 'detail');
       if(!active)return;
       setItem(media);
-      let rows = await discovery.episodes(id);
-      if (rows.length === 0) {
-        await syncXtreamSeriesEpisodes(id);
-        await aggregationRepository.ensure();
-        rows = await discovery.episodes(id);
-      }
-      perfMark('episodes', startedAt, { episodes: rows.length }, 'detail');
-      if(!active)return;
-      setEpisodes(rows);
-      setSelectedSeason(rows[0]?.season_number ?? null);
-      const resume=await progressRepository.resumeEpisodeForSeries(id);
-      if(!active)return;
-      const target=resume?.id??rows[0]?.id??null;
-      setResumeEpisodeId(resume?.id??null);
-      if (target) {
-        void discovery.episodeById(target).then((episode) => episode && prefetchXtreamMedia(episode.playlist_id, episode.stream_url)).catch(() => undefined);
-      }
     };
     load().catch(() => undefined).finally(() => {if(active)setLoading(false);});
     // Optional enrichment never delays local details/playback and stays disabled without approved access.
@@ -117,9 +101,34 @@ export function MediaDetailScreen() {
     return ()=>{active=false;};
   }, [id, kind,language,revision]);
 
+  // The episodes, read apart: the page shows at once. A series never opened before downloads them first;
+  // they are shown as the source lists them, the catalog's classification taking them in afterwards.
+  useEffect(() => {
+    if (kind !== 'series' || !id) return;
+    let active = true;
+    const startedAt = Date.now();
+    const load = async () => {
+      let rows = await discovery.episodes(id);
+      if (rows.length === 0 && await syncXtreamSeriesEpisodes(id) > 0) rows = await discovery.episodes(id);
+      const resume = await progressRepository.resumeEpisodeForSeries(id);
+      perfMark('episodes', startedAt, { episodes: rows.length }, 'detail');
+      if (!active) return;
+      setEpisodesFor({ id, rows, resumeId: resume?.id ?? null, status: 'ready' });
+      setSelectedSeason(rows[0]?.season_number ?? null);
+      const target = resume?.id ?? rows[0]?.id;
+      if (target) void discovery.episodeById(target).then((episode) => episode && prefetchXtreamMedia(episode.playlist_id, episode.stream_url)).catch(() => undefined);
+    };
+    load().catch(() => { if (active) setEpisodesFor({ id, rows: [], resumeId: null, status: 'error' }); });
+    return () => { active = false; };
+  }, [id, kind, revision, episodesAttempt]);
+
   // Results of the previous title are never shown while the new ones load.
   const similar = similarFor && similarFor.id === identity?.canonicalId ? similarFor.items : [];
   const versions = versionsFor?.id === id ? versionsFor.items : [];
+  const episodeState = episodesFor?.id === id ? episodesFor : null;
+  const episodes = episodeState?.rows ?? [];
+  const resumeEpisodeId = episodeState?.resumeId ?? null;
+  const episodesLoading = kind === 'series' && episodes.length === 0 && episodeState?.status !== 'ready' && episodeState?.status !== 'error';
   const labels = versionLabels(versions, language);
   const headerTitle = item?.name ?? (kind === 'series' ? tx('Série', 'Series') : tx('Film', 'Movie'));
 
@@ -190,7 +199,12 @@ export function MediaDetailScreen() {
     <RevealProvider value={reveal}><FlatList removeClippedSubviews={!Platform.isTV} ref={list} data={kind === 'series' ? visibleEpisodes : []} contentContainerStyle={styles.container} ListHeaderComponent={header} keyExtractor={(episode) => episode.id} initialNumToRender={8} windowSize={5} maxToRenderPerBatch={8}
       ListFooterComponent={similar.length > 0 ? <View style={{ paddingHorizontal: gutter }}><ContentRail data={similar} keyExtractor={(media) => media.id} title={tx('Titres similaires', 'More like this')}
         renderItem={({ item: media }) => <MediaPoster focusKey={`similar:${media.id}`} imageUrl={media.posterUrl} meta={[plausibleYear(media.releaseYear), media.genre?.split(/[,/]/)[0]?.trim()].filter(Boolean).join(' · ') || undefined} title={media.name} width={Platform.isTV ? 140 : 132} onPress={() => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: media.id } })} />} /></View> : null}
-      ListEmptyComponent={kind === 'series' ? <View style={{ paddingHorizontal: gutter }}><EmptyState title={tx('Épisodes indisponibles', 'Episodes unavailable')} detail={tx('La source n’a pas fourni de détail pour ces épisodes.', 'The source has not supplied details for these episodes.')} /></View> : null}
+      ListEmptyComponent={kind !== 'series' ? null : episodesLoading
+        ? <View accessibilityLabel={tx('Chargement des épisodes', 'Loading episodes')} style={[styles.episodesLoading, { paddingHorizontal: gutter }]}><ActivityIndicator color={colors.accentStrong} /><Text style={styles.episodeMeta}>{tx('Chargement des épisodes…', 'Loading episodes…')}</Text></View>
+        : episodeState?.status === 'error'
+          ? <View style={{ paddingHorizontal: gutter }}><EmptyState icon="cloud-offline-outline" title={tx('Épisodes non chargés', 'Episodes not loaded')} detail={tx('La source n’a pas répondu. Vérifiez la connexion, puis réessayez.', 'The source did not respond. Check the connection, then try again.')}
+            action={<ActionButton icon="refresh" label={tx('Réessayer', 'Try again')} onPress={() => { setEpisodesFor({ id, rows: [], resumeId: null, status: 'loading' }); setEpisodesAttempt((value) => value + 1); }} variant="secondary" />} /></View>
+          : <View style={{ paddingHorizontal: gutter }}><EmptyState title={tx('Épisodes indisponibles', 'Episodes unavailable')} detail={tx('La source n’a pas fourni de détail pour ces épisodes.', 'The source has not supplied details for these episodes.')} /></View>}
       renderItem={({ item: episode }) => {
         const minutes = episode.duration_seconds ? Math.round(episode.duration_seconds / 60) : null;
         const resume = episode.id === resumeEpisodeId;
@@ -230,6 +244,7 @@ const styles = StyleSheet.create({
   label: { color: colors.textMuted, fontSize: textScale.meta, fontWeight: '600' },
   chips: { gap: spacing.sm, paddingRight: spacing.lg },
   poster: { aspectRatio: 2 / 3, borderRadius: radii.lg, flexShrink: 0 },
+  episodesLoading: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.lg },
   episodesHeader: { gap: spacing.sm, marginBottom: spacing.sm, marginTop: spacing.md },
   sectionTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
   episode: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, minHeight: Platform.isTV ? layout.tvTargetHeight + 16 : 64, paddingVertical: spacing.sm },

@@ -191,7 +191,8 @@ export async function syncXtreamMovieDetails(movieId: string) {
 
 export async function syncXtreamSeriesEpisodes(seriesId: string) {
   const database = await getDatabase();
-  const source = await database.getFirstAsync<{ playlist_id: string; external_id: string | null; endpoint: string }>(`SELECT s.playlist_id, s.external_id, p.endpoint FROM series s JOIN playlists p ON p.id = s.playlist_id WHERE s.id = ?`, seriesId);
+  const source = await database.getFirstAsync<{ playlist_id: string; external_id: string | null; endpoint: string }>(`SELECT s.playlist_id, s.external_id, p.endpoint FROM series s JOIN playlists p ON p.id = s.playlist_id WHERE s.id = ? AND p.source_kind = 'xtream'`, seriesId);
+  // A playlist (M3U) lists its episodes itself: there is nothing to download.
   if (!source) return 0;
   const credentials = await loadCredentials(source.playlist_id);
   if (!credentials || !('username' in credentials)) throw new Error(translate('Identifiants Xtream indisponibles sur cet appareil.', 'Xtream credentials are unavailable on this device.'));
@@ -204,7 +205,8 @@ export async function syncXtreamSeriesEpisodes(seriesId: string) {
     await database.runAsync('UPDATE series SET external_id = ? WHERE id = ?', externalId, seriesId);
   }
   const episodes = await fetchXtreamSeriesEpisodes(source.endpoint, credentials, externalId);
-  await aggregationRepository.ensure();
+  // Written at once, never after a classification pass: the episodes are read as listed until the
+  // classification started below takes them in (a pass under way starts again to include them).
   await database.withExclusiveTransactionAsync(async (database) => {
     await database.runAsync('DELETE FROM episodes WHERE series_id = ?', seriesId);
     for (const episode of episodes) {

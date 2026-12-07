@@ -42,7 +42,10 @@ type Row = { id: string; playlist_id: string; name: string; kind: RawContent['le
 export type AggregationMetrics = { processed: number; unchanged: number; created: number; merged: number; proposed: number; unresolved: number;
   externalRequests: number; elapsedMs: number; stages: Record<string, number>; complete: boolean };
 const emptyMetrics = (): AggregationMetrics => ({ processed: 0, unchanged: 0, created: 0, merged: 0, proposed: 0, unresolved: 0, externalRequests: 0, elapsedMs: 0, stages: {}, complete: false });
+type EpisodeRow = { id: string; season_number: number; episode_number: number; name: string; duration_seconds: number | null };
 let pending: Promise<AggregationMetrics> | null = null;
+// Asked again during a pass: a change it may have missed (it gave up after three restarts) is taken in after it.
+let again = false;
 let indexing: Promise<void> | null = null;
 let lastMetrics = emptyMetrics();
 let lastRevision = '';
@@ -592,7 +595,7 @@ export class AggregationRepository {
     return { added: { days: addedDays, items: addedItems }, topRated, inLanguage };
   }
   async ensure(): Promise<AggregationMetrics> {
-    if (pending) return pending;
+    if (pending) { again = true; return pending; }
     pending = (async () => {
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
@@ -608,7 +611,11 @@ export class AggregationRepository {
       const db = await getDatabase();
       await db.runAsync(`UPDATE aggregation_jobs SET status='error' WHERE id=1`).catch(() => undefined);
       throw error;
-    }).finally(() => { pending = null; });
+    }).finally(() => {
+      pending = null;
+      // A pass with nothing new to take in returns at once.
+      if (again) { again = false; void this.ensure().catch(() => undefined); }
+    });
     return pending;
   }
   /** Word index of a catalog aggregated before it existed, built once in the background. */
@@ -939,8 +946,29 @@ export class AggregationRepository {
       JOIN channels ch ON ch.id=s.legacy_id WHERE c.kind IN('live','unresolved') AND ${conditions.join(' AND ')} ORDER BY COALESCE(ch.last_watched_at,'') DESC,c.search_key,c.id LIMIT ?`,...candidateParams,...params,limit);
   }
   async episodes(seriesId: string) {
+    const rows = await this.aggregatedEpisodes(seriesId);
+    return rows.length ? rows : this.unclassifiedEpisodes(seriesId);
+  }
+  /**
+   * Episodes just downloaded, before the catalog's next classification takes them in: read as the source
+   * listed them, so a series opened for the first time (or downloaded again) shows its episodes at once.
+   * Episodes the classification holds as available are never read here, nor those it found adult.
+   */
+  private async unclassifiedEpisodes(seriesId: string) {
     const db = await getDatabase();
-    return db.getAllAsync<{ id: string; season_number: number; episode_number: number; name: string; duration_seconds: number | null }>(`WITH ranked AS (
+    const parental = catalogParental.allowed() ? '1=1' : `${legacyCatalogVisibility('s', 'series')}
+      AND NOT EXISTS(SELECT 1 FROM aggregation_payloads raw WHERE raw.kind='episode' AND raw.legacy_id=ep.id AND json_extract(raw.payload,'$.is_adult') IN(1,'1'))
+      AND NOT EXISTS(SELECT 1 FROM aggregation_sources ss JOIN canonical_contents sc ON sc.id=ss.canonical_id WHERE ss.legacy_kind='series' AND ss.legacy_id=s.id AND sc.adult=1)
+      AND NOT EXISTS(SELECT 1 FROM aggregation_sources es JOIN canonical_contents ec ON ec.id=es.canonical_id WHERE es.legacy_kind='episode' AND es.legacy_id=ep.id AND ec.adult=1)`;
+    return db.getAllAsync<EpisodeRow>(`SELECT ep.id,COALESCE(ep.season_number,-1) AS season_number,COALESCE(ep.episode_number,-1) AS episode_number,
+      COALESCE(NULLIF(ep.display_name,''),ep.name) AS name,ep.duration_seconds
+      FROM episodes ep JOIN series s ON s.id=ep.series_id
+      WHERE ep.series_id=? AND NOT EXISTS(SELECT 1 FROM aggregation_sources a WHERE a.legacy_kind='episode' AND a.legacy_id=ep.id AND a.available=1) AND ${parental}
+      ORDER BY season_number<0,season_number,episode_number<0,episode_number,name`, seriesId);
+  }
+  private async aggregatedEpisodes(seriesId: string) {
+    const db = await getDatabase();
+    return db.getAllAsync<EpisodeRow>(`WITH ranked AS (
       SELECT s.legacy_id,c.title,COALESCE(c.season_number,-1) AS season,COALESCE(c.episode_number,-1) AS episode,
         ROW_NUMBER() OVER(PARTITION BY c.id ORDER BY s.priority DESC,s.id) AS n
       FROM canonical_contents c JOIN aggregation_sources s ON s.canonical_id=c.id AND s.available=1 AND s.legacy_kind='episode'
