@@ -380,3 +380,27 @@ Catalogue réel rejoué par `node scripts/fake-xtream-server.cjs .tmp-tests/real
 
 - Émulateur, pendant la réindexation des règles v4 : guide lu en flux en 504 s, 149 139 programmes gardés (3 h passées, 48 h à venir), 75 transactions, la plus longue 609 ms, pas de plantage mémoire.
 - Écran Guide : la requête `guideRange` passe par les chaînes puis l'index du guide (`CROSS JOIN`). Dans l'autre ordre elle dépasse 2 min sur PC ; dans celui-ci 121 ms sur PC. Sur l'émulateur, programmes affichés 30 s après l'installation, démarrage à froid compris.
+
+## Actualisation Xtream d'une vraie source (2026-12-07)
+
+Source réelle de 44 897 chaînes, 132 818 films et 28 746 séries, sur émulateur Android TV. Les durées viennent des jalons `perf:import:refresh-*` de `refreshXtreamPlaylist`.
+
+| Étape | Avant (`449708a`) | Lignes par lots (`5fe369f`) |
+|---|---|---|
+| Téléchargement des listes | environ 90 s | 85 s |
+| Épisodes relus | environ 20 s | 4 s (1 série) |
+| Enregistrement du catalogue | environ 365 s | **153 s** |
+| Total | 8 min 07 | **4 min 01** |
+| Résultat | +12, 56 modifiés, 207 612 inchangés | +10, 46 modifiés, 207 634 inchangés |
+
+Les durées « avant » viennent d'un relevé de la bannière toutes les 15 s, à 15 s près. Avant les lots, l'actualisation écrivait chaque titre et son entrée fournisseur ligne par ligne, soit environ 400 000 appels natifs.
+
+**Banc `bench-import 0.25`** (liste du lendemain : 111 chaînes renommées, 12 supprimées, 12 films nouveaux) :
+- actualisation : 102 268 → 286 appels SQLite ;
+- le CI vérifie maintenant `--max-refresh-calls 600`.
+
+**Où passe le reste, profil PC au quart du volume** (environ 5,4 s) :
+- moitié : relecture de l'existant et comparaison ;
+- moitié : réécriture des lignes, dont films 1,3 s, entrées fournisseur 0,6 s et chaînes 0,5 s.
+
+Presque toutes les lignes réécrites sont inchangées. **Prochain levier :** n'écrire que les lignes ajoutées ou modifiées. Cela demande une empreinte des entrées fournisseur, dont certains champs (comme `num` ou `is_adult`) ne sont pas dans la signature. op-sqlite n'apporterait presque rien ici, puisqu'il ne reste qu'environ 300 appels.
