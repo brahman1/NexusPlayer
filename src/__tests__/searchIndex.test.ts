@@ -1,4 +1,4 @@
-import { facetTerm, indexProgrammeTitles, indexTerms, pruneProgrammeTitles, refreshSearchTerms, searchProgrammes, searchWords, termRanges } from '../repositories/searchIndex';
+import { buildSearchIndex, facetTerm, indexProgrammeTitles, indexTerms, markSearchIndexStale, pruneProgrammeTitles, refreshSearchTerms, searchProgrammes, searchWords, termRanges } from '../repositories/searchIndex';
 import { migrationV21, migrationV22, migrationV23 } from '../storage/migrations';
 
 type Sqlite = { exec(sql: string): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): unknown } };
@@ -18,6 +18,7 @@ function database() {
     getAllAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).all(...params),
     getFirstAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).get(...params) ?? null,
     runAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).run(...params),
+    execAsync: async (sql: string) => db.exec(sql),
   };
   return { db, store: store as unknown as Parameters<typeof refreshSearchTerms>[0] };
 }
@@ -86,6 +87,45 @@ describe('catalog word index', () => {
     await refreshSearchTerms(store, ['c1', 'c2']);
     expect(words(db, 'c1').filter(term => term.startsWith('~'))).toEqual(['~category:platform:bein', '~category:sports', '~language:fr', '~quality:fhd']);
     expect(words(db, 'c2').filter(term => term.startsWith('~'))).toEqual(['~country:qa', '~language:ar', '~quality:4k']);
+  });
+
+  it('rebuilds the whole index with the words identity-by-identity updates give', async () => {
+    const catalog = `INSERT INTO canonical_contents VALUES('c1','Élite','elite'),('c2','الحب الأول','الحب الاول'),('c3','é 2 Ω','e 2 ω'),('c4','名探偵コナン','名探偵コナン'),('c5','24','24');
+      INSERT INTO aggregation_sources VALUES('s1','c1','{"name":"ES| Élite 4K"}','{"language":"es","quality":"4K"}'),('s2','c2','{"name":"AR| الحب الأول"}','{"language":"ar","country":"EG"}'),
+        ('s3','c3','{"name":"é"}','{}'),('s4','c4','{"name":"JP| Detective Conan"}','{"language":"ja"}'),('s5','c5','{"name":"24 (2001)"}','{}');
+      INSERT INTO canonical_assignments VALUES('c1','drama','provider',90),('c2','romance','rules',80),('c5','action','folder',60);`;
+    const updated = database(), rebuilt = database();
+    updated.db.exec(catalog); rebuilt.db.exec(catalog);
+    await refreshSearchTerms(updated.store, ['c1', 'c2', 'c3', 'c4', 'c5']);
+    // Words of a former catalog go: the rebuild starts from nothing.
+    rebuilt.db.exec("INSERT INTO search_terms VALUES('stale','x','gone'); INSERT INTO search_documents VALUES('gone','x','stale')");
+    await markSearchIndexStale(rebuilt.store);
+    expect(await buildSearchIndex(rebuilt.store, task => task(rebuilt.store), async () => {})).toBe(5);
+    const rows = (db: Sqlite, table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY 1,2,3`).all();
+    expect(rows(rebuilt.db, 'search_terms')).toEqual(rows(updated.db, 'search_terms'));
+    expect(rows(rebuilt.db, 'search_documents')).toEqual(rows(updated.db, 'search_documents'));
+    expect(matching(rebuilt.db, 'الحب')).toEqual(['c2']);
+    expect(rebuilt.db.prepare("SELECT name FROM sqlite_master WHERE name='search_terms_staged'").all()).toEqual([]);
+    expect(rebuilt.db.prepare('SELECT ready FROM search_index_state').get()).toEqual({ ready: 1 });
+  });
+
+  it('leaves an index waiting for its rebuild to the rebuild, started over when identities change meanwhile', async () => {
+    const { db, store } = database();
+    db.exec(`INSERT INTO canonical_contents VALUES('c1','La Casa de Papel','la casa de papel');
+      INSERT INTO aggregation_sources(id,canonical_id,raw_json) VALUES('s1','c1','{"name":"La Casa de Papel"}');`);
+    await markSearchIndexStale(store);
+    await refreshSearchTerms(store, ['c1']);
+    expect(words(db, 'c1')).toEqual([]);
+    // Renamed once its words are staged: the rebuild starts over and keeps the new title only.
+    let pauses = 0;
+    await buildSearchIndex(store, task => task(store), async () => {
+      if (pauses++) return;
+      db.exec("UPDATE canonical_contents SET title='Money Heist', search_key='money heist' WHERE id='c1'");
+      await refreshSearchTerms(store, ['c1']);
+    });
+    expect(words(db, 'c1')).toEqual(['casa', 'de', 'heist', 'la', 'money', 'papel']);
+    expect(db.prepare("SELECT DISTINCT search_key FROM search_terms WHERE canonical_id='c1'").all()).toEqual([{ search_key: 'money heist' }]);
+    expect(db.prepare('SELECT ready FROM search_index_state').get()).toEqual({ ready: 1 });
   });
 
   it('finds guide programmes by title words and forgets titles no longer broadcast', async () => {

@@ -71,7 +71,7 @@ export function termRanges(query: string, max = 10) {
   });
 }
 
-async function writeRows(db: DB, head: string, tail: string, rows: readonly (readonly string[])[]) {
+async function writeRows(db: DB, head: string, tail: string, rows: readonly (readonly (string | number)[])[]) {
   if (!rows.length) return;
   const width = rows[0]!.length, size = Math.floor(4000 / width), tuple = `(${Array(width).fill('?').join(',')})`;
   for (let at = 0; at < rows.length; at += size) {
@@ -108,6 +108,15 @@ function identityTerms(title: string, json: string | null, categories: string | 
   return [...indexTerms([title, names]), ...facets];
 }
 
+/** Title, title key, sources' `[name, language, country, quality]` and categories of these identities (at most CHUNK). */
+function identityRows(db: DB, ids: readonly string[]) {
+  return db.getAllAsync<{ id: string; title: string; search_key: string; sources: string | null; categories: string | null }>(`SELECT c.id,c.title,c.search_key,
+      (SELECT json_group_array(json_array(json_extract(s.raw_json,'$.name'),json_extract(s.normalized_json,'$.language'),
+        json_extract(s.normalized_json,'$.country'),json_extract(s.normalized_json,'$.quality'))) FROM aggregation_sources s WHERE s.canonical_id=c.id) AS sources,
+      (SELECT json_group_array(DISTINCT a.category_id) FROM canonical_assignments a WHERE a.canonical_id=c.id) AS categories
+      FROM canonical_contents c WHERE c.id IN(${ids.map(() => '?').join(',')})`, ...ids);
+}
+
 /**
  * Brings the words of these identities in line with their current title, sources and categories. Each
  * word carries the identity's title key, so matches can be put in title order from the index alone.
@@ -115,14 +124,12 @@ function identityTerms(title: string, json: string | null, categories: string | 
  * reindex that keeps names and titles unchanged writes nothing.
  */
 export async function refreshSearchTerms(db: DB, ids: Iterable<string>) {
+  // An index waiting for its rebuild is written by the rebuild alone, started over if it is running.
+  if (!await searchIndexReady(db)) { generation++; return; }
   const all = [...new Set(ids)];
   for (let i = 0; i < all.length; i += CHUNK) {
     const chunk = all.slice(i, i + CHUNK), marks = chunk.map(() => '?').join(',');
-    const rows = await db.getAllAsync<{ id: string; title: string; search_key: string; sources: string | null; categories: string | null }>(`SELECT c.id,c.title,c.search_key,
-      (SELECT json_group_array(json_array(json_extract(s.raw_json,'$.name'),json_extract(s.normalized_json,'$.language'),
-        json_extract(s.normalized_json,'$.country'),json_extract(s.normalized_json,'$.quality'))) FROM aggregation_sources s WHERE s.canonical_id=c.id) AS sources,
-      (SELECT json_group_array(DISTINCT a.category_id) FROM canonical_assignments a WHERE a.canonical_id=c.id) AS categories
-      FROM canonical_contents c WHERE c.id IN(${marks})`, ...chunk);
+    const rows = await identityRows(db, chunk);
     const stored = new Map((await db.getAllAsync<{ canonical_id: string; search_key: string; terms: string }>(`SELECT canonical_id,search_key,terms FROM search_documents WHERE canonical_id IN(${marks})`, ...chunk))
       .map(row => [row.canonical_id, row]));
     const removed: [string, string, string][] = [], added: [string, string, string][] = [], documents: [string, string, string][] = [], gone: string[] = [];
@@ -209,29 +216,100 @@ export async function buildProgrammeIndex(db: DB, transaction: (task: (tx: DB) =
 }
 
 let ready = false;
+/** Moves whenever identities change while the index waits for a rebuild: a rebuild in progress starts over. */
+let generation = 0;
 /** True once every identity has its words (always for catalogs aggregated after this index existed). */
 export async function searchIndexReady(db: DB) {
   if (!ready) ready = Boolean((await db.getFirstAsync<{ ready: number }>('SELECT ready FROM search_index_state WHERE id=1').catch(() => null))?.ready);
   return ready;
 }
 
-/** Indexes catalogs aggregated before the word index, a few hundred identities per transaction; returns how many. */
+/**
+ * Until rebuilt, searches read the former scan: a pass that changes most of the catalog (a first import)
+ * leaves the index for one rebuild at its end instead of updating it batch by batch.
+ */
+export async function markSearchIndexStale(db: DB) {
+  generation++;
+  ready = false;
+  await db.runAsync("UPDATE search_index_state SET ready=0,cursor='' WHERE id=1");
+}
+
+const STAGED = 'search_terms_staged';
+/** Identities whose words are staged per transaction. */
+const STAGE_BATCH = CHUNK * 10;
+/** Words sorted and written per transaction (a few MB of sort memory). */
+const SORT_GROUP = 50_000;
+/**
+ * Sort bucket of an index word: its first character, the first two when it is not ASCII (one Arabic
+ * letter can start a quarter of a catalog's words), or the whole word for a facet (`~language:fr`).
+ * Buckets never overlap and sort like their words: when a key is the start of another, it is the only
+ * word of its bucket (`é` and `éa…`), so every word of a lower key sorts before every word of a higher one.
+ */
+function sortBucket(term: string) {
+  if (term.startsWith('~')) return term;
+  const [first = '', second = ''] = term;
+  return first.charCodeAt(0) < 0x80 ? first : first + second;
+}
+
+/**
+ * Indexes every identity again from scratch (a catalog aggregated before the word index, or after a large
+ * pass); returns how many. Words are staged in arrival order, appended to their sort bucket, then
+ * written to the index in its own order, a group of buckets at a time: updating the index batch by batch
+ * dirtied most of its pages at every commit (64 s for 125,000 identities on a PC, against 13 s), and
+ * sorting the whole catalog at once held every word in memory (190 MB). Starts over when identities
+ * change meanwhile (see `generation`).
+ */
 export async function buildSearchIndex(db: DB, transaction: (task: (tx: DB) => Promise<void>) => Promise<void>, pause: () => Promise<void>) {
   if (await searchIndexReady(db)) return 0;
-  let indexed = 0;
-  let after = (await db.getFirstAsync<{ cursor: string }>('SELECT cursor FROM search_index_state WHERE id=1'))?.cursor ?? '';
   for (;;) {
-    const ids = (await db.getAllAsync<{ id: string }>('SELECT id FROM canonical_contents WHERE id>? ORDER BY id LIMIT ?', after, CHUNK)).map(row => row.id);
+    const started = generation;
+    const indexed = await stageAndWriteIndex(db, transaction, pause, () => generation !== started);
+    if (indexed === null) continue;
+    await transaction(async tx => {
+      await tx.execAsync(`DROP TABLE ${STAGED}`);
+      if (generation === started) await tx.runAsync("UPDATE search_index_state SET ready=1,cursor='' WHERE id=1");
+    });
+    ready = generation === started;
+    if (ready) return indexed;
+  }
+}
+
+/** One rebuild attempt; null when identities changed meanwhile (`stale`). */
+async function stageAndWriteIndex(db: DB, transaction: (task: (tx: DB) => Promise<void>) => Promise<void>, pause: () => Promise<void>, stale: () => boolean) {
+  await transaction(tx => tx.execAsync(`DROP TABLE IF EXISTS ${STAGED};
+    CREATE TABLE ${STAGED}(bucket TEXT NOT NULL, seq INTEGER NOT NULL, term TEXT NOT NULL, search_key TEXT NOT NULL, canonical_id TEXT NOT NULL, PRIMARY KEY(bucket, seq)) WITHOUT ROWID;
+    DELETE FROM search_terms; DELETE FROM search_documents;`));
+  let indexed = 0, seq = 0, after = '';
+  for (;;) {
+    if (stale()) return null;
+    const ids = (await db.getAllAsync<{ id: string }>('SELECT id FROM canonical_contents WHERE id>? ORDER BY id LIMIT ?', after, STAGE_BATCH)).map(row => row.id);
     if (!ids.length) break;
     await transaction(async tx => {
-      await refreshSearchTerms(tx, ids);
-      await tx.runAsync('UPDATE search_index_state SET cursor=? WHERE id=1', ids.at(-1)!);
+      for (let at = 0; at < ids.length; at += CHUNK) {
+        const staged: (string | number)[][] = [], documents: [string, string, string][] = [];
+        for (const row of await identityRows(tx, ids.slice(at, at + CHUNK))) {
+          const terms = identityTerms(row.title, row.sources, row.categories);
+          for (const term of new Set(terms)) staged.push([sortBucket(term), seq++, term, row.search_key, row.id]);
+          documents.push([row.id, row.search_key, terms.join(' ')]);
+        }
+        await writeRows(tx, `INSERT INTO ${STAGED}(bucket,seq,term,search_key,canonical_id) VALUES`, '', staged);
+        await writeRows(tx, 'INSERT INTO search_documents(canonical_id,search_key,terms) VALUES', '', documents);
+      }
     });
     after = ids.at(-1)!;
     indexed += ids.length;
     await pause();
   }
-  await db.runAsync("UPDATE search_index_state SET ready=1,cursor='' WHERE id=1");
-  ready = true;
+  // Read in key order without sorting; consecutive buckets are grouped up to SORT_GROUP words.
+  const buckets = await db.getAllAsync<{ bucket: string; words: number }>(`SELECT bucket,COUNT(*) AS words FROM ${STAGED} GROUP BY bucket ORDER BY bucket`);
+  for (let at = 0; at < buckets.length;) {
+    if (stale()) return null;
+    const first = buckets[at]!.bucket;
+    let words = 0, last = first;
+    while (at < buckets.length && (words === 0 || words + buckets[at]!.words <= SORT_GROUP)) { words += buckets[at]!.words; last = buckets[at]!.bucket; at++; }
+    await transaction(tx => tx.runAsync(`INSERT OR IGNORE INTO search_terms(term,search_key,canonical_id)
+      SELECT term,search_key,canonical_id FROM ${STAGED} WHERE bucket>=? AND bucket<=? ORDER BY term,search_key,canonical_id`, first, last).then(() => undefined));
+    await pause();
+  }
   return indexed;
 }

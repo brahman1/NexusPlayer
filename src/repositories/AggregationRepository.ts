@@ -20,7 +20,7 @@ import { NORMALIZE_PAYLOAD_FIELDS } from '../aggregation/normalize';
 import { getAppLanguage, translate } from '../i18n';
 import { episodeLine } from '../services/episodeNames';
 import { preferences } from '../storage/preferences';
-import { buildProgrammeIndex, buildSearchIndex, facetTerm, joinedTitleKey, prefixRange, refreshSearchTerms, requiredSearchWords, SEARCH_FACETS, searchIndexReady, termRanges, titleKey } from './searchIndex';
+import { buildProgrammeIndex, buildSearchIndex, facetTerm, joinedTitleKey, markSearchIndexStale, prefixRange, refreshSearchTerms, requiredSearchWords, SEARCH_FACETS, searchIndexReady, termRanges, titleKey } from './searchIndex';
 
 type DB = Awaited<ReturnType<typeof getDatabase>>;
 const STALE_REBUILD_DELAY_MS = 1500;
@@ -70,6 +70,11 @@ let lastRevision = '';
 let lastProgressAt=0;
 // Rows per transaction: fixed per-batch costs (worker hop, lookups, yield) dominate on devices.
 const AGGREGATION_BATCH = 512;
+/**
+ * Past this many identities in one pass (or from an empty index), the word index is rebuilt once at the
+ * end instead of batch by batch: on a 207,000-title source, 80 s of a 164 s pass against 13 s (PC).
+ */
+const SEARCH_REBUILD_AFTER = 20_000;
 // Between batches: lets callbacks run and waits while a screen builds what it shows (Live catalog).
 const pause = backgroundTurn;
 /** Search checks visibility on this many first candidates (title order) before checking them all. */
@@ -639,11 +644,13 @@ export class AggregationRepository {
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           const startedAt = Date.now(), metrics = await this.rebuild();
-          void this.indexSearch();
           if (metrics.processed) {
             perfMark('aggregation', startedAt, { processed: metrics.processed, unchanged: metrics.unchanged, proposed: metrics.proposed, ...metrics.stages });
             void this.prebuildOverviews();
           }
+          // Within the pass: a rebuild of the word index never runs beside a pass that changes identities
+          // (it would start over at each batch).
+          await this.indexSearch();
           return metrics;
         }
         catch (error) { if (!(error instanceof Error) || error.message !== 'Catalog changed during aggregation' || attempt === 2) throw error; }
@@ -670,7 +677,7 @@ export class AggregationRepository {
     const contentLanguage = preferences.getPreferredLanguages()[0] ?? language;
     for (const kind of ['movie', 'series'] as const) await this.catalogOverview(kind, language, contentLanguage, { background: true }).catch(() => undefined);
   }
-  /** Word index of a catalog aggregated before it existed, built once in the background. */
+  /** Word index rebuilt when it waits for one (a catalog aggregated before it existed, or after a large pass). */
   private indexSearch() {
     indexing ??= (async () => {
       const db = await getDatabase(), writer = batchWriter(db);
@@ -702,6 +709,7 @@ export class AggregationRepository {
     // restarts the rebuild; batches only make sources available again. So when none is unavailable
     // now (a first import), no copy can be one at a new address. Read from the narrow canonical index.
     const anyUnavailable = Boolean(await db.getFirstAsync('SELECT 1 AS found FROM aggregation_sources INDEXED BY aggregation_by_canonical WHERE available=0 LIMIT 1'));
+    let searchDeferred = !await searchIndexReady(db) || !await db.getFirstAsync('SELECT 1 AS found FROM search_documents LIMIT 1');
     // Reads, parsing and worker normalization of a page: pure with respect to the batch being
     // written, so the next page is prepared while the current one is persisted.
     const prepare = async (from: string) => {
@@ -917,7 +925,10 @@ export class AggregationRepository {
         }
         await batch.flush();
         const termsAt = Date.now();
-        await refreshSearchTerms(tx, batch.searchIds);
+        if (!searchDeferred && metrics.processed >= SEARCH_REBUILD_AFTER) searchDeferred = true;
+        // Rebuilt by `indexSearch` once the pass is over; meanwhile searches read the former scan.
+        if (searchDeferred) await markSearchIndexStale(tx);
+        else await refreshSearchTerms(tx, batch.searchIds);
         metrics.stages.searchTerms = (metrics.stages.searchTerms ?? 0) + Date.now() - termsAt;
         const closeAt = Date.now();
         const restored = await tx.runAsync(`UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN(${raws.map(()=>'?').join(',')})`,...raws.map(raw=>raw.sourceId));
