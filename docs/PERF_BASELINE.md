@@ -539,3 +539,13 @@ Aucun boîtier n'est acheté. Deux outils les remplacent :
 **Essai écarté : empreinte du JSON brut (2026-12-08).** Garder dans `raw_json` le nom, l'adresse et une empreinte 64 bits à la place du JSON du fournisseur fait passer la base de 298,9 à 266,5 Mo (−11 % à l'échelle 0,25, environ −5 % sur la vraie source). Mais l'empreinte se calcule caractère par caractère en JavaScript, à chaque écriture de source. En mode interprété (`node --jitless`, proche de Hermes, qui n'a pas de JIT), cela coûte environ 3 s pour 60 000 titres d'1 Ko. Pour la vraie source (environ 250 000 sources), on estime 40 à 60 s de plus sur un processeur de boîtier bas de gamme. Le gain de place ne vaut pas ce temps d'import. À reprendre avec le cœur Rust (P4), où ce calcul est presque gratuit.
 
 Note sur le banc : il exécute le code de l'app dans un contexte `vm` de Node, où chaque lecture d'une variable globale (`Math`…) est lente. Les boucles par caractère y paraissent beaucoup plus coûteuses qu'en vrai (`stableId` : environ 2 s). Pour juger leur coût, on utilise `node --jitless` sur une copie isolée de la boucle.
+
+### Accueil : suggestions et titres récents (2026-12-08)
+
+Sur la copie de la vraie base, les rangées « Pour vous » de l'accueil classaient tout le catalogue selon les goûts déclarés (pays lu dans chaque source) : **20,6 s** pour les films et **4 s** pour les séries sur PC. Elles tenaient l'unique connexion SQLite, donc les autres lectures de l'accueil attendaient derrière. Sur l'émulateur TV, `perf:app:home-titles` arrivait entre **16 et 38 s** après le lancement.
+
+**Correctif :**
+- les suggestions classent désormais un petit lot de candidats lus par l'index : les favoris, puis les 200 derniers titres des thèmes préférés, puis les derniers titres. Elles prennent **44 ms** (films) et **32 ms** (séries) ;
+- les pages « derniers titres » et « A-Z » lisent d'abord les identifiants de la page par l'index, puis leurs cartes. Le plan ne trie plus aucune table temporaire (`catalogPagePlan.test.ts`).
+
+**Émulateur TV, 3 démarrages à froid :** `home-titles` à **6,1 s, 0,6 s et 3,7 s**, contre 16 à 38 s avant. `home-usable` reste à environ 0,5 s. Quand les titres tardent, c'est qu'ils passent après la relecture du catalogue Live (`perf:live:catalog-snapshot`, 2,7 à 3,3 s), qui occupe le fil JavaScript. C'est la prochaine lenteur à traiter.

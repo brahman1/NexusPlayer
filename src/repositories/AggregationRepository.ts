@@ -39,6 +39,8 @@ export function subscribeOverviewRebuilt(listener: () => void) {
 export type CatalogSort = 'title' | 'recent' | 'rating' | 'added';
 /** Ratings of 9.5 and more are almost always a handful of votes, not a masterpiece. */
 const MAX_PLAUSIBLE_RATING = 9.5;
+/** Candidates of the suggestions ranked by declared tastes: the latest titles of the preferred themes. */
+const POOL_SIZE = 200;
 const DAY_MS = 86_400_000;
 type Row = { id: string; playlist_id: string; name: string; kind: RawContent['legacyKind']; category: string; source_kind: string;
   url: string | null; provider_id: string | null; language: string | null; country: string | null; year: number | null;
@@ -546,7 +548,7 @@ export class AggregationRepository {
     const job = await db.getFirstAsync<{ status: string; has_index?: number }>('SELECT status,has_index FROM aggregation_jobs WHERE id=1');
     return Boolean(job?.has_index || job?.status === 'ready');
   }
-  async catalogPage(kind: 'movie' | 'series', filter: { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; categorySize?: number; preferredThemes?:string[]; preferredCountries?:string[]; canonicalIds?: string[]; availability?: 'available' | 'unavailable' | 'all'; sort?: CatalogSort; addedSince?: string; minRating?: number; minYear?: number } = {}, offset = 0, limit = 48, withTotal = true): Promise<{ items: CanonicalCard[]; total: number }> {
+  async catalogPage(kind: 'movie' | 'series', filter: { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; categorySize?: number; preferredThemes?:string[]; preferredCountries?:string[]; canonicalIds?: string[]; pool?: string[]; availability?: 'available' | 'unavailable' | 'all'; sort?: CatalogSort; addedSince?: string; minRating?: number; minYear?: number } = {}, offset = 0, limit = 48, withTotal = true): Promise<{ items: CanonicalCard[]; total: number }> {
     const db = await getDatabase();
     // Best rated: a ranking read down the rating index (the 200 best), never a sort of the whole
     // catalog (112 s on a TV emulator). The other filters then apply to that ranking.
@@ -557,7 +559,9 @@ export class AggregationRepository {
         WHERE m2.rating>=? AND m2.rating<${MAX_PLAUSIBLE_RATING}${filter.minYear ? ' AND m2.release_year>=?' : ''} ORDER BY m2.rating DESC LIMIT 600`, kind, filter.minRating ?? 1, ...filter.minYear ? [filter.minYear] : []);
       return this.catalogPage(kind, { ...filter, sort: undefined, minRating: undefined, minYear: undefined, canonicalIds: [...new Set(rows.map(row => row.id))].slice(0, 200) }, offset, limit, withTotal);
     }
-    const clauses = ['c.kind=?', catalogParental.allowed() ? '1=1' : 'c.adult=0', `${filter.hidden?'':'NOT '}EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)`];
+    // Given identities are looked up by id: through the kind index, SQLite read every identity of the kind.
+    const by = filter.canonicalIds || filter.pool ? '+' : '';
+    const clauses = [`${by}c.kind=?`, catalogParental.allowed() ? '1=1' : `${by}c.adult=0`, `${filter.hidden?'':'NOT '}EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)`];
     const params: (string | number)[] = [kind];
     if (filter.query?.trim() && await searchIndexReady(db)) {
       for (const range of termRanges(filter.query, 12)) { clauses.push(`c.id IN(SELECT canonical_id FROM search_terms WHERE ${range.sql})`); params.push(...range.params); }
@@ -581,6 +585,8 @@ export class AggregationRepository {
     // Ranked selections (local suggestions): only these identities, in the given order.
     const ranked = filter.canonicalIds?.slice(0, 200) ?? null;
     if (ranked) { clauses.push(ranked.length ? `c.id IN(${ranked.map(() => '?').join(',')})` : '0'); params.push(...ranked); }
+    // Candidates (`pool`): only these identities, in the page's own order.
+    if (filter.pool) { clauses.push(filter.pool.length ? `c.id IN(${filter.pool.map(() => '?').join(',')})` : '0'); params.push(...filter.pool); }
     if (filter.year) { clauses.push('c.release_year=?'); params.push(filter.year); }
     // Latest first: a year still to come is a title (`Death Race 2050`) or an announcement (`Avatar 5`
     // · 2027, plot « TBA »), not a release: up to this year only. Filtering keeps
@@ -606,13 +612,39 @@ export class AggregationRepository {
     // The representative copy (opened by the card) is in the app language when one exists.
     const bindings = [...sourceParams, getAppLanguage(), ...params];
     const prefer=filter.preferredThemes?.slice(0,30)??[],countries=filter.preferredCountries?.slice(0,30)??[];
+    if (!ranked && !filter.pool && (prefer.length || countries.length)) {
+      // Suggestions from the declared tastes: the favorites and the latest titles of the preferred themes, read
+      // down the index, are the candidates ranked below. Ranking every identity of the catalog (a country read
+      // from each one's source) took 20 s on a PC for a real catalog, and held the home screen's reads behind it.
+      // An announcement (a year still to come) is no suggestion: up to this year only, as in the latest titles.
+      const candidates = `SELECT c.id FROM canonical_contents c LEFT JOIN canonical_user_state u ON u.canonical_id=c.id ${where} AND (c.release_year IS NULL OR c.release_year<=${new Date().getFullYear()}) AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND ${sourceConditions.join(' AND ')})`;
+      const latest = `ORDER BY c.release_year DESC,c.updated_at DESC,c.search_key,c.id LIMIT ${POOL_SIZE}`;
+      const favorites = await db.getAllAsync<{ id: string }>(`${candidates} AND c.id IN(SELECT canonical_id FROM canonical_user_state WHERE is_favorite=1) LIMIT 50`, ...params, ...sourceParams);
+      const themed = prefer.length ? await db.getAllAsync<{ id: string }>(`${candidates} AND EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id IN(${prefer.map(() => '?').join(',')})) ${latest}`, ...params, ...sourceParams, ...prefer) : [];
+      const filler = themed.length < limit ? await db.getAllAsync<{ id: string }>(`${candidates} ${latest}`, ...params, ...sourceParams) : [];
+      const pool = [...new Set([...favorites, ...themed, ...filler].map((row) => row.id))];
+      return this.catalogPage(kind, { ...filter, pool }, offset, limit, withTotal);
+    }
+    if (!ranked && !filter.pool && filter.sort !== 'rating' && filter.sort !== 'added') {
+      // An order of the identities alone: the page's identities first, from the index, then their cards. In one
+      // query SQLite worked out the copy, genres and rating of every title tied in the order (3,000 titles of
+      // the year on a real catalog, 16 to 37 s on a TV emulator) before keeping a page of them.
+      const size = Math.min(200, Math.max(1, limit));
+      const [page, count] = await Promise.all([
+        db.getAllAsync<{ id: string }>(`SELECT c.id FROM canonical_contents c LEFT JOIN canonical_user_state u ON u.canonical_id=c.id ${where} AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND ${sourceConditions.join(' AND ')})
+          ORDER BY ${recent ? 'c.release_year DESC,c.updated_at DESC,' : ''}c.search_key,c.id LIMIT ? OFFSET ?`, ...params, ...sourceParams, size, Math.max(0, offset)),
+        !withTotal ? null : db.getFirstAsync<{ total: number }>(`SELECT COUNT(*) AS total FROM canonical_contents c LEFT JOIN canonical_user_state u ON u.canonical_id=c.id ${where} AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND ${sourceConditions.join(' AND ')})`, ...params,...sourceParams),
+      ]);
+      const items = page.length ? (await this.catalogPage(kind, { ...filter, canonicalIds: page.map((row) => row.id) }, 0, size, false)).items : [];
+      return { items, total: count?.total ?? 0 };
+    }
     const separator=String.fromCharCode(31),orderParams=[...ranked?.length?[`${separator}${ranked.join(separator)}${separator}`]:[],...prefer,...countries];
     const order=prefer.length||countries.length?`(COALESCE(u.is_favorite,0)*100 + ${prefer.length?`CASE WHEN EXISTS(SELECT 1 FROM canonical_assignments a WHERE a.canonical_id=c.id AND a.category_id IN(${prefer.map(()=>'?').join(',')})) THEN 35 ELSE 0 END`:'0'} + ${countries.length?`CASE WHEN json_extract(s.normalized_json,'$.country') IN(${countries.map(()=>'?').join(',')}) THEN 5 ELSE 0 END`:'0'}) DESC,`:'';
     // The copy shown may carry no rating where another copy of the title does (the rankings read them all).
     const [items, count] = await Promise.all([
       db.getAllAsync<CanonicalCard>(`SELECT s.legacy_id AS id,c.id AS canonicalId,c.title AS name,m.poster_url AS posterUrl,m.backdrop_url AS backdropUrl,c.release_year AS year,m.plot,s.available,
         (SELECT GROUP_CONCAT(DISTINCT a.category_id) FROM canonical_assignments a WHERE a.canonical_id=c.id) AS genre,COALESCE(NULLIF(m.rating,0),(SELECT MAX(other.rating) FROM aggregation_sources copy JOIN ${table} other ON other.id=copy.legacy_id WHERE copy.canonical_id=c.id AND copy.legacy_kind='${kind}' AND other.rating>0 AND other.rating<${MAX_PLAUSIBLE_RATING}),m.rating) AS rating,(SELECT COUNT(*) FROM aggregation_sources variants WHERE variants.canonical_id=c.id AND variants.available=1) AS sourceCount,c.status AS identificationStatus ${base}
-        ORDER BY ${ranked?.length?'instr(?,char(31)||c.id||char(31)),':''}${order}${filter.sort === 'rating' ? 'm.rating IS NULL,m.rating DESC,c.release_year DESC,' : filter.sort === 'added' ? 'm.added_at IS NULL,m.added_at DESC,' : recent ? 'c.release_year DESC,c.updated_at DESC,' : ''}c.search_key,c.id LIMIT ? OFFSET ?`, ...bindings,...orderParams, Math.min(200, Math.max(1, limit)), Math.max(0, offset)),
+        ORDER BY ${ranked?.length?'instr(?,char(31)||c.id||char(31)),':''}${order}${filter.sort === 'rating' ? 'm.rating IS NULL,m.rating DESC,c.release_year DESC,' : filter.sort === 'added' ? 'm.added_at IS NULL,m.added_at DESC,' : recent || filter.pool ? 'c.release_year DESC,c.updated_at DESC,' : ''}c.search_key,c.id LIMIT ? OFFSET ?`, ...bindings,...orderParams, Math.min(200, Math.max(1, limit)), Math.max(0, offset)),
       // Counting a whole catalog reads every identity: only pages that show the total pay for it.
       !withTotal ? null : db.getFirstAsync<{ total: number }>(`SELECT COUNT(*) AS total FROM canonical_contents c LEFT JOIN canonical_user_state u ON u.canonical_id=c.id ${where} AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND ${sourceConditions.join(' AND ')})`, ...params,...sourceParams),
     ]);
