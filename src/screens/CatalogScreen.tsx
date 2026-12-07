@@ -12,6 +12,7 @@ import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { plausibleYear, runtimeLabel } from '../services/homeFeed';
 import { vodEnrichment } from '../services/vodEnrichment';
 import { foregroundWork } from '../services/foregroundWork';
+import { localizedGenres } from '../services/genreLabels';
 import { colors, layout, radii, spacing, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { preferences } from '../storage/preferences';
@@ -43,12 +44,12 @@ const cardMeta = (item: CatalogCard) => [plausibleYear(item.year), item.rating ?
 
 function Poster({ item, width, kind, onFocus }: { item: CatalogCard; width: number; kind: CatalogKind; onFocus?: (item: CatalogCard) => void }) {
   const router = useRouter();
-  const { tx } = useI18n();
+  const { tx, language } = useI18n();
   const meta = cardMeta(item) || (kind === 'series' ? tx('Série', 'Series') : tx('Film', 'Movie'));
   // In the TV rows the featured title above names the focused card, and the row names the genre:
   // the artwork alone is enough there, which keeps a whole row on screen under the featured title.
   const bare = Platform.isTV && onFocus !== undefined;
-  return <MediaPoster badge={item.available === 0 ? tx('Indisponible', 'Unavailable') : bare ? null : item.genre?.split(/[,/]/)[0]?.trim()} caption={!bare} focusKey={`${kind}:${item.id}`} imageUrl={item.posterUrl} meta={meta} onFocus={onFocus ? () => onFocus(item) : undefined}
+  return <MediaPoster badge={item.available === 0 ? tx('Indisponible', 'Unavailable') : bare ? null : localizedGenres(item.genre, language, 1)[0]} caption={!bare} focusKey={`${kind}:${item.id}`} imageUrl={item.posterUrl} meta={meta} onFocus={onFocus ? () => onFocus(item) : undefined}
     onPress={() => { if (item.available !== 0) router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: item.id } }); }} title={item.name} width={width} />;
 }
 
@@ -168,10 +169,10 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
   const eyebrow = kind === 'movie' ? tx('FILM', 'MOVIE') : tx('SÉRIE', 'SERIES');
   const cardFeature = useCallback((card: CatalogCard, label: string): HomeFeature => { const { item, runtime } = withDetails(card); return {
     key: `${kind}:${item.id}`, eyebrow: label, title: item.name, note: item.plot, imageUrl: item.posterUrl ?? item.backdropUrl,
-    meta: [plausibleYear(item.year), runtime, item.genre?.split(/[,/]/).slice(0, 2).map((part) => part.trim()).filter(Boolean).join(', '), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter((part): part is string | number => Boolean(part)).map(String),
+    meta: [plausibleYear(item.year), runtime, localizedGenres(item.genre, language, 2).join(', '), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter((part): part is string | number => Boolean(part)).map(String),
     primary: kind === 'movie' ? { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => router.push({ pathname: '/watch/movie/[id]', params: { id: item.id } }) } : { label: tx('Voir les épisodes', 'See episodes'), icon: 'albums-outline', onPress: () => openMedia(item.id) },
     secondary: kind === 'movie' ? { label: tx('Plus d’infos', 'More info'), icon: 'information-circle-outline', onPress: () => openMedia(item.id) } : undefined,
-  }; }, [kind, openMedia, router, tx]);
+  }; }, [kind, language, openMedia, router, tx]);
   // The featured title follows the focus after a short pause, so moving fast along a row does not load every artwork.
   const follow = useCallback((item: CatalogCard, row?: readonly CatalogCard[]) => {
     if (focusTimer.current) clearTimeout(focusTimer.current);

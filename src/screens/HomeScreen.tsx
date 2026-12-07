@@ -33,6 +33,7 @@ import { sagaTitle } from '../services/sagas';
 import { localGreeting, rankLiveStations, routineStations, type ViewingPreferences } from '../services/personalization';
 import { deadEventStations, sportEventStationsInSlices, tonightMatches, type SportEventStation, type SportMatch } from '../services/sportEvents';
 import { catalogParental } from '../storage/catalogParental';
+import { localizedGenres } from '../services/genreLabels';
 import { experience } from '../storage/experience';
 import { subscriptions } from '../storage/subscriptions';
 import { useSubscriptionsVersion } from '../hooks/useSubscriptions';
@@ -270,7 +271,7 @@ export function HomeScreen() {
   };
   const mediaFeature = (kind: 'movie' | 'series', item: Movie | Series, eyebrow: string): HomeFeature => ({
     key: `${kind}:${item.id}`, eyebrow, title: item.name, note: item.plot, imageUrl: item.posterUrl ?? item.backdropUrl,
-    meta: [plausibleYear(item.releaseYear), item.genre?.split(/[,/]/).slice(0, 2).map((part) => part.trim()).filter(Boolean).join(', '), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter((part): part is string | number => Boolean(part)).map(String),
+    meta: [plausibleYear(item.releaseYear), localizedGenres(item.genre, language, 2).join(', '), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter((part): part is string | number => Boolean(part)).map(String),
     primary: kind === 'movie' ? { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => router.push({ pathname: '/watch/movie/[id]', params: { id: item.id } }) } : { label: tx('Voir les épisodes', 'See episodes'), icon: 'albums-outline', onPress: () => openMedia(kind, item.id) },
     secondary: kind === 'movie' ? { label: tx('Plus d’infos', 'More info'), icon: 'information-circle-outline', onPress: () => openMedia(kind, item.id) } : undefined,
   });
@@ -346,7 +347,7 @@ export function HomeScreen() {
   const liveRow = (items: LiveTile[], title: string, subtitle?: string | null) => items.length > 0 && <ContentRail data={items} keyExtractor={(item) => item.station.id} subtitle={subtitle}
     renderItem={({ item }) => <LiveNowCard now={clock} onFocus={feature(liveFeature(item))} onLongPress={() => lessOften(item.station)} onPress={() => playStation(item.station)} tile={item} width={cardWidth} />} title={title} />;
   const posterRow = (kind: 'movie' | 'series', items: (Movie | Series)[], title: string, eyebrow: string, badge?: string, subtitle?: string) => items.length > 0 && <ContentRail data={items} keyExtractor={(item) => item.id} subtitle={subtitle}
-    renderItem={({ item }) => <MediaPoster badge={badge ?? item.genre?.split(/[,/]/)[0]?.trim()} imageUrl={item.posterUrl} meta={[plausibleYear(item.releaseYear), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter(Boolean).join(' · ')}
+    renderItem={({ item }) => <MediaPoster badge={badge ?? localizedGenres(item.genre, language, 1)[0]} imageUrl={item.posterUrl} meta={[plausibleYear(item.releaseYear), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter(Boolean).join(' · ')}
       caption={captions} onFocus={feature(mediaFeature(kind, item, eyebrow))} onPress={() => openMedia(kind, item.id)} title={item.name} width={posterWidth} />} title={title} />;
 
   // An expired subscription, or one ending within a week, is said on the home screen: the viewer rarely knows the date.

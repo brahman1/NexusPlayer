@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { focusMemory } from '../navigation/focusMemory';
 import { episodeTitles } from '../services/episodeNames';
+import { localizedGenres } from '../services/genreLabels';
 import { LinearGradient } from 'expo-linear-gradient';
 import { RevealProvider, useFocusReveal } from '../hooks/useFocusReveal';
 import { useEffect, useRef, useState } from 'react';
@@ -187,7 +188,7 @@ export function MediaDetailScreen() {
   const visibleEpisodes = selectedSeason === null ? episodes : episodes.filter((episode) => episode.season_number === selectedSeason);
   // Without the tag, series name and numbers the provider writes in each name (`MU - Money Heist - S01E01`).
   const episodeNames = new Map(episodeTitles(visibleEpisodes, [item?.name, identity?.title], tx).map((title, index) => [visibleEpisodes[index]!.id, title]));
-  const genres = item.genre?.split(/[,/]/).map((part) => part.trim()).filter(Boolean).slice(0, 3).join(', ');
+  const genres = localizedGenres(item.genre, language).join(', ');
   const counts = kind === 'series' && episodes.length > 0 ? [seasons.length > 1 ? tx(`${seasons.length} saisons`, `${seasons.length} seasons`) : null, tx(`${episodes.length} épisodes`, `${episodes.length} episodes`)].filter(Boolean).join(' · ') : null;
   const film = kind === 'movie' ? item as Movie : null;
   const metadata = [plausibleYear(item.releaseYear), runtimeLabel(film?.durationSeconds), genres, item.rating ? `★ ${item.rating.toFixed(1)}` : null, counts].filter(Boolean).map(String);
@@ -232,7 +233,7 @@ export function MediaDetailScreen() {
   return <><Stack.Screen options={{ title: headerTitle }} /><Screen>
     <RevealProvider value={reveal}><FlatList removeClippedSubviews={!Platform.isTV} ref={list} data={kind === 'series' ? visibleEpisodes : []} contentContainerStyle={styles.container} ListHeaderComponent={header} keyExtractor={(episode) => episode.id} initialNumToRender={8} windowSize={5} maxToRenderPerBatch={8}
       ListFooterComponent={similar.length > 0 ? <View style={{ paddingHorizontal: gutter }}><ContentRail data={similar} keyExtractor={(media) => media.id} title={tx('Titres similaires', 'More like this')}
-        renderItem={({ item: media }) => <MediaPoster focusKey={`similar:${media.id}`} imageUrl={media.posterUrl} meta={[plausibleYear(media.releaseYear), media.genre?.split(/[,/]/)[0]?.trim()].filter(Boolean).join(' · ') || undefined} title={media.name} width={Platform.isTV ? 140 : 132} onPress={() => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: media.id } })} />} /></View> : null}
+        renderItem={({ item: media }) => <MediaPoster focusKey={`similar:${media.id}`} imageUrl={media.posterUrl} meta={[plausibleYear(media.releaseYear), localizedGenres(media.genre, language, 1)[0]].filter(Boolean).join(' · ') || undefined} title={media.name} width={Platform.isTV ? 140 : 132} onPress={() => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id: media.id } })} />} /></View> : null}
       ListEmptyComponent={kind !== 'series' ? null : episodesLoading
         ? <View accessibilityLabel={tx('Chargement des épisodes', 'Loading episodes')} style={[styles.episodesLoading, { paddingHorizontal: gutter }]}><ActivityIndicator color={colors.accentStrong} /><Text style={styles.episodeMeta}>{tx('Chargement des épisodes…', 'Loading episodes…')}</Text></View>
         : episodeState?.status === 'error'
