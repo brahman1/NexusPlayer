@@ -68,8 +68,10 @@ let indexing: Promise<void> | null = null;
 let lastMetrics = emptyMetrics();
 let lastRevision = '';
 let lastProgressAt=0;
-// Rows per transaction: fixed per-batch costs (worker hop, lookups, yield) dominate on devices.
-const AGGREGATION_BATCH = 512;
+// Rows per transaction: fixed per-batch costs (worker hop, lookups, yield) dominate on devices, and each
+// commit writes every index page its rows touched (2,600 pages for 512 titles of a first import, 3,800 for
+// 1,024): larger batches touch the same pages for more rows.
+const AGGREGATION_BATCH = 1024;
 /**
  * A pass expected to bring at least this many new titles, and at least a quarter as many as already indexed,
  * leaves the word index to one rebuild at its end instead of updating it batch by batch: on a
