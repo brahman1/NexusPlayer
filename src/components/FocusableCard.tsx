@@ -25,6 +25,8 @@ type FocusableCardProps = PropsWithChildren<
     focusKey?: string;
     /** No growing on focus, for items packed against an edge (the rail). */
     still?: boolean;
+    /** Asks for the focus while true (the guide cell covering the time the viewer moves down at). */
+    preferred?: boolean;
   }
 >;
 
