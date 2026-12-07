@@ -17,6 +17,7 @@ import { catalogParental } from '../storage/catalogParental';
 import { finishSourceRemovals } from '../repositories/sourceRemoval';
 import { syncXtreamGuides } from '../services/xtreamGuide';
 import { onGuideNetwork } from '../services/guideNetwork';
+import { watchBackgroundWork } from '../services/backgroundWork';
 import { checkXtreamSubscriptions } from '../services/xtreamImportService';
 import { vodEnrichment } from '../services/vodEnrichment';
 
@@ -68,6 +69,8 @@ export function AppBootstrap({ children }: PropsWithChildren) {
     const unsubscribe = subscribeCatalogInvalidation(() => { void aggregationRepository.ensure().catch(() => undefined); });
     // A guide held back on mobile data is downloaded once the phone is back on Wi-Fi.
     const stopNetwork = onGuideNetwork(() => void syncXtreamGuides().catch(() => undefined));
+    // An import or a classification goes on once the viewer leaves the app (Android: a notification says so).
+    const stopBackgroundWork = watchBackgroundWork();
     const appStateSubscription: NativeEventSubscription = AppState.addEventListener(
       'change',
       (nextState) => {
@@ -79,7 +82,7 @@ export function AppBootstrap({ children }: PropsWithChildren) {
         else if (nextState === 'background') catalogParental.lock();
       },
     );
-    return () => { unsubscribe(); stopNetwork(); appStateSubscription.remove(); };
+    return () => { unsubscribe(); stopNetwork(); stopBackgroundWork(); appStateSubscription.remove(); };
   }, [status]);
 
   const retry = async () => {

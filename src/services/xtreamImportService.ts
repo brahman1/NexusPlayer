@@ -1,3 +1,4 @@
+import { withBackgroundWork } from './backgroundWork';
 import { finishXtreamStagedImport, storeXtreamLiveSource, storeXtreamSection } from '../repositories/XtreamImportRepository';
 import { seriesToReadAgain, syncXtreamCatalog } from '../repositories/XtreamSyncRepository';
 import { Platform } from 'react-native';
@@ -62,6 +63,10 @@ export class XtreamPartialImportError extends Error {
  * never holds two large provider bodies at once.
  */
 export async function importXtream(name: string, serverUrl: string, credentials: XtreamCredentials, onProgress?: (progress: XtreamImportProgress) => void) {
+  return withBackgroundWork(() => importXtreamNow(name, serverUrl, credentials, onProgress));
+}
+
+async function importXtreamNow(name: string, serverUrl: string, credentials: XtreamCredentials, onProgress?: (progress: XtreamImportProgress) => void) {
   const endpoint = normalizeXtreamServer(serverUrl);
   const playlistId = createId('playlist2');
   const counts = { channels: 0, movies: 0, series: 0 };
@@ -109,6 +114,10 @@ export async function importXtream(name: string, serverUrl: string, credentials:
 export type RefreshStep = { stage: 'download' } | { stage: 'episodes'; done: number; total: number } | { stage: 'saving' };
 
 export async function refreshXtreamPlaylist(playlist: Playlist, onStep?: (step: RefreshStep) => void) {
+  return withBackgroundWork(() => refreshXtreamPlaylistNow(playlist, onStep));
+}
+
+async function refreshXtreamPlaylistNow(playlist: Playlist, onStep?: (step: RefreshStep) => void) {
   await aggregationRepository.ensure();
   if (playlist.sourceKind !== 'xtream' || !playlist.endpoint) throw new Error(translate('Cette source Xtream ne peut pas être actualisée.', 'This Xtream source cannot be refreshed.'));
   const credentials = await loadCredentials(playlist.id);

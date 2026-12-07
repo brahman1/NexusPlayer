@@ -1,3 +1,4 @@
+import { withBackgroundWork } from './backgroundWork';
 import { pickedFile } from '../platform/files';
 import { fetch } from 'expo/fetch';
 
@@ -92,6 +93,10 @@ async function downloadM3u(
 }
 
 export async function importM3uFromUrl(name: string, url: string, signal?: AbortSignal) {
+  return withBackgroundWork(() => importM3uFromUrlNow(name, url, signal));
+}
+
+async function importM3uFromUrlNow(name: string, url: string, signal?: AbortSignal) {
   const download = await downloadM3u(url, signal);
   if (download.kind === 'not-modified') {
     throw new Error(translate('Le serveur a refusé de renvoyer la playlist lors du premier import.', 'The server refused to return the playlist during the first import.'));
@@ -114,6 +119,10 @@ export async function importM3uFromUrl(name: string, url: string, signal?: Abort
 }
 
 export async function importM3uFromFile(name: string, uri: string, size?: number) {
+  return withBackgroundWork(() => importM3uFromFileNow(name, uri, size));
+}
+
+async function importM3uFromFileNow(name: string, uri: string, size?: number) {
   if (size && size > MAX_PLAYLIST_BYTES) throw new Error(translate('Le fichier dépasse la taille maximale de 25 Mo.', 'The file exceeds the maximum size of 25 MB.'));
   const file=pickedFile(uri);
   if(file.size>MAX_PLAYLIST_BYTES)throw new Error(translate('Le fichier dépasse la taille maximale de 25 Mo.','The file exceeds the maximum size of 25 MB.'));
@@ -137,6 +146,10 @@ export async function importM3uFromFile(name: string, uri: string, size?: number
 }
 
 export async function refreshM3uPlaylist(playlist: Playlist, signal?: AbortSignal) {
+  return withBackgroundWork(() => refreshM3uPlaylistNow(playlist, signal));
+}
+
+async function refreshM3uPlaylistNow(playlist: Playlist, signal?: AbortSignal) {
   if (playlist.sourceKind !== 'm3u-url' || !playlist.endpoint) {
     throw new Error(translate('Pour actualiser un fichier local, importez-le de nouveau depuis l’appareil.', 'To refresh a local file, import it again from the device.'));
   }

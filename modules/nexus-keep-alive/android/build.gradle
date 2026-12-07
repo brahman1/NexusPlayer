@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = "com.nexusplayer"
+version = "1.0.0"
+
+android {
+  namespace "expo.modules.nexuskeepalive"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // The headless JS task that keeps React Native's timers running in the background.
+  implementation 'com.facebook.react:react-android'
+}
