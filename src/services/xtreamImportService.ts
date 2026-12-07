@@ -44,7 +44,7 @@ async function loadXtreamAccess(playlistId: string): Promise<XtreamAccess> {
   return pending;
 }
 
-export type XtreamImportStage = 'connecting' | 'live' | 'movies' | 'series' | 'done';
+export type XtreamImportStage = 'connecting' | 'live' | 'live-saving' | 'movies' | 'series' | 'done';
 export type XtreamImportProgress = { stage: XtreamImportStage; playlistId?: string; channels: number; movies: number; series: number };
 /** Raised when Live is installed but a later section failed: the source stays usable and can be refreshed. */
 export class XtreamPartialImportError extends Error {
@@ -71,6 +71,9 @@ export async function importXtream(name: string, serverUrl: string, credentials:
   report('live');
   const live = await fetchXtreamSection(endpoint, credentials, 'live');
   perfMark('live-downloaded', startedAt);
+  // Saving tens of thousands of channels takes a while: the viewer sees how many came.
+  counts.channels = live.items.length;
+  report('live-saving');
   counts.channels = await storeXtreamLiveSource(playlistId, name, endpoint, stableId('xtream-source', `${endpoint}\0${credentials.username}`), live);
   perfMark('live-ready', startedAt, { channels: counts.channels });
   subscriptions.set(playlistId, account);

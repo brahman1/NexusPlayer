@@ -34,7 +34,8 @@ it('commits Live and makes it browsable before downloading movies, then series',
   expect(events).toEqual(['verify', 'fetch:live', 'store:live', 'credentials', 'fetch:vod', 'store:vod', 'fetch:series', 'store:series']);
   // The account answer is kept for the source card: end date and screens.
   expect(subscriptions.set).toHaveBeenCalledWith(result.playlistId, account);
-  expect(stages).toEqual(['connecting:0/0/0', 'live:0/0/0', 'movies:3/0/0', 'series:3/5/0', 'done:3/5/2']);
+  // The channels received are counted while they are saved (none in this fake list).
+  expect(stages).toEqual(['connecting:0/0/0', 'live:0/0/0', 'live-saving:0/0/0', 'movies:3/0/0', 'series:3/5/0', 'done:3/5/2']);
   expect(result).toEqual(expect.objectContaining({ channels: 3, movies: 5, series: 2 }));
   expect(jest.mocked(storeXtreamLiveSource).mock.calls[0]![2]).toBe('https://iptv.example.test');
   expect(finishXtreamStagedImport).toHaveBeenCalledWith(result.playlistId, null);

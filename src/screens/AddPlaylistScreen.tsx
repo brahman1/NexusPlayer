@@ -13,11 +13,11 @@ import { importM3uFromFile, importM3uFromUrl } from '../services/m3uImportServic
 import { describeSourceError } from '../services/sourceError';
 import { colors, radii, spacing, typography } from '../theme/tokens';
 import { m3uUrlInputSchema, xtreamInputSchema } from '../types/validation';
-import { importXtream, XtreamPartialImportError } from '../services/xtreamImportService';
+import { importXtream, XtreamPartialImportError, type XtreamImportProgress } from '../services/xtreamImportService';
 import { useI18n } from '../i18n';
 import { installDemoCatalog } from '../services/demoCatalog';
 import { isCompleteProviderLink, readProviderLink } from '../services/providerLink';
-import { describeImportActivity, importActivity } from '../services/importActivity';
+import { CONNECTION_STEPS, connectionStep, describeImportActivity, importActivity } from '../services/importActivity';
 import { experience } from '../storage/experience';
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -75,6 +75,8 @@ export function AddPlaylistScreen() {
   const [liveReady, setLiveReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [canCancel, setCanCancel] = useState(false);
+  // A subscription being connected: its steps replace the form, at the top of the screen.
+  const [connecting, setConnecting] = useState<XtreamImportProgress | null>(null);
   // A first source leads on to « Mon univers » as soon as live TV is ready, while the rest imports.
   const [firstSource] = useState(() => !experience.get().completed);
   const downloadController = useRef<AbortController | null>(null);
@@ -161,6 +163,7 @@ export function AddPlaylistScreen() {
     try {
       const report = await importXtream(parsed.data.name, parsed.data.serverUrl, { username: parsed.data.username, password: parsed.data.password }, (progress) => {
         importActivity.set(progress);
+        setConnecting(progress);
         if (progress.stage === 'movies') {
           setLiveReady(true);
           if (firstSource) leaveFor('/welcome');
@@ -176,7 +179,7 @@ export function AddPlaylistScreen() {
         setError(`${caught.message} ${describeSourceError(caught.cause)}`);
       } else { setStatus(null); setLiveReady(false); setError(describeSourceError(caught)); }
     }
-    finally { importActivity.set(null); setBusy(false); submissionRef.current = false; }
+    finally { importActivity.set(null); setConnecting(null); setBusy(false); submissionRef.current = false; }
   }
 
   /** The pasted link or message: connects at once when it says everything, otherwise asks what is missing. */
@@ -226,20 +229,21 @@ export function AddPlaylistScreen() {
   // The import progress sits below the form. On TV the disabled buttons cannot
   // take focus to scroll there, so bring it into view as soon as it changes.
   useEffect(() => {
-    if (busy || status || error) scrollRef.current?.scrollToEnd({ animated: true });
-  }, [busy, status, error]);
+    if (connecting) scrollRef.current?.scrollTo({ y: 0, animated: true });
+    else if (busy || status || error) scrollRef.current?.scrollToEnd({ animated: true });
+  }, [busy, status, error, connecting]);
 
   const hint = phoneTypingHint(tx);
   return (
     <Screen>
       <ScrollView ref={scrollRef} contentContainerStyle={[styles.container, compact && styles.containerCompact]} keyboardShouldPersistTaps="handled">
         <Text style={styles.eyebrow}>{tx('NOUVELLE SOURCE', 'NEW SOURCE')}</Text>
-        <Text style={[styles.title, compact && styles.titleCompact]}>{mode === 'chooser' ? tx('Ajoutez votre abonnement', 'Add your subscription') : tx('Serveur, identifiant et mot de passe', 'Server, username and password')}</Text>
-        <Text style={styles.subtitle}>{mode === 'chooser'
+        <Text style={[styles.title, compact && styles.titleCompact]}>{connecting ? tx('Connexion de votre abonnement', 'Connecting your subscription') : mode === 'chooser' ? tx('Ajoutez votre abonnement', 'Add your subscription') : tx('Serveur, identifiant et mot de passe', 'Server, username and password')}</Text>
+        <Text style={styles.subtitle}>{connecting ? tx('Les chaînes d’abord : vous pourrez regarder dès qu’elles sont prêtes. Les films et séries suivent en arrière-plan.', 'Channels first: you can watch as soon as they are ready. Movies and series follow in the background.') : mode === 'chooser'
           ? tx('Collez le lien ou le message reçu de votre fournisseur : l’application y trouve le serveur, l’identifiant et le mot de passe.', 'Paste the link or message from your provider: the app finds the server, username and password in it.')
           : tx('Recopiez les trois informations données par votre fournisseur.', 'Copy the three details your provider gave you.')}</Text>
 
-        {mode === 'chooser' ? (
+        {connecting ? <ConnectionSteps progress={connecting} /> : mode === 'chooser' ? (
           <>
             <View style={styles.form}>
               <Field accessibilityLabel={tx('Lien ou message de votre fournisseur', 'Link or message from your provider')} autoCapitalize="none" autoCorrect={false} editable={!busy} keyboardType={Platform.isTV ? 'url' : 'default'} multiline={!Platform.isTV}
@@ -280,8 +284,8 @@ export function AddPlaylistScreen() {
 
         {(busy || status) && (
           <View style={styles.feedback}>
-            {busy && <ActivityIndicator color={colors.accentStrong} />}
-            <Text style={styles.status}>{status}</Text>
+            {busy && !connecting && <ActivityIndicator color={colors.accentStrong} />}
+            {!connecting && <Text style={styles.status}>{status}</Text>}
             {busy && canCancel && (
               <PrimaryButton label={tx('Annuler', 'Cancel')} onPress={() => downloadController.current?.abort()} />
             )}
@@ -296,7 +300,34 @@ export function AddPlaylistScreen() {
   );
 }
 
+/** The steps of a first connection, numbered, the current one turning; how many channels came once known. */
+export function ConnectionSteps({ progress }: { progress: XtreamImportProgress }) {
+  const { tx, language } = useI18n();
+  const step = connectionStep(progress.stage);
+  const channels = progress.channels.toLocaleString(language === 'en' ? 'en-GB' : 'fr-FR');
+  const labels = [
+    tx('Connexion au fournisseur', 'Connecting to the provider'),
+    tx('Téléchargement de la liste des chaînes', 'Downloading the channel list'),
+    progress.channels ? tx(`Enregistrement de ${channels} chaînes`, `Saving ${channels} channels`) : tx('Enregistrement des chaînes', 'Saving the channels'),
+  ];
+  const shown = Math.min(step + 1, CONNECTION_STEPS.length);
+  return <View accessibilityLiveRegion="polite" style={styles.steps}>
+    <Text style={styles.stepCount}>{tx(`Étape ${shown} sur ${CONNECTION_STEPS.length}`, `Step ${shown} of ${CONNECTION_STEPS.length}`)}</Text>
+    {labels.map((label, index) => <View key={label} style={styles.step}>
+      <View style={styles.stepIcon}>{index < step ? <Ionicons color={colors.success} name="checkmark-circle" size={26} />
+        : index === step ? <ActivityIndicator color={colors.accentStrong} /> : <Ionicons color={colors.textMuted} name="ellipse-outline" size={26} />}</View>
+      <Text style={[styles.stepLabel, index > step && styles.stepPending]}>{`${index + 1}. ${label}${index === step ? '…' : ''}`}</Text>
+    </View>)}
+  </View>;
+}
+
 const styles = StyleSheet.create({
+  steps: { gap: spacing.md, marginTop: spacing.xl, maxWidth: 760 },
+  stepCount: { color: colors.accentStrong, fontSize: textScale.body, fontWeight: '700' },
+  step: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
+  stepIcon: { alignItems: 'center', height: 28, justifyContent: 'center', width: 28 },
+  stepLabel: { color: colors.text, flex: 1, fontSize: textScale.body },
+  stepPending: { color: colors.textMuted },
   container: { padding: spacing.xl },
   containerCompact: { padding: 20, paddingBottom: 80 },
   eyebrow: { color: colors.accentStrong, fontSize: textScale.meta, fontWeight: '700', letterSpacing: 2 },

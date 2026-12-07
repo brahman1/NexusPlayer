@@ -24,6 +24,15 @@ export function useImportActivity() {
   return useSyncExternalStore(importActivity.subscribe, importActivity.get, importActivity.get);
 }
 
+/** The steps of a first connection, until the channels are ready (films and series follow behind). */
+export const CONNECTION_STEPS = ['connecting', 'live', 'live-saving'] as const;
+
+/** The step of a first connection reached by `stage`, from 0; past the last one once the channels are ready. */
+export function connectionStep(stage: XtreamImportProgress['stage']) {
+  const index = (CONNECTION_STEPS as readonly string[]).indexOf(stage);
+  return index < 0 ? CONNECTION_STEPS.length : index;
+}
+
 /** One line on what the background import is doing, in the viewer's words; null when nothing runs. */
 export function describeImportActivity(progress: XtreamImportProgress | null, language: string, tx: (fr: string, en: string) => string) {
   if (!progress) return null;
@@ -31,7 +40,8 @@ export function describeImportActivity(progress: XtreamImportProgress | null, la
   const channels = count(progress.channels);
   switch (progress.stage) {
     case 'connecting': return tx('Connexion à votre fournisseur…', 'Connecting to your provider…');
-    case 'live': return tx('Chargement des chaînes…', 'Loading channels…');
+    case 'live': return tx('Téléchargement de la liste des chaînes…', 'Downloading the channel list…');
+    case 'live-saving': return tx(`Enregistrement de ${channels} chaînes…`, `Saving ${channels} channels…`);
     case 'movies': return tx(`${channels} chaînes prêtes · films en cours d’ajout…`, `${channels} channels ready · adding movies…`);
     case 'series': return tx(`${channels} chaînes et ${count(progress.movies)} films prêts · séries en cours d’ajout…`, `${channels} channels and ${count(progress.movies)} movies ready · adding series…`);
     default: return null;
