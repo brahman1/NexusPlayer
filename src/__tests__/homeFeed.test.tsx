@@ -3,7 +3,7 @@ import { render } from '@testing-library/react-native';
 import { HomeHero, type HomeFeature } from '../components/HomeHero';
 import { LiveNowCard } from '../components/LiveNowCard';
 import { guideNowNext, guideOnAir, type StationGuide } from '../repositories/LiveProgrammeRepository';
-import { airedShare, featuredLiveTile, homeLiveRows, homeRowsShown, plausibleYear } from '../services/homeFeed';
+import { airedShare, featuredLiveTile, guideByStream, homeLiveRows, homeRowsShown, liveTileNamed, plausibleYear } from '../services/homeFeed';
 import type { LiveStation } from '../services/liveCatalog';
 import { getDatabase } from '../storage/database';
 
@@ -64,6 +64,28 @@ describe('home live rows', () => {
     expect(featuredLiveTile(usual)?.station.id).toBe('echourouk');
     // Without a programme on air, the featured tile looks further.
     expect(featuredLiveTile(homeLiveRows(ranked, guide, [], undefined, new Set(['tf1'])))?.station.id).toBe('bein');
+  });
+
+  it('keeps the guide of a channel whose identifier changed when the catalog was read again', () => {
+    const byStream = guideByStream(guide, ranked);
+    expect(byStream.get('bein-hd')?.now?.title).toBe('Ligue 1');
+    // The same streams under a new station identifier.
+    const reread = ranked.map((item) => ({ ...item, id: `${item.id}-v2` }));
+    const rows = homeLiveRows(reread, byStream, []);
+    expect(ids(rows.onNow)).toEqual(['canal-algerie-v2', 'bein-v2', 'echourouk-v2']);
+    expect(rows.onNow[1]?.now?.title).toBe('Ligue 1');
+    expect(liveTileNamed(rows, 'BEIN')?.station.id).toBe('bein-v2');
+  });
+
+  it('features the same channel before and after the guide is read', () => {
+    const before = homeLiveRows(ranked, new Map(), []);
+    const after = homeLiveRows(ranked, guide, []);
+    expect(featuredLiveTile(before, false)?.station.id).toBe('canal-algerie');
+    expect(featuredLiveTile(before)).toBeNull();
+    // A favorite on air stays featured once the guide says what it shows.
+    const favoriteOnAir = new Map([...guide, ['canal-algerie', onAir('Match')]]);
+    expect(featuredLiveTile(homeLiveRows(ranked, favoriteOnAir, []))?.station.id).toBe('canal-algerie');
+    expect(featuredLiveTile(after)?.station.id).toBe('bein');
   });
 
   it('features a programme on air, on a favorite before sport', () => {

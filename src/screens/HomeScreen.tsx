@@ -26,7 +26,7 @@ import { airingLabel } from '../services/airingTime';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { localizedCountryName } from '../services/channelPresentation';
 import { contentThemeLabel, type ContentThemeId } from '../services/contentTaxonomy';
-import { airedShare, featuredLiveTile, homeLiveRows, homeRowsShown, plausibleYear, type LiveTile } from '../services/homeFeed';
+import { airedShare, featuredLiveTile, guideByStream, homeLiveRows, homeRowsShown, liveTileNamed, plausibleYear, type LiveTile } from '../services/homeFeed';
 import { bestLiveVariant, type LiveStation } from '../services/liveCatalog';
 import { perfMark, startupMark } from '../services/perfMarkers';
 import { sagaTitle } from '../services/sagas';
@@ -97,11 +97,16 @@ export function HomeScreen() {
   // tens of thousands of channels on a TV); within a session, the catalog already in memory.
   const [stations, setStations] = useState<LiveStation[]>(() => {
     const inMemory = staleLiveCatalog();
-    if (inMemory) return inMemory.stations;
+    // Ranked at once: the catalog's own order puts German and Polish channels first for a second.
+    if (inMemory) return rankHome(inMemory.stations, experience.get());
     const key = homeSnapshotKey();
     return key ? rankHome(homeSnapshot.read(key), choices) : [];
   });
   const [guide, setGuide] = useState(EMPTY_GUIDE);
+  const [guideRead, setGuideRead] = useState(false);
+  // The channel featured once the guide is read, kept by name until the user moves: the area does not
+  // change three times while the rows, the films and the guide arrive.
+  const [heroName, setHeroName] = useState<string | null>(null);
   const [matches, setMatches] = useState<SportMatch[]>([]);
   const [hiddenEvents, setHiddenEvents] = useState(NO_STATIONS);
   const [clock, setClock] = useState(() => Date.now());
@@ -144,7 +149,7 @@ export function HomeScreen() {
     };
     const refresh = () => {
       const at = new Date();
-      void guideOnAir(stations, at).then((found) => { if (active) { setGuide(found); setClock(at.getTime()); } }).catch(() => undefined);
+      void guideOnAir(stations, at).then((found) => { if (active) { setGuide(guideByStream(found, stations)); setGuideRead(true); setClock(at.getTime()); } }).catch(() => undefined);
       void guideBetween(sports, at, new Date(at.getTime() + MATCH_HOURS * 3_600_000)).then((found) => { schedule = found; showEvents(); }).catch(() => undefined);
     };
     // Read between frames after the rows are shown: the home answers the remote meanwhile.
@@ -257,7 +262,9 @@ export function HomeScreen() {
   // Read again each minute with the guide, and after watching (the screen regains focus): the hour moves on.
   const routine = useMemo(() => routineStations(experience.history(), choices, clock), [choices, clock]);
   const rows = homeLiveRows(stations, guide, choices.countries, hiddenEvents, routine);
-  const featuredTile = featuredLiveTile(rows);
+  const chosen = featuredLiveTile(rows, guideRead);
+  if (!heroName && guideRead && chosen?.now) setHeroName(chosen.station.name);
+  const featuredTile = (heroName ? liveTileNamed(rows, heroName) : null) ?? chosen;
   const firstWithArt = featuredMovies.find((item) => item.posterUrl || item.backdropUrl);
   const initial: HomeFeature | null = featuredTile ? liveFeature(featuredTile)
     : continueWatching[0] ? resumeFeature(continueWatching[0])
@@ -292,6 +299,7 @@ export function HomeScreen() {
       setStations((current) => current.filter((item) => item.id !== station.id));
       // The featured item showed it: back to the first one.
       setFocused(null);
+      setHeroName(null);
       showToast(tx(`Compris : ${station.name} sera moins proposée`, `Got it: ${station.name} will be suggested less`));
     },
   });

@@ -36,7 +36,10 @@ const oncePerName = (items: LiveTile[]) => {
  * or whose match is over. `routine` stations, those usually watched at this hour, open the first row.
  */
 export function homeLiveRows(ranked: LiveStation[], guide: ReadonlyMap<string, StationGuide>, countries: readonly string[], hidden = NONE, routine = NONE, size = ROW): HomeLiveRows {
-  const tile = (station: LiveStation): LiveTile => ({ station, now: guide.get(station.id)?.now ?? null, next: guide.get(station.id)?.next ?? null, ...(routine.has(station.id) ? { routine: true } : {}) });
+  const tile = (station: LiveStation): LiveTile => {
+    const entry = guideOf(guide, station);
+    return { station, now: entry?.now ?? null, next: entry?.next ?? null, ...(routine.has(station.id) ? { routine: true } : {}) };
+  };
   const tiles = (hidden.size ? ranked.filter((station) => !hidden.has(station.id)) : ranked).map(tile);
   const onAir = (item: LiveTile) => item.now !== null;
   const favorites = tiles.filter((item) => item.station.isFavorite);
@@ -55,15 +58,44 @@ export function homeLiveRows(ranked: LiveStation[], guide: ReadonlyMap<string, S
 }
 
 /**
+ * The guide of each stream (channel row) rather than of each station: a station's identifier changes when
+ * the catalog is read again (after « Mon univers », a synchronization), its streams keep theirs.
+ */
+export function guideByStream(guide: ReadonlyMap<string, StationGuide>, stations: readonly LiveStation[]) {
+  const byStream = new Map<string, StationGuide>();
+  for (const station of stations) {
+    const entry = guide.get(station.id);
+    if (entry) for (const variant of station.variants) byStream.set(variant.id, entry);
+  }
+  return byStream;
+}
+
+/** A station's guide, by its identifier or by one of its streams. */
+function guideOf(guide: ReadonlyMap<string, StationGuide>, station: LiveStation) {
+  const entry = guide.get(station.id);
+  if (entry || !guide.size) return entry;
+  for (const variant of station.variants) { const found = guide.get(variant.id); if (found) return found; }
+  return undefined;
+}
+
+/**
  * The live tile the home screen features before the user moves: a programme on air on the channel
  * usually watched at this hour, then on a favorite, then on a sports channel, then on any channel of the first row.
+ * Before the guide is read (`guideRead` false), the same choice without a programme: the channel that will
+ * likely be featured once it is, rather than another one for a second.
  */
-export function featuredLiveTile(rows: HomeLiveRows): LiveTile | null {
-  return rows.onNow.find((item) => item.routine && item.now)
-    ?? rows.onNow.find((item) => item.station.isFavorite && item.now)
-    ?? rows.sport.find((item) => item.now)
-    ?? rows.onNow.find((item) => item.now)
+export function featuredLiveTile(rows: HomeLiveRows, guideRead = true): LiveTile | null {
+  const on = (item: LiveTile) => !guideRead || item.now !== null;
+  return rows.onNow.find((item) => item.routine && on(item))
+    ?? rows.onNow.find((item) => item.station.isFavorite && on(item))
+    ?? rows.sport.find(on)
+    ?? rows.onNow.find(on)
     ?? null;
+}
+
+/** The tile of the featured channel kept by name: its identifier may change when the catalog is read again. */
+export function liveTileNamed(rows: HomeLiveRows, name: string): LiveTile | null {
+  return [...rows.onNow, ...rows.sport, ...rows.mine, ...rows.fromHome].find((item) => item.station.name === name) ?? null;
 }
 
 /** Fewer choices, a faster decision: the home shows this many rows at most. */
