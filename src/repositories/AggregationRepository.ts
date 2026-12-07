@@ -6,7 +6,7 @@ import { processBatch } from '../aggregation/pipeline';
 import { CHANNEL_DIRECTORY_VERSION, lookupChannel, correctionKey } from '../services/channelDirectory';
 import type { CanonicalContent, MatchDecision, NormalizedContent, RawContent, UserOverride } from '../aggregation/models';
 import { invalidateCatalogData } from '../services/catalogInvalidation';
-import { backgroundTurn } from '../services/foregroundWork';
+import { backgroundTurn, foregroundWork } from '../services/foregroundWork';
 import { catalogParental } from '../storage/catalogParental';
 import { enrichMetadata, metadataRequestCount } from '../storage/metadataAccess';
 import type { EnrichmentResult } from '../aggregation/enrichment';
@@ -17,10 +17,13 @@ import { perfMark } from '../services/perfMarkers';
 import { ensureCatalogIndexes, JOINED_TITLE_INDEX } from '../storage/catalogIndexes';
 import { NORMALIZE_PAYLOAD_FIELDS } from '../aggregation/normalize';
 import { getAppLanguage } from '../i18n';
+import { preferences } from '../storage/preferences';
 import { buildProgrammeIndex, buildSearchIndex, facetTerm, joinedTitleKey, prefixRange, refreshSearchTerms, requiredSearchWords, SEARCH_FACETS, searchIndexReady, termRanges, titleKey } from './searchIndex';
 
 type DB = Awaited<ReturnType<typeof getDatabase>>;
 const STALE_REBUILD_DELAY_MS = 1500;
+/** Titles up to which a category is read from its own titles rather than down the whole catalog. */
+const SMALL_CATEGORY = 1000;
 type CanonicalCard = { id: string; canonicalId: string; name: string; posterUrl: string | null; backdropUrl: string | null; year: number | null; plot: string | null; genre: string | null; rating: number | null; sourceCount: number; available: number; identificationStatus: string };
 /** Catalog rows being built, one build per screen and language at a time. */
 const overviewBuilds = new Map<string, Promise<CatalogOverview>>();
@@ -461,7 +464,7 @@ export class AggregationRepository {
     const job = await db.getFirstAsync<{ status: string; has_index?: number }>('SELECT status,has_index FROM aggregation_jobs WHERE id=1');
     return Boolean(job?.has_index || job?.status === 'ready');
   }
-  async catalogPage(kind: 'movie' | 'series', filter: { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; preferredThemes?:string[]; preferredCountries?:string[]; canonicalIds?: string[]; availability?: 'available' | 'unavailable' | 'all'; sort?: CatalogSort; addedSince?: string; minRating?: number; minYear?: number } = {}, offset = 0, limit = 48, withTotal = true): Promise<{ items: CanonicalCard[]; total: number }> {
+  async catalogPage(kind: 'movie' | 'series', filter: { query?: string; categoryId?: string; categoryIds?: string[]; favorites?: boolean; recent?: boolean; year?: number; country?: string; language?: string; quality?: string; sourceId?: string; unclassified?: boolean; hidden?:boolean; categorySize?: number; preferredThemes?:string[]; preferredCountries?:string[]; canonicalIds?: string[]; availability?: 'available' | 'unavailable' | 'all'; sort?: CatalogSort; addedSince?: string; minRating?: number; minYear?: number } = {}, offset = 0, limit = 48, withTotal = true): Promise<{ items: CanonicalCard[]; total: number }> {
     const db = await getDatabase();
     // Best rated: a ranking read down the rating index (the 200 best), never a sort of the whole
     // catalog (112 s on a TV emulator). The other filters then apply to that ranking.
@@ -485,7 +488,11 @@ export class AggregationRepository {
     }
     const categories = filter.categoryIds ?? (filter.categoryId ? [filter.categoryId] : []);
     if (categories.length) {
-      clauses.push(`EXISTS(SELECT 1 FROM canonical_assignments a JOIN canonical_categories category ON category.id=a.category_id WHERE a.canonical_id=c.id AND category.hidden=0 AND COALESCE(category.merged_into,category.id) IN (${categories.map(() => '?').join(',')}))`); params.push(...categories);
+      // A small category is read from its own titles: tested title by title down the A to Z order, it walked
+      // the whole catalog to find a dozen (a few hundred milliseconds each on a TV). A large one is found at once that way.
+      const assigned = `SELECT a.canonical_id FROM canonical_categories category CROSS JOIN canonical_assignments a ON a.category_id=category.id WHERE category.hidden=0 AND COALESCE(category.merged_into,category.id) IN (${categories.map(() => '?').join(',')})`;
+      clauses.push(filter.categorySize !== undefined && filter.categorySize <= SMALL_CATEGORY ? `c.id IN(${assigned})`
+        : `EXISTS(SELECT 1 FROM canonical_assignments a JOIN canonical_categories category ON category.id=a.category_id WHERE a.canonical_id=c.id AND category.hidden=0 AND COALESCE(category.merged_into,category.id) IN (${categories.map(() => '?').join(',')}))`); params.push(...categories);
     }
     // Favorites are few: read them first instead of joining every identity to its user state.
     if (filter.favorites) clauses.push('COALESCE(u.is_favorite,0)=1', 'c.id IN(SELECT canonical_id FROM canonical_user_state WHERE is_favorite=1)');
@@ -532,7 +539,7 @@ export class AggregationRepository {
    * Rows of the Movies or Series screen. A snapshot of another revision is shown at once while the rows
    * are built again (seconds on a large catalog): the screen hears `subscribeOverviewRebuilt` when they are.
    */
-  async catalogOverview(kind: 'movie' | 'series', language: 'fr' | 'en', contentLanguage: string | null = null): Promise<CatalogOverview> {
+  async catalogOverview(kind: 'movie' | 'series', language: 'fr' | 'en', contentLanguage: string | null = null, { background = false } = {}): Promise<CatalogOverview> {
     const db = await getDatabase();
     const clock=await db.getFirstAsync<{value:number}>('SELECT value FROM aggregation_presentation_clock WHERE id=1');
     const cacheKey=`canonical-overview:2:${kind}:${language}:${contentLanguage ?? ''}:${catalogParental.allowed()}`;
@@ -545,13 +552,16 @@ export class AggregationRepository {
       // Behind rows already shown, the rebuild lets the screen's own reads go first: started at once,
       // it held them about 2 s on a TV emulator (the same disk).
       const start = stale ? new Promise<void>((resolve) => setTimeout(resolve, STALE_REBUILD_DELAY_MS)) : Promise.resolve();
-      build = start.then(() => this.buildCatalogOverview(kind, language, contentLanguage, cacheKey, version, clock?.value ?? 0)).finally(() => overviewBuilds.delete(cacheKey));
+      const run = () => this.buildCatalogOverview(kind, language, contentLanguage, cacheKey, version);
+      // A screen waiting on an empty page goes before the background work (the ranking of a new catalog
+      // held it 9 s on a TV emulator); a rebuild behind rows already shown, or ahead of any screen, does not.
+      build = start.then(() => stale || background ? run() : foregroundWork(run)).finally(() => overviewBuilds.delete(cacheKey));
       overviewBuilds.set(cacheKey, build);
       if (stale) void build.then(() => { for (const listener of overviewListeners) listener(); }, () => undefined);
     }
     return stale ?? build;
   }
-  private async buildCatalogOverview(kind: 'movie' | 'series', language: 'fr' | 'en', contentLanguage: string | null, cacheKey: string, version: string, clock: number): Promise<CatalogOverview> {
+  private async buildCatalogOverview(kind: 'movie' | 'series', language: 'fr' | 'en', contentLanguage: string | null, cacheKey: string, version: string): Promise<CatalogOverview> {
     const db = await getDatabase();
     const startedAt = Date.now();
     const all = await db.getAllAsync<{ id: string; name: string; count: number; axis: string }>(`SELECT COALESCE(category.merged_into,category.id) AS id,
@@ -566,14 +576,15 @@ export class AggregationRepository {
     const categories = all.filter(category => category.axis !== 'platform').slice(0, 32).map(({ axis: _axis, ...category }) => category);
     const platforms = all.filter(category => category.axis === 'platform' && category.count >= 3).slice(0, 12).map(({ axis: _axis, ...category }) => ({ ...category, categoryIds: [category.id], preview: [] }));
     const groups = [];
-    for (const category of categories) groups.push({ ...category, categoryIds: [category.id], preview: (await this.catalogPage(kind, { categoryId: category.id }, 0, 12, false)).items });
+    for (const category of categories) groups.push({ ...category, categoryIds: [category.id], preview: (await this.catalogPage(kind, { categoryId: category.id, categorySize: category.count }, 0, 12, false)).items });
     perfMark('overview-groups', startedAt, { groups: groups.length }, 'vod');
     const recent = await this.catalogPage(kind, { recent: true }, 0, 18);
     const highlights = await this.highlights(kind, contentLanguage);
     const result={ total: recent.total, groups, collections: groups, platforms, recent: recent.items, ...highlights, themes: categories.map(c => ({ ...c, categoryIds: [c.id] })), countries: [] };
     perfMark('overview', startedAt, { groups: groups.length, added: highlights.added.items.length, rated: highlights.topRated.length, language: highlights.inLanguage?.items.length ?? 0 }, 'vod');
-    const after=await db.getFirstAsync<{value:number}>('SELECT value FROM aggregation_presentation_clock WHERE id=1');
-    if((after?.value??0)===clock)await db.runAsync('INSERT INTO catalog_snapshots(cache_key,revision,payload) VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET revision=excluded.revision,payload=excluded.payload',cacheKey,version,JSON.stringify(result)).catch(()=>undefined);
+    // Saved even when the catalog moved on meanwhile: under the version it was built for, the next visit
+    // shows it at once and builds it again behind it, rather than waiting on an empty page again.
+    await db.runAsync('INSERT INTO catalog_snapshots(cache_key,revision,payload) VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET revision=excluded.revision,payload=excluded.payload',cacheKey,version,JSON.stringify(result)).catch(()=>undefined);
     return result;
   }
   /**
@@ -611,7 +622,10 @@ export class AggregationRepository {
         try {
           const startedAt = Date.now(), metrics = await this.rebuild();
           void this.indexSearch();
-          if (metrics.processed) perfMark('aggregation', startedAt, { processed: metrics.processed, unchanged: metrics.unchanged, proposed: metrics.proposed, ...metrics.stages });
+          if (metrics.processed) {
+            perfMark('aggregation', startedAt, { processed: metrics.processed, unchanged: metrics.unchanged, proposed: metrics.proposed, ...metrics.stages });
+            void this.prebuildOverviews();
+          }
           return metrics;
         }
         catch (error) { if (!(error instanceof Error) || error.message !== 'Catalog changed during aggregation' || attempt === 2) throw error; }
@@ -627,6 +641,15 @@ export class AggregationRepository {
       if (again) { again = false; void this.ensure().catch(() => undefined); }
     });
     return pending;
+  }
+  /**
+   * The rows of the Movies and Series screens, built as soon as a new catalog is ranked: the first visit
+   * finds them ready instead of waiting on « Chargement du catalogue… » (14 s on a TV emulator).
+   */
+  private async prebuildOverviews() {
+    const language = getAppLanguage();
+    const contentLanguage = preferences.getPreferredLanguages()[0] ?? language;
+    for (const kind of ['movie', 'series'] as const) await this.catalogOverview(kind, language, contentLanguage, { background: true }).catch(() => undefined);
   }
   /** Word index of a catalog aggregated before it existed, built once in the background. */
   private indexSearch() {

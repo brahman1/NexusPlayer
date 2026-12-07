@@ -1,5 +1,6 @@
 import * as migrations from '../storage/migrations';
 import { aggregationRepository } from '../repositories/AggregationRepository';
+import { backgroundTurn } from '../services/foregroundWork';
 
 type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): { changes: number | bigint } } };
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -87,5 +88,39 @@ describe('catalog rows a viewer looks for first', () => {
     db.prepare("INSERT INTO aggregation_sources(id, playlist_id, origin_kind, origin_id, legacy_kind, legacy_id, canonical_id, raw_json, normalized_json, decision_json, fingerprint) VALUES ('a-copy', 'p', 'movie', 'm:a-copy', 'movie', 'm:a-copy', 'week-old', '{}', '{}', '{}', '')").run();
     const { items } = await aggregationRepository.catalogPage('movie', { canonicalIds: ['week-old'] }, 0, 48);
     expect(items).toMatchObject([{ id: 'm:a-copy', rating: 6 }]);
+  });
+});
+
+describe('the first visit of the Movies screen', () => {
+  const assign = (category: string, ...titles: string[]) => {
+    db.prepare("INSERT OR IGNORE INTO canonical_categories(id, label_fr, label_en, axis) VALUES (?, ?, ?, 'genre')").run(category, category, category);
+    for (const id of titles) db.prepare("INSERT INTO canonical_assignments(canonical_id, category_id, origin, confidence) VALUES (?, ?, 'test', 1)").run(id, category);
+  };
+
+  it('reads a small category from its own titles, with the same result', async () => {
+    assign('western', 'week-old', 'classic', 'future');
+    const page = (categorySize?: number) => aggregationRepository.catalogPage('movie', { categoryId: 'western', categorySize }, 0, 12, false).then((result) => ids(result.items));
+    await expect(page(3)).resolves.toEqual(['classic', 'future', 'week-old']);
+    await expect(page()).resolves.toEqual(await page(3));
+  });
+
+  it('goes before the background work, and is saved even when the catalog moved on meanwhile', async () => {
+    assign('drama', 'week-old', 'classic');
+    const order: string[] = [];
+    const reads = mockDatabase as { getAllAsync: (sql: string, ...params: unknown[]) => Promise<unknown[]> };
+    const read = reads.getAllAsync;
+    let first = true;
+    // The ranking moves the catalog on while the rows are built.
+    reads.getAllAsync = async (sql, ...params) => {
+      if (first) { first = false; db.exec('UPDATE aggregation_presentation_clock SET value = value + 1'); }
+      return read(sql, ...params);
+    };
+    const overview = aggregationRepository.catalogOverview('movie', 'fr', 'fr').then(() => order.push('rows'));
+    // A background loop that pauses now waits for the rows.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await backgroundTurn().then(() => order.push('background'));
+    await overview;
+    expect(order).toEqual(['rows', 'background']);
+    expect(db.prepare("SELECT COUNT(*) AS count FROM catalog_snapshots WHERE cache_key LIKE 'canonical-overview:%'").get()).toEqual({ count: 1 });
   });
 });

@@ -11,6 +11,7 @@ import { WatchProgressRepository, type ContinueWatchingItem } from '../repositor
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { plausibleYear, runtimeLabel } from '../services/homeFeed';
 import { vodEnrichment } from '../services/vodEnrichment';
+import { foregroundWork } from '../services/foregroundWork';
 import { colors, layout, radii, spacing, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { preferences } from '../storage/preferences';
@@ -134,18 +135,21 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
     let generation = 0;
     const refresh = async () => {
       const request = ++generation;
+      const current = () => active && request === generation;
       try {
         const presentation = { categoryLabelOverrides: preferences.getCategoryLabelOverrides(), preferredCountries: preferences.getPreferredCountries(), preferredThemes: preferences.getPreferredThemes(), showRawCategories: preferences.getShowRawCategories() };
+        // The rows do not wait for the favorites and the titles in progress (7.5 s for the favorites once,
+        // behind the background work of a start): each row comes when it is read, ahead of that work.
+        void foregroundWork(() => repository.page(kind, { favorites: true }, 0, 18)).then((saved) => { if (current()) setFavorites(saved.items); }).catch(() => undefined);
+        void foregroundWork(() => progressRepository.continueWatching(40))
+          .then((progress) => { if (current()) setContinuing(progress.filter((entry) => entry.mediaKind === (kind === 'movie' ? 'movie' : 'episode'))); }).catch(() => undefined);
         const version = `${await repository.revision()}:${language}:${JSON.stringify(presentation)}`;
-        const [catalog, saved, progress] = await Promise.all([
-          cachedOverview(repository, kind, version, presentation), repository.page(kind, { favorites: true }, 0, 18), progressRepository.continueWatching(40),
-        ]);
-        if (!active || request !== generation) return;
-        setOverview(catalog); setRevision(version); setFavorites(saved.items);
+        const catalog = await cachedOverview(repository, kind, version, presentation);
+        if (!current()) return;
+        setOverview(catalog); setRevision(version);
         // What the screen shows on arrival is read first: the featured title, the newest, the first rows.
         if (kind === 'movie') vodEnrichment.want([...catalog.recent.slice(0, 8), ...(preferences.getShowRawCategories() ? catalog.groups : catalog.collections).slice(0, 2).flatMap((group) => group.preview.slice(0, 6))]
           .filter((card) => card.available !== 0 && !card.plot).map((card) => card.id));
-        setContinuing(progress.filter((entry) => entry.mediaKind === (kind === 'movie' ? 'movie' : 'episode')));
         setError(false);
       } catch { if (active && request === generation) setError(true); }
     };
