@@ -16,6 +16,7 @@ import { useI18n } from '../i18n';
 import { experience } from '../storage/experience';
 import { preferredTrack, rememberedTrack, trackChoice, trackDisplayName, trackInLanguage, tracksInLanguageOrder } from '../services/trackPreferences';
 import { preferences } from '../storage/preferences';
+import { formatTime } from '../services/playbackTime';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -37,6 +38,8 @@ export type TrackedVideoPlayerProps = {
   uri: string;
   /** The series of the episode: the audio and subtitles chosen in it are kept for its next episodes. */
   tracksFor?: string;
+  /** Another layer over the picture (the next-episode card) holds the TV remote meanwhile. */
+  remoteSuppressed?: boolean;
 };
 
 type TrackPanel = 'audio' | 'subtitle' | null;
@@ -445,14 +448,6 @@ function ControlButton({ accessibilityLabel, compact = false, iconOnly = false, 
     <Ionicons color={colors.text} name={icon} size={compact ? 19 : 22} />
     {!iconOnly && <Text adjustsFontSizeToFit maxFontSizeMultiplier={1.25} numberOfLines={1} style={[styles.controlLabel, compact && styles.controlLabelCompact]}>{label}</Text>}
   </Pressable>;
-}
-
-function formatTime(seconds: number) {
-  const total = Math.max(0, Math.floor(seconds));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const remaining = total % 60;
-  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${String(remaining).padStart(2, '0')}` : `${minutes}:${String(remaining).padStart(2, '0')}`;
 }
 
 const styles = StyleSheet.create({

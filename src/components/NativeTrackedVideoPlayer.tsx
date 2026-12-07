@@ -14,6 +14,7 @@ import { experience } from '../storage/experience';
 import { preferredTrack, rememberedTrack, trackChoice } from '../services/trackPreferences';
 import { preferences } from '../storage/preferences';
 import { setNativeAudio, setNativeSubtitle } from '../services/nativeTrackSelection';
+import { VodRemoteChrome } from './VodRemoteChrome';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -27,7 +28,7 @@ function sourceFor(uri: string): VideoSource {
 /** Tells a track set by the app from one the viewer picks in the system controls. */
 const trackKey = (track: { language?: string | null; label?: string | null } | null) => track ? `${track.language ?? ''}|${track.label ?? ''}` : 'off';
 
-export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, resumeSeconds, tracksFor, uri }: TrackedVideoPlayerProps) {
+export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, remoteSuppressed, resumeSeconds, tracksFor, uri }: TrackedVideoPlayerProps) {
   const { tx } = useI18n();
   const lastSaved = useRef(resumeSeconds);
   const latestPosition = useRef(resumeSeconds);
@@ -37,6 +38,10 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
   const [detailsHeight, setDetailsHeight] = useState(56);
   const writes = useRef(Promise.resolve());
   const tracksSet = useRef<{ loaded: boolean; audio?: string; subtitle?: string }>({ loaded: false });
+  // On a TV the app's own bar replaces the system controls, which the remote never reached.
+  const [clock, setClock] = useState({ position: resumeSeconds, duration: 0 });
+  const [paused, setPaused] = useState(false);
+  const pausedByViewer = useRef(false);
   const source = useMemo(() => sourceFor(uri), [uri]);
   const player = useVideoPlayer(source, (instance) => {
     instance.timeUpdateEventInterval = 1;
@@ -59,6 +64,7 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
 
   useEventListener(player, 'sourceLoad', ({ duration, availableAudioTracks, availableSubtitleTracks }) => {
     latestDuration.current = duration;
+    if (Platform.isTV) setClock((current) => ({ ...current, duration }));
     const choices = experience.get();
     // What was chosen in this series first, then the viewer's languages.
     const series = tracksFor ? experience.seriesTracks(tracksFor) : null;
@@ -83,6 +89,7 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
   useEventListener(player, 'timeUpdate', ({ currentTime }) => {
     if (resumeSeconds >= 10 && latestPosition.current === resumeSeconds && currentTime < 1) return;
     latestPosition.current = currentTime; onProgress?.(currentTime, latestDuration.current || undefined); save();
+    if (Platform.isTV) setClock({ position: currentTime, duration: latestDuration.current });
   });
   useEventListener(player, 'playToEnd', () => {
     if (completed.current) return;
@@ -102,6 +109,26 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
     return () => { subscription.remove(); save(true); };
   }, [save]);
 
+  // A TV shows the film full screen, like the live: no frame, no title below.
+  useEffect(() => { if (Platform.isTV) onFullscreenChange?.(true); }, [onFullscreenChange]);
+  const togglePause = useCallback(() => {
+    pausedByViewer.current = !pausedByViewer.current;
+    if (pausedByViewer.current) player.pause(); else player.play();
+    setPaused(pausedByViewer.current);
+  }, [player]);
+  const seek = useCallback((seconds: number) => {
+    const length = latestDuration.current;
+    const target = Math.max(0, length > 0 ? Math.min(length - 1, latestPosition.current + seconds) : latestPosition.current + seconds);
+    player.seekBy(target - latestPosition.current);
+    latestPosition.current = target;
+    setClock((current) => ({ ...current, position: target }));
+  }, [player]);
+  if (Platform.isTV) return <View testID="native-vod-viewport" style={styles.tvContainer}>
+    <VideoView contentFit={preferences.getVideoContentFit()} nativeControls={false} onFirstFrameRender={onReady} player={player} style={StyleSheet.absoluteFill} />
+    <VodRemoteChrome title={name} paused={paused} position={clock.position} duration={clock.duration} onTogglePause={togglePause} onSeek={seek} nextEpisode={nextEpisode} suppressed={remoteSuppressed || Boolean(problem)} />
+    {problem && <View style={styles.error}><Text style={styles.errorTitle}>{problem.title}</Text><Text style={styles.errorDetail}>{problem.detail}</Text></View>}
+  </View>;
+
   const frameHeight = viewport.width > 0 ? Math.max(1, Math.min((viewport.width - spacing.md * 2) * 9 / 16, viewport.height - spacing.md * 2 - spacing.sm - detailsHeight)) : undefined;
   return <View testID="native-vod-viewport" onLayout={({ nativeEvent: { layout } }) => setViewport({ width: layout.width, height: layout.height })} style={styles.container}>
     <View testID="native-vod-frame" style={[styles.frame, { height: frameHeight ?? 200 }]}>
@@ -114,6 +141,7 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
 
 const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: 'center', padding: spacing.md },
+  tvContainer: { backgroundColor: '#000', flex: 1 },
   frame: { backgroundColor: '#000', position: 'relative', width: '100%' },
   video: { height: '100%', width: '100%' },
   details: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, justifyContent: 'space-between', marginTop: spacing.sm },
