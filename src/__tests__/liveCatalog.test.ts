@@ -143,4 +143,28 @@ describe('Live channel catalog', () => {
     expect(variant(rebuilt, 'a')).toBe(seeds.get('a'));
     for (const id of ['b', 'c', 'd']) expect(variant(rebuilt, id)).not.toBe(seeds.get(id));
   });
+
+  it('puts a copy without a guide id with the copy that has one, and keeps two guide ids apart', () => {
+    const catalog = buildLiveCatalog([
+      record('a', 'FR| AUTOMOTO LA CHAINE HD', 'FR| SPORT', { tvgId: 'automoto.fr' }),
+      record('b', 'FR| AUTOMOTO TV', 'FR| DOCUMENTAIRES'),
+      record('c', 'FR| beIN SPORTS MAX 4', 'FR| BEIN', { tvgId: 'beinmax4.fr' }),
+      record('d', 'FR| beIN SPORTS MAX 4 FHD', 'FR| BEIN'),
+      record('e', 'Station inconnue', 'FR| DIVERS', { tvgId: 'one.epg' }),
+      record('f', 'Station inconnue', 'FR| DIVERS', { tvgId: 'other.epg' }),
+    ]);
+    const stationOf = (id: string) => catalog.find((station) => station.variants.some((variant) => variant.id === id))!;
+    expect(stationOf('b')).toBe(stationOf('a'));
+    expect(stationOf('a').name).toBe('Automoto La Chaîne');
+    expect(stationOf('d')).toBe(stationOf('c'));
+    expect(stationOf('c').name).toBe('beIN Sports Max 4');
+    expect(stationOf('f')).not.toBe(stationOf('e'));
+    expect(catalog.flatMap((station) => station.variants)).toHaveLength(6);
+  });
+
+  it('knows the French national channels by the names providers use', () => {
+    const catalog = buildLiveCatalog([record('a', 'FR| FRANCE 2 HD', 'FR| GENERALISTES'), record('b', 'FRANCE 2 FHD', 'FR| FHD'),
+      record('c', 'FR| FRANCE 3 ALPES', 'FR| REGIONS')]);
+    expect(catalog.map((station) => [station.name, station.variants.length])).toEqual([['France 2', 2], ['France 3 Alpes', 1]]);
+  });
 });

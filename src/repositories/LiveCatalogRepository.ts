@@ -1,8 +1,8 @@
 import { perfMark } from '../services/perfMarkers';
 import { getDatabase } from '../storage/database';
 import { CHANNEL_IDENTITY_INDEX } from '../storage/migrations';
-import { createLiveCatalogIndex, type LiveCatalogMemo, type LiveRecord, type LiveStation } from '../services/liveCatalog';
-import { CHANNEL_DIRECTORY_VERSION, correctionKey } from '../services/channelDirectory';
+import { createLiveCatalogIndex, type LiveCatalogMemo, type LiveRecord, type LiveStation, type LiveVariant } from '../services/liveCatalog';
+import { CHANNEL_DIRECTORY_VERSION, correctionKey, type ChannelCorrections } from '../services/channelDirectory';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import { isContentThemeId } from '../services/contentTaxonomy';
 import { catalogParental } from '../storage/catalogParental';
@@ -29,7 +29,7 @@ export function staleLiveCatalog() { return cached?.resolved ?? previous; }
 export function liveCatalogSaved() { return saving; }
 export function clearLiveCatalogCache() { cached = null; previous = null; staleRead = null; derived.clear(); }
 // 7: channels carry the provider's order.
-const INDEX_VERSION = 7;
+const INDEX_VERSION = 8;
 /**
  * What the channels saved for the home screen must have been built with to be shown at startup: the
  * same catalog format and personal corrections, parental controls locked. Null while they are
@@ -116,6 +116,64 @@ async function catalogRevision(db: Database) {
   const stableKey = `${INDEX_VERSION}:${CHANNEL_DIRECTORY_VERSION}:${catalogParental.allowed()}:${liveCatalogPreferences.revision()}:${JSON.stringify(sources.map(({ id, name }) => [id, name]))}`;
   const revision = `${stableKey}|${canonicalClock?.value ?? 0}:${counter?.value ?? 0}:${JSON.stringify(sources.map((source) => source.channel_count))}`;
   return { sources, counter, revision, stableKey };
+}
+
+/**
+ * The stations of the channel catalog: the copies the names group (`France 2 HD`, `France 2 FHD`), joined
+ * with those the catalog identifies as one channel. A copy the viewer split, here or in the catalog, stays
+ * alone. Each station takes the identity of its first identified copy: favorites and history follow it.
+ */
+export function groupByIdentity(named: LiveStation[], canonical: ReadonlyMap<string, { id: string; genres: string[] }>, corrections: ChannelCorrections) {
+  type Unit = { station: LiveStation; variants: LiveVariant[]; separate: boolean };
+  const units: Unit[] = [];
+  for (const station of named) {
+    const together: LiveVariant[] = [];
+    for (const variant of station.variants) {
+      const identity = canonical.get(variant.id);
+      const split = corrections[correctionKey(variant.playlistId, variant.id)]?.separate || identity?.id.startsWith('canonical-split:');
+      if (split) units.push({ station, variants: [variant], separate: true });
+      else together.push(variant);
+    }
+    if (together.length) units.push({ station, variants: together, separate: false });
+  }
+  // Units sharing an identity become one station (union-find on the unit indexes).
+  const parent = units.map((_, index) => index);
+  const root = (index: number): number => { while (parent[index] !== index) index = parent[index] = parent[parent[index]!]!; return index; };
+  const unitOf = new Map<string, number>();
+  units.forEach((unit, index) => {
+    if (unit.separate) return;
+    for (const variant of unit.variants) {
+      const identity = canonical.get(variant.id)?.id;
+      if (!identity) continue;
+      const other = unitOf.get(identity);
+      if (other === undefined) unitOf.set(identity, index);
+      else { const a = root(other), b = root(index); if (a !== b) parent[Math.max(a, b)] = Math.min(a, b); }
+    }
+  });
+  const grouped = new Map<number, LiveStation>();
+  units.forEach((unit, index) => {
+    const key = root(index);
+    const existing = grouped.get(key);
+    if (existing) {
+      for (const variant of unit.variants) {
+        existing.variants.push(variant);
+        existing.isFavorite ||= variant.isFavorite;
+        if ((variant.lastWatchedAt ?? '') > (existing.lastWatchedAt ?? '')) existing.lastWatchedAt = variant.lastWatchedAt;
+      }
+      existing.logoUrl ||= unit.station.logoUrl;
+      return;
+    }
+    const first = unit.variants[0]!;
+    const identity = canonical.get(first.id);
+    const custom = corrections[correctionKey(first.playlistId, first.id)];
+    const named = unit.variants.map((variant) => canonical.get(variant.id)?.id).find(Boolean);
+    const id = unit.separate ? identity ? custom?.separate ? `${identity.id}:${first.id}` : identity.id : unit.station.id : named ?? unit.station.id;
+    grouped.set(key, { ...unit.station, id, variants: [...unit.variants], isFavorite: unit.variants.some((variant) => variant.isFavorite),
+      lastWatchedAt: unit.variants.reduce<string | null>((last, variant) => (variant.lastWatchedAt ?? '') > (last ?? '') ? variant.lastWatchedAt : last, null),
+      // `other` from aggregation must not hide what the name or network says (`ESPN` -> sports).
+      theme: custom?.theme ?? identity?.genres.filter(isContentThemeId).find(genre => genre !== 'other') ?? unit.station.theme });
+  });
+  return [...grouped.values()];
 }
 
 export class LiveCatalogRepository {
@@ -222,18 +280,7 @@ export class LiveCatalogRepository {
         superseded();
       }
       const finishAt = Date.now();
-      const grouped = new Map<string, LiveStation>();
-      for (const station of index.finish()) for (const variant of station.variants) {
-        const identity = canonical.get(variant.id);
-        const custom = corrections[correctionKey(variant.playlistId, variant.id)];
-        const id = identity ? custom?.separate ? `${identity.id}:${variant.id}` : identity.id : station.id;
-        const existing = grouped.get(id);
-        if (existing) { existing.variants.push(variant); existing.isFavorite ||= variant.isFavorite; if ((variant.lastWatchedAt ?? '') > (existing.lastWatchedAt ?? '')) existing.lastWatchedAt = variant.lastWatchedAt; }
-        else grouped.set(id, { ...station, id, variants: [variant], isFavorite: variant.isFavorite, lastWatchedAt: variant.lastWatchedAt,
-          // `other` from aggregation must not hide what the name or network says (`ESPN` -> sports).
-          theme: custom?.theme ?? identity?.genres.filter(isContentThemeId).find(genre => genre !== 'other') ?? station.theme });
-      }
-      const stations = [...grouped.values()];
+      const stations = groupByIdentity(index.finish(), canonical, corrections);
       perfMark('catalog-built', started, { stations: stations.length, streams: streamCount, ...spent, finish: Date.now() - finishAt, seeds: seeds?.size ?? 0, seeding }, 'live');
       return { stations, streamCount,
         sources: sources.map((source) => ({ id: source.id, name: source.name,

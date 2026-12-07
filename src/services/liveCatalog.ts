@@ -183,9 +183,40 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, mem
   function finish() {
     // Channels gone since the previous build leave the memo.
     if (memo) for (const id of memo.keys()) if (!seenIds.has(id)) memo.delete(id);
-    return [...stations.values()].sort((a, b) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.id.localeCompare(b.id));
+    return [...withoutGuideCopies(stations)].sort((a, b) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.id.localeCompare(b.id));
   }
   return { add, finish };
+}
+
+/**
+ * A copy of a channel without a guide id goes with the copy that has one (`Automoto` and `Automoto` with
+ * `automoto.fr`): the guide id keeps copies apart only when both have one and they differ. The stations
+ * built so far are left as they are: more channels may be added to them.
+ */
+function withoutGuideCopies(stations: ReadonlyMap<string, LiveStation>): Iterable<LiveStation> {
+  const guided = new Map<string, LiveStation>();
+  for (const station of stations.values()) {
+    const parts = JSON.parse(station.id) as unknown[];
+    if (parts[3] === null) continue;
+    parts[3] = null;
+    const base = JSON.stringify(parts);
+    if (!guided.has(base)) guided.set(base, station);
+  }
+  if (!guided.size) return stations.values();
+  const joined = new Map<LiveStation, LiveStation>();
+  const result: LiveStation[] = [];
+  for (const station of stations.values()) {
+    const target = guided.get(station.id);
+    if (!target) { result.push(station); continue; }
+    const into = joined.get(target) ?? { ...target, variants: [...target.variants] };
+    joined.set(target, into);
+    into.variants.push(...station.variants);
+    into.isFavorite ||= station.isFavorite;
+    if ((station.lastWatchedAt ?? '') > (into.lastWatchedAt ?? '')) into.lastWatchedAt = station.lastWatchedAt;
+    into.logoUrl ||= station.logoUrl;
+    if (into.theme === 'other' && station.theme !== 'other') into.theme = station.theme;
+  }
+  return result.map((station) => joined.get(station) ?? station);
 }
 
 export function buildLiveCatalog(records: LiveRecord[], corrections: ChannelCorrections = {}): LiveStation[] {
