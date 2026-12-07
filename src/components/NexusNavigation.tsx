@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { type Href, usePathname, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { BackHandler, Platform, StyleSheet, TVFocusGuideView, View } from 'react-native';
+import { BackHandler, Platform, StyleSheet, View } from 'react-native';
+import { TVFocusGuideView } from '../platform/tv';
 import Animated, { Easing, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 
 import { useReducedMotion } from '../hooks/useReducedMotion';

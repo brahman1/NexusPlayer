@@ -1,5 +1,6 @@
 import type { PropsWithChildren } from 'react';
-import { StyleSheet, TVFocusGuideView, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { TVFocusGuideView } from '../platform/tv';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useRailLayout } from '../hooks/useRailLayout';

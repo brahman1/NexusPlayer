@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState, type PropsWithChildren, type ReactNode } from 'react';
-import { FlatList, Modal, Platform, StyleSheet, TVFocusGuideView, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { FlatList, Modal, Platform, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { TVFocusGuideView } from '../platform/tv';
 import { Text } from './NexusText';
 
 import { colors, layout, radii, spacing, typography } from '../theme/tokens';

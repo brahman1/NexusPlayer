@@ -11,6 +11,11 @@ describe('playback strategy', () => {
     expect(engineOrder('https://media.test/movie/1.mkv', 'movie')).toEqual(['vlc', 'native']);
   });
 
+  it('plays everything with the browser player on the TV web app (no LibVLC there)', () => {
+    expect(engineOrder('http://provider.test/live/1.ts', 'live', 'vlc', 'web')).toEqual(['native']);
+    expect(engineOrder('http://provider.test/movie/1.mkv', 'movie', null, 'web')).toEqual(['native']);
+  });
+
   it('honours a remembered engine while retaining one fallback', () => {
     expect(engineOrder('https://media.test/movie/1.mp4', 'movie', 'vlc')).toEqual(['vlc', 'native']);
     expect(alternateEngine('native')).toBe('vlc');

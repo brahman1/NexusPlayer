@@ -23,6 +23,8 @@ const saved = (file) => JSON.parse(require('node:fs').readFileSync(file, 'utf8')
 const data = scale.endsWith('.json') ? saved(scale) : catalog(Number(scale));
 // FAKE_ARCHIVE_DAYS=3: every channel announces that many days of replay (tv_archive), to test it on any channel.
 const archiveDays = Number(process.env.FAKE_ARCHIVE_DAYS ?? 0);
+// FAKE_CORS=1: answers a browser on another origin (the TV web app tried in a desktop browser). A TV app is not held to it.
+const cors = process.env.FAKE_CORS === '1';
 if (archiveDays > 0) for (const item of data.liveStreams) Object.assign(item, { tv_archive: 1, tv_archive_duration: archiveDays });
 const bodies = {
   get_live_categories: data.liveCategories, get_live_streams: data.liveStreams,
@@ -167,6 +169,12 @@ function control(response, url) {
 }
 http.createServer((request, response) => {
   const url = new URL(request.url, 'http://local');
+  if (cors) {
+    response.setHeader('access-control-allow-origin', '*');
+    response.setHeader('access-control-allow-headers', '*');
+    response.setHeader('cross-origin-resource-policy', 'cross-origin');
+    if (request.method === 'OPTIONS') { response.writeHead(204); return response.end(); }
+  }
   const send = (status, body) => { response.writeHead(status, { 'content-type': 'application/json', 'content-length': body.length }); response.end(body); };
   if (url.pathname.startsWith('/__test/')) return control(response, url);
   if (serveMedia(request, response, url)) return;

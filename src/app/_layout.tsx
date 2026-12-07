@@ -1,6 +1,7 @@
 import { DarkTheme, Stack, ThemeProvider, usePathname } from 'expo-router';
 import { useEffect } from 'react';
-import { Platform, useTVEventHandler } from 'react-native';
+import { Platform } from 'react-native';
+import { useTVEventHandler } from '../platform/tv';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';

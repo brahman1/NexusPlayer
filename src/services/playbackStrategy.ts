@@ -19,6 +19,8 @@ export function mediaExtension(uri: string) {
 
 export function engineOrder(uri: string, kind: PlaybackKind, remembered?: PlaybackEngine | null, platform = ''): PlaybackEngine[] {
   const extension = mediaExtension(uri);
+  // A browser (the TV web app) has its own player only.
+  if (platform === 'web') return ['native'];
   // The virtual MediaCodec used by Android emulators can decode audio while
   // leaving LibVLC's video surface black. Prefer ExoPlayer in that environment.
   if (platform === 'android-emulator') return ['native', 'vlc'];

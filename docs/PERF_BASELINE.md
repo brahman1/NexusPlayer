@@ -549,3 +549,13 @@ Sur la copie de la vraie base, les rangées « Pour vous » de l'accueil classai
 - les pages « derniers titres » et « A-Z » lisent d'abord les identifiants de la page par l'index, puis leurs cartes. Le plan ne trie plus aucune table temporaire (`catalogPagePlan.test.ts`).
 
 **Émulateur TV, 3 démarrages à froid :** `home-titles` à **6,1 s, 0,6 s et 3,7 s**, contre 16 à 38 s avant. `home-usable` reste à environ 0,5 s. Quand les titres tardent, c'est qu'ils passent après la relecture du catalogue Live (`perf:live:catalog-snapshot`, 2,7 à 3,3 s), qui occupe le fil JavaScript. C'est la prochaine lenteur à traiter.
+
+### Relecture du catalogue Live au démarrage (2026-12-08)
+
+Avec une grosse source (34 037 chaînes regroupées), le catalogue Live enregistré fait 19 fichiers d'environ 2,5 Mo. Sur l'émulateur TV, sa relecture prend :
+- **lecture : 1,8 à 2 s.** Elle est asynchrone et ne bloque pas l'écran ;
+- **décodage JSON : 0,4 à 0,55 s,** qui bloque le fil JavaScript.
+
+**Essai écarté :** lire 4 fichiers à la fois ne gagne que 0,15 s (1,77 à 1,88 s au lieu de 2,03 s). Le coût vient du volume lu, pas de l'enchaînement des fichiers. Comme Android garde en mémoire environ trois fois chaque fichier pendant sa lecture, on reste à un fichier à la fois.
+
+**Piste suivante :** un format plus compact. Chaque variante répète le nom de la source, celui du dossier, son nom affiché et son texte de recherche. Une table de chaînes partagées et des textes de recherche recalculés à la demande réduiraient à la fois la lecture et le décodage.

@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, BackHandler, Platform, Pressable, StyleSheet, useTVEventHandler, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, BackHandler, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useTVEventHandler } from '../platform/tv';
 import { Text } from './NexusText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
