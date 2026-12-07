@@ -2,6 +2,7 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import { MediaDetailScreen } from '../screens/MediaDetailScreen';
 import { syncXtreamSeriesEpisodes } from '../services/xtreamImportService';
 import { aggregationRepository } from '../repositories/AggregationRepository';
+import { focusMemory } from '../navigation/focusMemory';
 
 // A series page as a viewer opens it: the series is known at once, its episodes may have to be downloaded.
 let mockId = 'casa';
@@ -100,5 +101,18 @@ it('says so plainly when no other version lists episodes either', async () => {
   await act(async () => {});
   expect(screen.getByText('Épisodes indisponibles')).toBeTruthy();
   expect(screen.queryByText(/Voir la version/)).toBeNull();
+  await screen.unmount();
+});
+
+it('opens a series anew at its top, not on the card focused at the last visit', async () => {
+  mockEpisodes.mockResolvedValue([row('e1', 1)]);
+  // Left last time on a similar title, at the bottom of the page.
+  focusMemory.remember('/media/series/casa', 'similar:other');
+  focusMemory.remember('/media/series/other', 'similar:casa');
+  const screen = await render(<MediaDetailScreen />);
+  await act(async () => {});
+  expect(focusMemory.recall('/media/series/casa')).toBeUndefined();
+  // Another fiche still open below keeps its place.
+  expect(focusMemory.recall('/media/series/other')).toBe('similar:casa');
   await screen.unmount();
 });

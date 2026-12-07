@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { focusMemory } from '../navigation/focusMemory';
 import { LinearGradient } from 'expo-linear-gradient';
 import { RevealProvider, useFocusReveal } from '../hooks/useFocusReveal';
 import { useEffect, useRef, useState } from 'react';
@@ -61,6 +62,9 @@ export function seasonLabel(season: number, tx: (fr: string, en: string) => stri
 export function MediaDetailScreen() {
   const { tx, language } = useI18n();
   const { kind, id } = useLocalSearchParams<{ kind: 'movie' | 'series'; id: string }>();
+  // A fiche opened anew starts at its top: the card focused the last time it was open (a similar title,
+  // twenty presses down) is only found again when coming back to it.
+  useState(() => { for (const path of [`/media/${kind}/${id}`, `/media/${kind}/${encodeURIComponent(id ?? '')}`]) focusMemory.forget(path); });
   const router = useRouter();
   const { width } = useWindowDimensions();
   const compact = !Platform.isTV && width < 600;
