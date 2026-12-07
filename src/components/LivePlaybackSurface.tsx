@@ -4,10 +4,11 @@ import { LibVlcPlayerView, type LibVlcPlayerViewRef, type MediaTrack, type Track
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './NexusText';
+import { useLiveStallWatchdog } from '../hooks/useLiveStallWatchdog';
 import { usePlaybackActivity } from '../hooks/usePlaybackActivity';
 import { useI18n } from '../i18n';
 import { explainPlaybackError } from '../services/playerDiagnostics';
-import { isRecoverableLiveError, liveReconnectDelay, MAX_LIVE_RECONNECT_ATTEMPTS } from '../services/liveReconnect';
+import { isRecoverableLiveError, LIVE_RESUME_MAX_AWAY_MS, liveReconnectDelay, MAX_LIVE_RECONNECT_ATTEMPTS } from '../services/liveReconnect';
 import { vlcDecoderOptions } from '../services/runtimeDevice';
 import type { Channel } from '../types/domain';
 import { colors, typography } from '../theme/tokens';
@@ -22,6 +23,14 @@ const textScale = Platform.isTV ? typography.tv : typography.mobile;
 const LIVE_VLC_OPTIONS = ['--network-caching=1200', '--http-reconnect', '--clock-jitter=0', '--http-user-agent=VLC/3.0.20 LibVLC/3.0.20', ...vlcDecoderOptions()];
 type Props = { channel: Channel; paused: boolean; muted: boolean; retryAttempt: number;
   onAutomaticRetry: () => void; onRetry: () => void; onEngineFailure: () => void; onEngineReady: () => void; onProblem: (failed: boolean) => void;
+  /** The picture stopped moving while it should play, since `frozenAt` (see useLiveStallWatchdog). */
+  onStall: (frozenAt: number) => void;
+  /** The system paused the player while the app is in front (another app took the sound): show it paused. */
+  onSystemPause: () => void;
+  /** Back in the app after a long time away: the live opens again at its edge rather than resume behind. */
+  onReopen: () => void;
+  /** This player opens again a live that froze: the wait reads as a reconnection. */
+  reconnecting?: boolean;
   onViewed?: (seconds: number) => void; onTracks?: (options: PlaybackTrackOptions | null) => void; contentFit?: PictureFit };
 
 function useNativeTracks(player: VideoPlayer, publish?: Props['onTracks']) {
@@ -50,9 +59,9 @@ function useNativeTracks(player: VideoPlayer, publish?: Props['onTracks']) {
 
 function setMuted(player: VideoPlayer, muted: boolean) { player.muted = muted; }
 
-function Loading() {
+function Loading({ reconnecting }: { reconnecting?: boolean }) {
   const { tx } = useI18n();
-  return <View pointerEvents="none" style={styles.loading}><ActivityIndicator color={colors.accent} size="large" /><Text style={styles.loadingText}>{tx('Connexion au direct…', 'Connecting to live TV…')}</Text></View>;
+  return <View pointerEvents="none" style={styles.loading}><ActivityIndicator color={colors.accent} size="large" /><Text style={styles.loadingText}>{reconnecting ? tx('Reconnexion au direct…', 'Reconnecting to live TV…') : tx('Connexion au direct…', 'Connecting to live TV…')}</Text></View>;
 }
 
 function PlaybackProblem({ message, retry, reconnect }: { message: string; retry: () => void; reconnect?: string }) {
@@ -61,7 +70,7 @@ function PlaybackProblem({ message, retry, reconnect }: { message: string; retry
   return <ScrollView accessibilityRole="alert" style={styles.problem} contentContainerStyle={styles.problemContent}><Text style={styles.problemTitle}>{problem.title}</Text><Text style={styles.problemDetail}>{problem.detail}</Text>{reconnect && <Text style={styles.reconnect}>{reconnect}</Text>}<ActionButton label={tx('Réessayer', 'Try again')} onPress={retry} variant="secondary" /></ScrollView>;
 }
 
-export function NativeLiveSurface({ channel, paused, muted, onAutomaticRetry, onRetry, onEngineFailure, onEngineReady, retryAttempt, onProblem, onTracks, onViewed, contentFit = 'contain' }: Props) {
+export function NativeLiveSurface({ channel, paused, muted, onAutomaticRetry, onRetry, onEngineFailure, onEngineReady, retryAttempt, onProblem, onStall, onSystemPause, onReopen, reconnecting, onTracks, onViewed, contentFit = 'contain' }: Props) {
   const { tx } = useI18n();
   const [firstFrame, setFirstFrame] = useState(false);
   const source: VideoSource = channel.streamUrl.toLowerCase().includes('.m3u8') ? { uri: channel.streamUrl, contentType: 'hls' } : { uri: channel.streamUrl };
@@ -73,8 +82,30 @@ export function NativeLiveSurface({ channel, paused, muted, onAutomaticRetry, on
   const { status, error } = useEvent(player, 'statusChange', { status: player.status });
   const activity = usePlaybackActivity();
   useNativeTracks(player, onTracks);
-  useEventListener(player, 'timeUpdate', ({ currentTime }) => { if (activity.onProgress(currentTime) && !paused) onViewed?.(currentTime); });
-  useEventListener(player, 'statusChange', ({ status: next }) => activity.onBuffering(next === 'loading' ? 0 : 100));
+  // After the first picture, a live that stops moving without an error (a ready player whose clock
+  // stands still, a stream that ended) is opened again: the startup watchdog below no longer runs.
+  const watchdog = useLiveStallWatchdog(firstFrame && !paused && status !== 'error', { onStall, onSystemPause, onResume: (away) => { if (away > LIVE_RESUME_MAX_AWAY_MS) onReopen(); else player.play(); } });
+  // On a live HLS stream the position is counted from the start of the provider's window, which moves on
+  // even while the picture stands still: only a position moving forward is the picture moving.
+  const lastPosition = useRef(Number.NEGATIVE_INFINITY);
+  useEventListener(player, 'timeUpdate', ({ currentTime }) => {
+    const forward = currentTime > lastPosition.current;
+    lastPosition.current = currentTime;
+    if (!activity.onProgress(currentTime)) return;
+    if (forward) watchdog.advanced();
+    if (!paused) onViewed?.(currentTime);
+  });
+  useEventListener(player, 'playToEnd', () => watchdog.trip());
+  // A ready player that stops playing while the app did not pause it was paused by the system (buffering is
+  // 'loading'). Paused while it was loading, it only turns ready without playing: no playing change then.
+  const pausedBySystem = () => !player.playing && player.status === 'readyToPlay';
+  useEventListener(player, 'playingChange', ({ isPlaying }) => {
+    if (!isPlaying && !paused) watchdog.systemPaused(pausedBySystem);
+  });
+  useEventListener(player, 'statusChange', ({ status: next }) => {
+    activity.onBuffering(next === 'loading' ? 0 : 100);
+    if (next === 'readyToPlay' && !paused && !player.playing) watchdog.systemPaused(pausedBySystem);
+  });
   const reconnectPending = status === 'error' && isRecoverableLiveError(error?.message) && retryAttempt < MAX_LIVE_RECONNECT_ATTEMPTS;
   useEffect(() => onProblem(status === 'error'), [onProblem, status]);
   useEffect(() => setMuted(player, muted), [muted, player]);
@@ -92,17 +123,21 @@ export function NativeLiveSurface({ channel, paused, muted, onAutomaticRetry, on
   }, [onAutomaticRetry, onEngineFailure, onEngineReady, paused, reconnectPending, retryAttempt, status]);
   return <View style={styles.surface}>
     <VideoView allowsPictureInPicture contentFit={contentFit} fullscreenOptions={{ enable: false }} nativeControls={false} onFirstFrameRender={() => { setFirstFrame(true); onEngineReady(); }} player={player} startsPictureInPictureAutomatically={!Platform.isTV} style={styles.video} />
-    {status === 'loading' && activity.buffering && !paused && <Loading />}
+    {((status === 'loading' && activity.buffering) || watchdog.stalled) && !paused && <Loading reconnecting={reconnecting || watchdog.stalled} />}
     {status === 'error' && <PlaybackProblem message={error?.message ?? tx('Lecture impossible', 'Playback failed')} retry={onRetry} reconnect={reconnectPending ? tx(`Reconnexion ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS}…`, `Reconnecting ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS}…`) : undefined} />}
   </View>;
 }
 
-export function VlcLiveSurface({ channel, paused, muted, onEngineFailure, onEngineReady, onRetry, onProblem, onTracks, onViewed, contentFit = 'contain' }: Props) {
+export function VlcLiveSurface({ channel, paused, muted, onEngineFailure, onEngineReady, onRetry, onProblem, onStall, onSystemPause, onReopen, reconnecting, onTracks, onViewed, contentFit = 'contain' }: Props) {
   const { language, tx } = useI18n();
   const player = useRef<LibVlcPlayerViewRef | null>(null);
   const activity = usePlaybackActivity();
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // VLC stops right after an error: that stop is the error's, already handled, not a stream that ended.
+  const failed = useRef(false);
+  const playing = useRef(false);
+  const watchdog = useLiveStallWatchdog(ready && !paused && !error, { onStall, onSystemPause, onResume: (away) => { if (away > LIVE_RESUME_MAX_AWAY_MS) onReopen(); else void player.current?.play().catch(() => undefined); } });
   const [audio, setAudio] = useState<MediaTrack[]>([]);
   const [subtitles, setSubtitles] = useState<MediaTrack[]>([]);
   const [tracks, setTracks] = useState<Tracks>({ subtitle: -1 });
@@ -133,10 +168,14 @@ export function VlcLiveSurface({ channel, paused, muted, onEngineFailure, onEngi
         if (sub && !selectedOnce.current.subtitle) selectSubtitle(String(sub.id));
       }}
       onBuffering={({ value }) => activity.onBuffering(value)}
-      onTimeChanged={({ value }) => { if (activity.onProgress(value / 1000)) { if (!paused) onViewed?.(value / 1000); if (!ready) { setReady(true); onEngineReady(); } } }}
-      onEncounteredError={({ message }) => { setError(message); onEngineFailure(); }}
-      onPlaying={() => { activity.onPlaying(); setReady(true); setError(null); onEngineReady(); }} />
-    {activity.buffering && !error && !paused && <Loading />}
+      onTimeChanged={({ value }) => { if (activity.onProgress(value / 1000)) { watchdog.advanced(); if (!paused) onViewed?.(value / 1000); if (!ready) { setReady(true); onEngineReady(); } } }}
+      onEncounteredError={({ message }) => { failed.current = true; setError(message); onEngineFailure(); }}
+      onStopped={() => { playing.current = false; if (!failed.current) watchdog.trip(); }}
+      // VLC pauses only when asked: by the app (`paused`), or by the system (the background, another app's sound).
+      onPaused={() => { playing.current = false; if (!paused) watchdog.systemPaused(() => !playing.current); }}
+      // VLC says it plays again after each pause: only its first start, or a start after an error, is news.
+      onPlaying={() => { playing.current = true; activity.onPlaying(); if (!ready || error) { failed.current = false; setReady(true); setError(null); onEngineReady(); } }} />
+    {(activity.buffering || watchdog.stalled) && !error && !paused && <Loading reconnecting={reconnecting || watchdog.stalled} />}
     {error && <PlaybackProblem message={error} retry={onRetry} />}
   </View>;
 }

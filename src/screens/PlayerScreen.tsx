@@ -37,6 +37,7 @@ import { CopyNotice } from '../components/CopyNotice';
 import { LiveFailurePanel } from '../components/LiveFailurePanel';
 import { accountBlocksPlayback, liveFailureReason, type PlaybackProblem } from '../services/playerDiagnostics';
 import { perfMark } from '../services/perfMarkers';
+import { LIVE_STALL_WINDOW_MS, recordLiveStall } from '../services/liveReconnect';
 import { playbackPresence } from '../services/playbackPresence';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
@@ -86,8 +87,16 @@ export function PlayerScreen() {
   // From asking for a channel to its first picture: `pressedAt` is the remote key that started a zap.
   const tuning = useRef<{ at: number; attempts: number; pressedAt: number } | null>(null);
   const zapPressedAt = useRef(0);
-  // Versions of the channel tried since one last played: a dead version hands over to the next one.
+  // Versions of the channel tried since one last played for a while: a dead version hands over to the
+  // next one. `failoverTo`: the version a failover is opening (any other open starts the count again).
   const triedVersions = useRef<{ station: string; ids: Set<string> } | null>(null);
+  const failoverTo = useRef<string | null>(null);
+  // Freezes of the version playing (to give it up when it keeps freezing), when its picture last started,
+  // and when the live first froze since it last played (to time the way back).
+  const stalls = useRef<{ channel: string; at: number[] } | null>(null);
+  const playingSince = useRef(0);
+  const frozenSince = useRef<number | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
   const [failover, setFailover] = useState<string | null>(null);
   // Every version failed: why, once the provider was asked (null meanwhile), for this version.
   const [gaveUp, setGaveUp] = useState<{ channel: string; problem: PlaybackProblem | null } | null>(null);
@@ -165,11 +174,14 @@ export function PlayerScreen() {
     const key = playbackPreferenceKey(initial.streamUrl, 'live', runtimePlatform);
     const engine = engineOrder(initial.streamUrl, 'live', preferences.getPlaybackEngine(key), runtimePlatform)[0]!;
     tune({ type: 'open', candidates: variants, engine, ordered: remembered });
-    setPaused(false); setBehindLive(false); setPlaybackProblem(false);
+    frozenSince.current = null; playingSince.current = 0;
+    setPaused(false); setBehindLive(false); setPlaybackProblem(false); setReconnecting(false);
     setAdjacent({ previous: null, next: null });
   }, []);
   const openChannel = useCallback(async (id: string) => {
     const request = ++loadRequest.current;
+    if (failoverTo.current !== id) triedVersions.current = null;
+    failoverTo.current = null;
     tuning.current = { at: Date.now(), attempts: 0, pressedAt: zapPressedAt.current };
     zapPressedAt.current = 0;
     if (!await aggregationRepository.canPlay('channel', id)) throw new Error(translate('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.', 'Protected content. Unlock parental controls in Settings.'));
@@ -224,15 +236,17 @@ export function PlayerScreen() {
     catch { setError(tx('Changement de chaîne impossible.', 'Unable to change channel.')); }
   }, [adjacent, channel, switchTo, tx]);
   const retryAutomatically = useCallback(() => tune({ type: 'reconnect' }), []);
-  const retryManually = useCallback(() => { triedVersions.current = null; setGaveUp(null); setPlaybackProblem(false); tune({ type: 'retry' }); }, []);
+  const retryManually = useCallback(() => { triedVersions.current = null; frozenSince.current = null; setGaveUp(null); setPlaybackProblem(false); setReconnecting(false); tune({ type: 'retry' }); }, []);
   const markRecovered = useCallback(() => {
     const tuned = tuning.current;
     if (tuned) {
       tuning.current = null;
       perfMark('first-frame', tuned.at, { attempts: tuned.attempts, ...(tuned.pressedAt ? { sincePress: Date.now() - tuned.pressedAt } : {}) }, 'live');
     }
+    if (frozenSince.current !== null) { perfMark('stall-recovered', frozenSince.current, undefined, 'live'); frozenSince.current = null; }
+    playingSince.current = Date.now();
+    setReconnecting(false);
     if (channel) liveCatalogPreferences.recordPlayback(channel.id, true);
-    triedVersions.current = null;
     tune({ type: 'ready' });
     if (channel) preferences.setPlaybackEngine(playbackPreferenceKey(channel.streamUrl, 'live', runtimePlatform), tuner.engine);
     // The format that played goes first next time with this provider: a wrong one costs up to ten seconds.
@@ -252,15 +266,51 @@ export function PlayerScreen() {
     const name = classificationEvidence(current, 'name').origin === 'personal' ? station.name : livePlayerTitle(channel, language);
     return { ...station, name, variants, isFavorite: variants.some((variant) => variant.isFavorite) };
   }, [channel, favoriteOverrides, language, liveStations]);
+  const pickVersion = useCallback((station: LiveStation) => bestLiveVariant(station, preferences.getPreferredLanguages(), connection.mode, liveCatalogPreferences.health()), [connection.mode]);
+  // The versions of the station tried, the one playing included. A version that played for a while
+  // before it failed starts the count again: the others may play by now. One that froze over and over
+  // still counts, so two freezing versions never take turns for ever.
+  const versionsTried = useCallback((station: string, current: string) => {
+    const kept = triedVersions.current?.station === station ? triedVersions.current.ids : null;
+    // Already counted: the same failure seen again (the screen changed while it shows), as it was.
+    if (kept?.has(current)) return new Set(kept);
+    const durable = playingSince.current > 0 && Date.now() - playingSince.current >= LIVE_STALL_WINDOW_MS;
+    const ids = new Set(!durable && kept ? kept : []);
+    ids.add(current);
+    return ids;
+  }, []);
+  // The picture froze while it played: the same address opens again. A version that keeps freezing counts
+  // as failed when the channel has something else to try (another address, the other engine, another
+  // version), as for an error. With nothing else, the same address keeps opening: it played before.
+  const handleStall = useCallback((frozenAt: number) => {
+    if (!channel) return;
+    const now = Date.now();
+    const { history, failover } = recordLiveStall(stalls.current?.channel === channel.id ? stalls.current.at : [], now);
+    const elsewhere = tuner.index + 1 < tuner.candidates.length
+      || (!tuner.engineFallbackUsed && engineOrder(channel.streamUrl, 'live', null, runtimePlatform).length > 1)
+      || Boolean(currentStation && nextLiveVersion(currentStation, versionsTried(currentStation.id, channel.id), pickVersion));
+    const handOver = failover && elsewhere;
+    stalls.current = handOver ? null : { channel: channel.id, at: history };
+    if (frozenSince.current === null) frozenSince.current = frozenAt;
+    // How long the picture played, since it last opened, before it froze.
+    const played = frozenAt - (playingSince.current || frozenAt);
+    perfMark('stall', now - played, { stalls: history.length, failover: handOver ? 1 : 0 }, 'live');
+    setReconnecting(true);
+    if (handOver) handleEngineFailure(); else tune({ type: 'retry' });
+  }, [channel, currentStation, handleEngineFailure, pickVersion, tuner, versionsTried]);
+  // The system paused the picture while the app is in front (another app took the sound): it stays
+  // paused, behind live, as if the viewer had paused it.
+  const pauseBySystem = useCallback(() => { setBehindLive(true); setPaused(true); }, []);
+  // Back after a long time away: the same address opens again, at the live edge (not a freeze).
+  const reopenLive = useCallback(() => tune({ type: 'retry' }), []);
   // Every address and engine of this version failed. The provider's account is read at once: expired,
   // blocked or every screen taken, no other version would play, so the reason shows without insisting.
   // Otherwise, after a second, the next version of the channel opens; with none left, the reason shows.
   useEffect(() => {
     if (!tuner.exhausted || !channel || !currentStation) return;
-    const tried = triedVersions.current?.station === currentStation.id ? triedVersions.current.ids : new Set<string>();
-    tried.add(channel.id);
+    const tried = versionsTried(currentStation.id, channel.id);
     triedVersions.current = { station: currentStation.id, ids: tried };
-    const next = nextLiveVersion(currentStation, tried, (station) => bestLiveVariant(station, preferences.getPreferredLanguages(), connection.mode, liveCatalogPreferences.health()));
+    const next = nextLiveVersion(currentStation, tried, pickVersion);
     let active = true;
     const giveUp = (problem: PlaybackProblem | null) => { if (active) setGaveUp({ channel: channel.id, problem }); };
     const diagnosis = diagnoseXtreamAccount(channel.playlistId);
@@ -274,10 +324,11 @@ export function PlayerScreen() {
       const from = [currentStation.name, failed ? liveVersionLabel(currentStation, failed) : null].filter(Boolean).join(' ');
       const to = liveVersionLabel(currentStation, next);
       setFailover(tx(`${from} indisponible, passage en ${to}`, `${from} unavailable, switching to ${to}`));
+      failoverTo.current = next.id;
       void openChannel(next.id).catch(() => undefined);
     });
     return () => { active = false; };
-  }, [channel, connection.mode, currentStation, openChannel, tuner.exhausted, tx]);
+  }, [channel, currentStation, openChannel, pickVersion, tuner.exhausted, tx, versionsTried]);
   useEffect(() => {
     if (!failover) return;
     const timer = setTimeout(() => setFailover(null), 6000);
@@ -361,7 +412,8 @@ export function PlayerScreen() {
 
   if (!channel) return <Screen><Stack.Screen options={{ headerShown: false }} /><View style={styles.loading}>{!error && <ActivityIndicator color={colors.accent} size="large" />}<Text style={styles.loadingText}>{error ?? tx('Préparation de votre direct…', 'Preparing your live TV…')}</Text><ActionButton label={tx('Retour au catalogue', 'Back to catalog')} variant="secondary" onPress={goBack} /></View></Screen>;
   if(parentalBlocked)return <Screen><Text style={styles.loadingText}>{tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.','Protected content. Unlock parental controls in Settings.')}</Text><ActionButton label={tx('Retour au catalogue','Back to catalog')} onPress={goBack}/></Screen>;
-  const surfaceProps = { channel, paused, muted, retryAttempt: tuner.attempt, onAutomaticRetry: retryAutomatically, onRetry: retryManually, onEngineFailure: handleEngineFailure, onEngineReady: markRecovered, onProblem: setPlaybackProblem, onTracks: setTrackOptions, onViewed, contentFit: pictureFit };
+  // A version given up after it froze stays still behind the failure or the switch to the next version.
+  const surfaceProps = { channel, paused: paused || (tuner.exhausted && reconnecting), muted, retryAttempt: tuner.attempt, onAutomaticRetry: retryAutomatically, onRetry: retryManually, onEngineFailure: handleEngineFailure, onEngineReady: markRecovered, onStall: handleStall, onSystemPause: pauseBySystem, onReopen: reopenLive, reconnecting, onProblem: setPlaybackProblem, onTracks: setTrackOptions, onViewed, contentFit: pictureFit };
   return <>
     <LiveWatchLayout displayTitle={currentStation?.name} channel={{ ...channel, isFavorite: currentStation?.isFavorite ?? channel.isFavorite }} fullscreen={fullscreen} paused={paused} muted={muted} switching={switching} favoriteBusy={favoriteBusy} error={error} playbackProblem={playbackProblem}
       programmes={epg.id === channel.id ? epg.items : []} related={relatedState.id === channel.id ? relatedState.items : []}

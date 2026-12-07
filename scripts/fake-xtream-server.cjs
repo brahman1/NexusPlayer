@@ -7,6 +7,9 @@
 // test card (live as .ts, .m3u8 or without extension). Failures and the account are set while it runs:
 //   /__test/fail?live=12,13&formats=ts&mode=hang   these channels (or `all`) fail: 404, or never answer;
 //                                                   what they were sending is cut
+//   /__test/fail?live=12&formats=ts&mode=stall      what they are sending freezes, the connection kept open
+//                                                   (a provider's frozen stream: no error, no picture);
+//                                                   new requests for them never answer
 //   /__test/fail?vod=2252956                        these movies or episodes (or `all`) answer 404
 //   /__test/account?exp_days=5&max=1&status=Expired&active=1  what the account call answers
 //   /__test/stats   media connections opened, the most open at once, movie details asked and the
@@ -105,7 +108,10 @@ function sendFile(request, response, file, type, liveId) {
     response.on('close', () => liveOpen.get(liveId)?.delete(response));
   }
   if (request.method === 'HEAD') return response.end();
-  fsx.createReadStream(file, { start, end }).pipe(response);
+  const source = fsx.createReadStream(file, { start, end });
+  // Kept to freeze it in place (mode=stall): the viewer's connection stays open with nothing new on it.
+  response.liveSource = source;
+  source.pipe(response);
 }
 function serveMedia(request, response, url) {
   const live = /^\/live\/bench\/bench-local\/(\d+)(?:\.(ts|m3u8))?$/.exec(url.pathname);
@@ -113,7 +119,7 @@ function serveMedia(request, response, url) {
     const format = live[2] ?? 'none';
     if ((test.live.has('all') || test.live.has(live[1])) && (!test.formats.size || test.formats.has(format))) {
       console.log(`${new Date().toISOString()} live ${live[1]} ${format} -> ${test.mode}`);
-      if (test.mode === 'hang') return true;
+      if (test.mode === 'hang' || test.mode === 'stall') return true;
       response.writeHead(404); response.end(); return true;
     }
     console.log(`${new Date().toISOString()} live ${live[1]} ${format}`);
@@ -139,9 +145,13 @@ function control(response, url) {
   if (url.pathname === '/__test/account') { test.account = Object.fromEntries(url.searchParams); return answer(accountBody()); }
   if (url.pathname === '/__test/fail') {
     const list = (name) => new Set((url.searchParams.get(name) ?? '').split(',').filter(Boolean));
-    test.live = list('live'); test.vod = list('vod'); test.formats = list('formats'); test.mode = url.searchParams.get('mode') === 'hang' ? 'hang' : '404';
-    // Cut what is playing on those channels, like a provider whose stream drops mid-match.
-    for (const [id, responses] of liveOpen) if (test.live.has('all') || test.live.has(id)) for (const open of responses) open.destroy();
+    const mode = url.searchParams.get('mode');
+    test.live = list('live'); test.vod = list('vod'); test.formats = list('formats'); test.mode = mode === 'hang' || mode === 'stall' ? mode : '404';
+    // Cut what is playing on those channels, like a provider whose stream drops mid-match, or freeze it.
+    for (const [id, responses] of liveOpen) if (test.live.has('all') || test.live.has(id)) for (const open of responses) {
+      if (test.mode !== 'stall') open.destroy();
+      else if (open.liveSource) { open.liveSource.unpipe(open); open.liveSource.pause(); }
+    }
     return answer({ live: [...test.live], vod: [...test.vod], formats: [...test.formats], mode: test.mode });
   }
   response.writeHead(404); response.end();

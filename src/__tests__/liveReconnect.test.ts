@@ -1,4 +1,4 @@
-import { isRecoverableLiveError, liveReconnectDelay, MAX_LIVE_RECONNECT_ATTEMPTS } from '../services/liveReconnect';
+import { isRecoverableLiveError, LIVE_STALL_WINDOW_MS, liveReconnectDelay, MAX_LIVE_RECONNECT_ATTEMPTS, recordLiveStall } from '../services/liveReconnect';
 
 describe('reconnexion du direct', () => {
   it('applique une temporisation progressive et plafonnée', () => {
@@ -12,5 +12,18 @@ describe('reconnexion du direct', () => {
 
   it.each(['HTTP 403 forbidden', '404 not found', 'unsupported codec'])('ne boucle pas sur une panne permanente : %s', (message) => {
     expect(isRecoverableLiveError(message)).toBe(false);
+  });
+
+  it('reconnecte une version qui se fige, puis la quitte au 3e gel dans la fenêtre', () => {
+    const first = recordLiveStall([], 1_000);
+    expect(first).toEqual({ history: [1_000], failover: false });
+    const second = recordLiveStall(first.history, 61_000);
+    expect(second.failover).toBe(false);
+    expect(recordLiveStall(second.history, 121_000)).toEqual({ history: [1_000, 61_000, 121_000], failover: true });
+  });
+
+  it('oublie les gels sortis de la fenêtre : une coupure de temps en temps ne fait pas quitter la version', () => {
+    const old = [0, 60_000];
+    expect(recordLiveStall(old, LIVE_STALL_WINDOW_MS + 1)).toEqual({ history: [60_000, LIVE_STALL_WINDOW_MS + 1], failover: false });
   });
 });
