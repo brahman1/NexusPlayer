@@ -6,7 +6,7 @@ import { FocusableCard } from '../components/FocusableCard';
 import { ActionButton, PageHeader } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { SearchShortcut } from '../components/SearchShortcut';
-import { useI18n } from '../i18n';
+import { useI18n, directionalIconStyle } from '../i18n';
 import { colors, typography } from '../theme/tokens';
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -22,7 +22,7 @@ export function ExploreScreen() {
   ] as const;
   return <Screen navigation><ScrollView contentContainerStyle={styles.container}>
     <PageHeader eyebrow={tx('À VOTRE FAÇON', 'YOUR WAY')} title={tx('Films & Séries', 'Movies & Series')} subtitle={tx('Une envie, un univers. Retrouvez tout votre catalogue sans filtre imposé.', 'Find your next watch. Your entire catalog, with no imposed filters.')} action={<SearchShortcut />} />
-    <View style={styles.grid}>{destinations.map((item) => <FocusableCard key={item.path} accessibilityRole="button" accessibilityLabel={item.title} onPress={() => router.push(item.path as Href)} style={[styles.card, { width: width < 600 ? '100%' : '47%' }]}><Ionicons name={item.icon} size={36} color={colors.accent} /><Text style={styles.title}>{item.title}</Text><Text style={styles.detail}>{item.detail}</Text><Ionicons name="arrow-forward" size={24} color={colors.text} /></FocusableCard>)}</View>
+    <View style={styles.grid}>{destinations.map((item) => <FocusableCard key={item.path} accessibilityRole="button" accessibilityLabel={item.title} onPress={() => router.push(item.path as Href)} style={[styles.card, { width: width < 600 ? '100%' : '47%' }]}><Ionicons name={item.icon} size={36} color={colors.accent} /><Text style={styles.title}>{item.title}</Text><Text style={styles.detail}>{item.detail}</Text><Ionicons name="arrow-forward" size={24} color={colors.text} style={directionalIconStyle('arrow-forward')} /></FocusableCard>)}</View>
     <ActionButton icon="sparkles-outline" label={tx('Personnaliser mon univers', 'Personalize my world')} onPress={() => router.push('/(tabs)/content-preferences')} />
     <ActionButton icon="library-outline" variant="secondary" label={tx('Gérer mes sources', 'Manage my sources')} onPress={() => router.push('/(tabs)/library')} />
   </ScrollView></Screen>;

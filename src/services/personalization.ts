@@ -1,3 +1,4 @@
+import { localize, pickLabel, type AppLanguage } from '../i18n';
 import type { LiveStation } from './liveCatalog';
 import { mayBeSportEvent, readSportEvent, sportTiming } from './sportEvents';
 import { countrySpeaks, LAST_NATIONAL_PLACE, nationalPlace } from './nationalChannels';
@@ -98,15 +99,16 @@ export function recordViewing(history: ViewingHistory, id: string, seconds: numb
   return Object.fromEntries(Object.entries(updated).sort((a, b) => b[1].lastAt - a[1].lastAt).slice(0, 300));
 }
 
-export function recommendationLabel(reason: RecommendationReason, language: 'fr' | 'en') {
-  const labels = {
+export function recommendationLabel(reason: RecommendationReason, language: AppLanguage) {
+  const labels: Record<RecommendationReason, [string, string]> = {
     routine: ['Souvent regardée à cette heure', 'Often watched at this time'], favorite: ['Dans vos favoris', 'In your favorites'], language: ['Dans vos langues', 'In your languages'],
     interest: ['Selon vos centres d’intérêt', 'Matches your interests'], habit: ['Selon vos habitudes', 'Based on your viewing'],
     country: ['Dans vos régions préférées', 'From your preferred regions'], discovery: ['À découvrir', 'Discover'],
   };
-  return labels[reason][language === 'fr' ? 0 : 1]!;
+  return pickLabel(language, labels[reason]);
 }
 
-export function localGreeting(language: 'fr' | 'en', hour = new Date().getHours()) {
-  return language === 'fr' ? hour < 18 ? 'Bonjour' : 'Bonsoir' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+export function localGreeting(language: AppLanguage, hour = new Date().getHours()) {
+  if (hour < 12) return localize(language, 'Bonjour', 'Good morning');
+  return hour < 18 ? localize(language, 'Bonjour', 'Good afternoon') : localize(language, 'Bonsoir', 'Good evening');
 }

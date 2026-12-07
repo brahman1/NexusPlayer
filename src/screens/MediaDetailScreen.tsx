@@ -19,7 +19,7 @@ import { prefetchXtreamMedia, syncXtreamMovieDetails, syncXtreamSeriesEpisodes }
 import { versionLabel, versionLabels } from '../services/mediaCopies';
 import { plausibleYear, runtimeLabel } from '../services/homeFeed';
 import { colors, gradients, layout, radii, spacing, typography } from '../theme/tokens';
-import { useI18n } from '../i18n';
+import { useI18n, type AppLanguage } from '../i18n';
 import type { Movie, Series } from '../types/domain';
 import { aggregationRepository } from '../repositories/AggregationRepository';
 import { perfMark } from '../services/perfMarkers';
@@ -43,7 +43,7 @@ const ALTERNATIVES_TRIED = 3;
  * Some versions of a series list no episode at their source. The first of three others that does is
  * offered instead of a dead end: the viewer chose this version, so it is never left for them.
  */
-async function versionWithEpisodes(id: string, language: 'fr' | 'en'): Promise<Alternative | null> {
+async function versionWithEpisodes(id: string, language: AppLanguage): Promise<Alternative | null> {
   const versions = await aggregationRepository.sources('series', id);
   const labels = versionLabels(versions, language);
   const others = versions.map((version, index) => ({ version, label: labels[index]! })).filter(({ version }) => version.legacyKind === 'series' && version.legacyId !== id).slice(0, ALTERNATIVES_TRIED);

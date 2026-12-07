@@ -1,3 +1,4 @@
+import { localize, pickLabel, type AppLanguage } from '../i18n';
 const COUNTRY_NAMES: Record<string, string> = {
   AM: 'Arménie', AR: 'Argentine', BE: 'Belgique', BR: 'Brésil', CA: 'Canada', CH: 'Suisse', CN: 'Chine', DE: 'Allemagne', DZ: 'Algérie', EG: 'Égypte', ES: 'Espagne', FR: 'France', GB: 'Royaume-Uni', GR: 'Grèce', IN: 'Inde', IT: 'Italie', JP: 'Japon', KR: 'Corée du Sud', LB: 'Liban', LU: 'Luxembourg', MA: 'Maroc', MX: 'Mexique', NL: 'Pays-Bas', PL: 'Pologne', PT: 'Portugal', RO: 'Roumanie', RU: 'Russie', SA: 'Arabie saoudite', SN: 'Sénégal', TN: 'Tunisie', TR: 'Turquie', US: 'États-Unis',
 };
@@ -25,16 +26,20 @@ const LANGUAGE_NAMES: Record<string, [string, string]> = {
   ms: ['Malais', 'Malay'], tl: ['Tagalog', 'Tagalog'], ku: ['Kurde', 'Kurdish'], ca: ['Catalan', 'Catalan'], eu: ['Basque', 'Basque'], ga: ['Irlandais', 'Irish'],
 };
 
-export function localizedCountryName(code: string, language: 'fr' | 'en') {
-  return (language === 'en' ? COUNTRY_NAMES_EN[code] : COUNTRY_NAMES[code]) ?? internationalLabel(code, language, 'region');
+export function localizedCountryName(code: string, language: AppLanguage) {
+  const french = COUNTRY_NAMES[code];
+  const english = COUNTRY_NAMES_EN[code];
+  const known = language === 'fr' ? french : english && localize(language, french ?? english, english);
+  return known ?? internationalLabel(code, language, 'region');
 }
 
-export function localizedLanguageName(code: string, language: 'fr' | 'en') {
-  return LANGUAGE_NAMES[code]?.[language === 'fr' ? 0 : 1] ?? internationalLabel(code, language, 'language');
+export function localizedLanguageName(code: string, language: AppLanguage) {
+  const names = LANGUAGE_NAMES[code];
+  return names ? pickLabel(language, names) : internationalLabel(code, language, 'language');
 }
 
 const displayNames = new Map<string, Intl.DisplayNames>();
-function internationalLabel(code: string, language: 'fr' | 'en', type: 'region' | 'language') {
+function internationalLabel(code: string, language: AppLanguage, type: 'region' | 'language') {
   try {
     const key = `${language}:${type}`;
     let formatter = displayNames.get(key);
@@ -56,16 +61,20 @@ export function applyCategoryLabelOverride(label: string, overrides: Record<stri
   return `${overrides[theme] ?? theme}${suffix}`;
 }
 
-export function localizeCategoryDisplayName(label: string, language: 'fr' | 'en') {
+export function localizeCategoryDisplayName(label: string, language: AppLanguage) {
   if (language === 'fr') return label;
-  return label.split(' · ').map((part) => CATEGORY_NAMES_EN[part] ?? FRENCH_COUNTRY_TO_ENGLISH.get(part) ?? part).join(' · ');
+  return label.split(' · ').map((part) => {
+    const english = CATEGORY_NAMES_EN[part] ?? FRENCH_COUNTRY_TO_ENGLISH.get(part);
+    return english ? localize(language, part, english) : part;
+  }).join(' · ');
 }
 
-export function localizePresentationName(label: string, language: 'fr' | 'en') {
+export function localizePresentationName(label: string, language: AppLanguage) {
   if (language === 'fr') return label;
-  if (label === 'Chaîne sans nom') return 'Unnamed channel';
-  if (label === 'Titre sans nom') return 'Untitled';
-  return label.replace(/^Épisode\s+(\d+)$/i, 'Episode $1');
+  if (label === 'Chaîne sans nom') return localize(language, label, 'Unnamed channel');
+  if (label === 'Titre sans nom') return localize(language, label, 'Untitled');
+  const episode = /^Épisode\s+(\d+)$/i.exec(label)?.[1];
+  return episode ? localize(language, `Épisode ${episode}`, `Episode ${episode}`) : label;
 }
 
 const COUNTRY_ALIASES: Record<string, string> = {

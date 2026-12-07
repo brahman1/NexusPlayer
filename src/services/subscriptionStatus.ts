@@ -3,6 +3,7 @@
  * IPTV subscriptions expire once a year and their owners rarely know the date; many allow a single
  * screen, so a second device cuts the first. Read from the account call the app already makes.
  */
+import { localize, localeOf, type AppLanguage } from '../i18n';
 export type SubscriptionState = 'active' | 'expired' | 'suspended' | 'refused';
 export type SubscriptionStatus = {
   state: SubscriptionState;
@@ -51,23 +52,25 @@ export function daysLeft(status: SubscriptionStatus, now = Date.now()) {
 
 export type SubscriptionTone = 'normal' | 'warning' | 'danger';
 /** One line for the source card, in the viewer's words, and how loud it should be. */
-export function describeSubscription(status: SubscriptionStatus, language: 'fr' | 'en', now = Date.now()): { text: string; tone: SubscriptionTone } {
-  const fr = language === 'fr';
-  const date = status.expiresAt === null ? '' : new Date(status.expiresAt).toLocaleDateString(fr ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-  const screens = status.maxConnections === null ? '' : fr
-    ? ` · ${status.maxConnections} écran${status.maxConnections > 1 ? 's' : ''} à la fois`
-    : ` · ${status.maxConnections} screen${status.maxConnections > 1 ? 's' : ''} at a time`;
-  const trial = status.trial ? (fr ? 'Essai · ' : 'Trial · ') : '';
-  if (status.state === 'refused') return { tone: 'danger', text: fr ? 'Identifiants refusés par le fournisseur' : 'Credentials refused by the provider' };
-  if (status.state === 'suspended') return { tone: 'danger', text: fr ? 'Abonnement suspendu par le fournisseur' : 'Subscription suspended by the provider' };
-  if (status.state === 'expired') return { tone: 'danger', text: date ? (fr ? `Abonnement expiré le ${date}` : `Subscription expired on ${date}`) : (fr ? 'Abonnement expiré' : 'Subscription expired') };
+export function describeSubscription(status: SubscriptionStatus, language: AppLanguage, now = Date.now()): { text: string; tone: SubscriptionTone } {
+  const date = status.expiresAt === null ? '' : new Date(status.expiresAt).toLocaleDateString(localeOf(language), { day: 'numeric', month: 'long', year: 'numeric' });
+  const count = status.maxConnections;
+  const screens = count === null ? '' : ` · ${count > 1
+    ? localize(language, `${count} écrans à la fois`, `${count} screens at a time`)
+    : localize(language, `${count} écran à la fois`, `${count} screen at a time`)}`;
+  const trial = status.trial ? `${localize(language, 'Essai', 'Trial')} · ` : '';
+  if (status.state === 'refused') return { tone: 'danger', text: localize(language, 'Identifiants refusés par le fournisseur', 'Credentials refused by the provider') };
+  if (status.state === 'suspended') return { tone: 'danger', text: localize(language, 'Abonnement suspendu par le fournisseur', 'Subscription suspended by the provider') };
+  if (status.state === 'expired') return { tone: 'danger', text: date ? localize(language, `Abonnement expiré le ${date}`, `Subscription expired on ${date}`) : localize(language, 'Abonnement expiré', 'Subscription expired') };
   const left = daysLeft(status, now);
-  if (left === null) return { tone: 'normal', text: `${trial}${fr ? 'Sans date de fin' : 'No end date'}${screens}` };
+  if (left === null) return { tone: 'normal', text: `${trial}${localize(language, 'Sans date de fin', 'No end date')}${screens}` };
   if (left <= EXPIRY_WARNING_DAYS) {
-    const when = left <= 0 ? (fr ? 'aujourd’hui' : 'today') : left === 1 ? (fr ? 'demain' : 'tomorrow') : fr ? `dans ${left} jours` : `in ${left} days`;
-    return { tone: 'warning', text: `${trial}${fr ? `Expire ${when}, le ${date}` : `Expires ${when}, on ${date}`}${screens}` };
+    const text = left <= 0 ? localize(language, `Expire aujourd’hui, le ${date}`, `Expires today, on ${date}`)
+      : left === 1 ? localize(language, `Expire demain, le ${date}`, `Expires tomorrow, on ${date}`)
+        : localize(language, `Expire dans ${left} jours, le ${date}`, `Expires in ${left} days, on ${date}`);
+    return { tone: 'warning', text: `${trial}${text}${screens}` };
   }
-  return { tone: 'normal', text: `${trial}${fr ? `Valable jusqu’au ${date}` : `Valid until ${date}`}${screens}` };
+  return { tone: 'normal', text: `${trial}${localize(language, `Valable jusqu’au ${date}`, `Valid until ${date}`)}${screens}` };
 }
 
 /** The subscription the viewer should hear about first on the home screen: expired, then the nearest end. */

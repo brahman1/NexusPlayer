@@ -1,3 +1,4 @@
+import type { AppLanguage } from '../i18n';
 import type { ChannelCategory } from '../repositories/SQLiteChannelRepository';
 import { classifyContentText, contentCompetitionLabel, contentThemeLabel, contentTopicLabel, type ContentCompetitionId, type ContentThemeId, type ContentTopicId } from './contentTaxonomy';
 
@@ -31,7 +32,7 @@ function splitCategoryLabel(label: string) {
   return { country: label.slice(separator + 3) };
 }
 
-export function buildChannelCategoryHierarchy(categories: ChannelCategory[], language: 'fr' | 'en' = 'fr') {
+export function buildChannelCategoryHierarchy(categories: ChannelCategory[], language: AppLanguage = 'fr') {
   const themes = new Map<ContentThemeId, {
     count: number;
     categoryIds: Set<string>;

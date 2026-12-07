@@ -155,7 +155,7 @@ export function LibraryScreen() {
             {playlists.map((item, index) => {
               const busy = busyId === item.id;
               const account = item.sourceKind === 'xtream' ? subscriptions.get(item.id) : null;
-              const plan = account ? describeSubscription(account, language === 'fr' ? 'fr' : 'en') : null;
+              const plan = account ? describeSubscription(account, language) : null;
               return (
                 <View key={item.id} style={styles.playlistGroup}>
                   <FocusableCard

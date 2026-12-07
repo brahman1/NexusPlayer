@@ -6,7 +6,7 @@ import { FocusableCard } from '../components/FocusableCard';
 import { PageHeader } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { layout, colors, spacing, typography } from '../theme/tokens';
-import { useI18n } from '../i18n';
+import { useI18n, directionalIconStyle } from '../i18n';
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 // Each place: French and English names, then what is found there.
@@ -30,7 +30,7 @@ export function MoreScreen() {
     <View style={styles.list}>{destinations.map(([french, english, frenchDetail, englishDetail, icon, href], index) => { const label = tx(french, english); const detail = tx(frenchDetail, englishDetail); return <FocusableCard accessibilityLabel={`${label}, ${detail}`} accessibilityRole="button" autoFocus={index === 0} key={href} onPress={() => router.push(href as Href)} still style={styles.row}>
       <Ionicons color={colors.accent} name={icon} size={24} />
       <View style={styles.copy}><Text style={styles.label}>{label}</Text><Text numberOfLines={1} style={styles.detail}>{detail}</Text></View>
-      <Ionicons color={colors.textMuted} name="chevron-forward" size={22} />
+      <Ionicons color={colors.textMuted} name="chevron-forward" size={22} style={directionalIconStyle('chevron-forward')} />
     </FocusableCard>; })}</View>
   </ScrollView></Screen>;
 }

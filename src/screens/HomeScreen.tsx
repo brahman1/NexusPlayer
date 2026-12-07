@@ -14,7 +14,7 @@ import { SearchShortcut } from '../components/SearchShortcut';
 import { WideCard } from '../components/Showcase';
 import { RevealProvider, RevealRow, useFocusReveal } from '../hooks/useFocusReveal';
 import { useViewingConnection } from '../hooks/useViewingConnection';
-import { useI18n } from '../i18n';
+import { useI18n, localize, type AppLanguage } from '../i18n';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { homeSnapshotKey, LiveCatalogRepository, staleLiveCatalog, type LiveCatalog } from '../repositories/LiveCatalogRepository';
 import { homeSnapshot } from '../storage/homeSnapshot';
@@ -280,7 +280,7 @@ export function HomeScreen() {
   const matchFeature = (match: SportMatch): HomeFeature => ({
     key: `match:${match.key}`, live: match.live, logoUrl: match.station.logoUrl,
     eyebrow: [tx('MATCH', 'MATCH'), match.detail].filter(Boolean).join(' · '), title: match.title,
-    meta: [match.live ? tx('En direct', 'Live') : airingLabel(match.startsAt, match.endsAt, clock, language === 'fr' ? 'fr' : 'en'), match.station.name].filter((part, at) => at === 0 || part !== match.detail),
+    meta: [match.live ? tx('En direct', 'Live') : airingLabel(match.startsAt, match.endsAt, clock, language), match.station.name].filter((part, at) => at === 0 || part !== match.detail),
     progress: match.live && match.endsAt ? airedShare({ startsAt: new Date(match.startsAt).toISOString(), endsAt: new Date(match.endsAt).toISOString() }, clock) : undefined,
     primary: { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => playStation(match.station) },
   });
@@ -353,7 +353,7 @@ export function HomeScreen() {
     const status = subscriptions.get(item.id);
     return status ? [{ name: item.name, status }] : [];
   }));
-  const endingNotice = ending ? subscriptionReminder(ending.name, ending.status, language === 'fr' ? 'fr' : 'en') : null;
+  const endingNotice = ending ? subscriptionReminder(ending.name, ending.status, language) : null;
   return <Screen navigation>
     {dialog}
     {pinned && <HomeHero autoFocus feature={hero} inset={gutter} />}
@@ -406,10 +406,11 @@ const styles = StyleSheet.create({
   welcomeTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
 });
 
-function subscriptionReminder(name: string, status: SubscriptionStatus, language: 'fr' | 'en') {
+function subscriptionReminder(name: string, status: SubscriptionStatus, language: AppLanguage) {
   // The date alone: screens and trial belong to the source card.
-  const plan = describeSubscription({ ...status, maxConnections: null, trial: false }, language).text;
-  return language === 'fr'
-    ? `« ${name} » : ${plan.charAt(0).toLowerCase()}${plan.slice(1)}. ${status.state === 'active' ? 'Pensez à le renouveler auprès de votre fournisseur.' : 'Renouvelez-le auprès de votre fournisseur pour continuer à regarder.'}`
-    : `“${name}”: ${plan.charAt(0).toLowerCase()}${plan.slice(1)}. ${status.state === 'active' ? 'Remember to renew it with your provider.' : 'Renew it with your provider to keep watching.'}`;
+  const text = describeSubscription({ ...status, maxConnections: null, trial: false }, language).text;
+  const plan = `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+  return status.state === 'active'
+    ? localize(language, `« ${name} » : ${plan}. Pensez à le renouveler auprès de votre fournisseur.`, `“${name}”: ${plan}. Remember to renew it with your provider.`)
+    : localize(language, `« ${name} » : ${plan}. Renouvelez-le auprès de votre fournisseur pour continuer à regarder.`, `“${name}”: ${plan}. Renew it with your provider to keep watching.`);
 }

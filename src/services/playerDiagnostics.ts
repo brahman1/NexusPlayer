@@ -64,7 +64,7 @@ export function liveFailureReason(station: string, account: SubscriptionStatus |
   };
   if (account && account.state === 'expired') return {
     title: translate('Votre abonnement a expiré', 'Your subscription has expired'),
-    detail: describeSubscription(account, getAppLanguage() === 'en' ? 'en' : 'fr', now).text + translate('. Renouvelez-le auprès de votre fournisseur pour retrouver vos chaînes.', '. Renew it with your provider to get your channels back.'),
+    detail: describeSubscription(account, getAppLanguage(), now).text + translate('. Renouvelez-le auprès de votre fournisseur pour retrouver vos chaînes.', '. Renew it with your provider to get your channels back.'),
   };
   if (account && (account.state === 'suspended' || account.state === 'refused')) return {
     title: translate('Votre abonnement est bloqué', 'Your subscription is blocked'),

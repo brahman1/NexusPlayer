@@ -6,7 +6,7 @@ import { Text } from './NexusText';
 import { colors, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
 import type { Channel } from '../types/domain';
-import { useI18n } from '../i18n';
+import { useI18n, directionalIconStyle } from '../i18n';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -27,7 +27,7 @@ export function MediaPoster({ title, imageUrl, meta, badge, onPress, onFocus, pr
 /** The last card of a row: opens every title of the row. A card, so the remote reaches it at the end of the row. */
 export function SeeAllCard({ label, detail, width = 176, onPress }: { label: string; detail?: string | null; width?: number; onPress: () => void }) {
   return <FocusableCard accessibilityLabel={[label, detail].filter(Boolean).join(', ')} accessibilityRole="button" onPress={onPress} style={[styles.poster, { width }]}>
-    <View style={[styles.posterArtwork, styles.seeAll]}><Ionicons color={colors.accent} name="arrow-forward-circle-outline" size={40} /><Text numberOfLines={2} style={styles.seeAllLabel}>{label}</Text>{detail && <Text numberOfLines={1} style={styles.posterMeta}>{detail}</Text>}</View>
+    <View style={[styles.posterArtwork, styles.seeAll]}><Ionicons color={colors.accent} name="arrow-forward-circle-outline" size={40} style={directionalIconStyle('arrow-forward')} /><Text numberOfLines={2} style={styles.seeAllLabel}>{label}</Text>{detail && <Text numberOfLines={1} style={styles.posterMeta}>{detail}</Text>}</View>
   </FocusableCard>;
 }
 

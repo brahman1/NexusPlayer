@@ -47,8 +47,7 @@ export function useCopyFailover(kind: 'movie' | 'episode', id: string) {
     while (next) {
       const uri = await copyStream(kind, next.legacyId).catch(() => null);
       if (uri) {
-        const language = getAppLanguage() === 'en' ? 'en' : 'fr';
-        setNotice(copySwitchNotice(failed ?? null, next, language));
+        setNotice(copySwitchNotice(failed ?? null, next, getAppLanguage()));
         const resumeSeconds = position.current.for === id ? position.current.seconds : startedAt;
         setCopy((previous) => ({ for: id, legacyId: next!.legacyId, uri, resumeSeconds, generation: (previous?.generation ?? 0) + 1 }));
         return true;

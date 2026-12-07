@@ -13,7 +13,7 @@ import { Text } from '../components/NexusText';
 import { Screen } from '../components/Screen';
 import { useStationGuide } from '../hooks/useStationGuide';
 import { useViewingConnection } from '../hooks/useViewingConnection';
-import { useI18n } from '../i18n';
+import { useI18n, localeOf } from '../i18n';
 import { LiveCatalogRepository, staleLiveCatalog, type LiveCatalog } from '../repositories/LiveCatalogRepository';
 import { guideBetween, type GuideSlot } from '../repositories/LiveProgrammeRepository';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
@@ -168,7 +168,7 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
     ['category', filters.category], ['recent', filters.recent && tx('Récentes', 'Recent')],
   ] as [keyof LiveFilters, string | false | undefined][]).filter((entry): entry is [keyof LiveFilters, string] => typeof entry[1] === 'string' && Boolean(entry[1]));
   const removeFilter = (key: keyof LiveFilters) => setFilters((value) => { const next = { ...value }; delete next[key]; return next; });
-  const formatCount = (value: number) => value.toLocaleString(language === 'fr' ? 'fr-FR' : 'en-US');
+  const formatCount = (value: number) => value.toLocaleString(localeOf(language));
   const clearAll = () => { setFilters({}); setQuery(''); };
   const describe = filters.theme ? contentThemeLabel(filters.theme, language) : filters.favorites ? tx('Favoris', 'Favorites') : null;
 

@@ -4,7 +4,7 @@ import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import { ActionButton, FilterChip } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
-import { useI18n } from '../i18n';
+import { useI18n, localeOf } from '../i18n';
 import { ContentPreferencesRepository, type ContentFacet } from '../repositories/ContentPreferencesRepository';
 import { LiveCatalogRepository } from '../repositories/LiveCatalogRepository';
 import { deviceCountry, localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
@@ -68,7 +68,7 @@ export function WelcomeWorldScreen() {
     if (step < 2) setStep(step + 1);
     else finish([]);
   };
-  const count = (value: number) => value ? ` · ${value.toLocaleString(language === 'en' ? 'en-GB' : 'fr-FR')}` : '';
+  const count = (value: number) => value ? ` · ${value.toLocaleString(localeOf(language))}` : '';
   const pages = [
     {
       title: tx('Dans quelles langues regardez-vous la télé ?', 'Which languages do you watch TV in?'),

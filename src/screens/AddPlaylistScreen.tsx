@@ -14,7 +14,7 @@ import { describeSourceError } from '../services/sourceError';
 import { colors, radii, spacing, typography } from '../theme/tokens';
 import { m3uUrlInputSchema, xtreamInputSchema } from '../types/validation';
 import { importXtream, XtreamPartialImportError, type XtreamImportProgress } from '../services/xtreamImportService';
-import { useI18n } from '../i18n';
+import { useI18n, localeOf } from '../i18n';
 import { installDemoCatalog } from '../services/demoCatalog';
 import { isCompleteProviderLink, readProviderLink } from '../services/providerLink';
 import { CONNECTION_STEPS, connectionStep, describeImportActivity, importActivity } from '../services/importActivity';
@@ -304,7 +304,7 @@ export function AddPlaylistScreen() {
 export function ConnectionSteps({ progress }: { progress: XtreamImportProgress }) {
   const { tx, language } = useI18n();
   const step = connectionStep(progress.stage);
-  const channels = progress.channels.toLocaleString(language === 'en' ? 'en-GB' : 'fr-FR');
+  const channels = progress.channels.toLocaleString(localeOf(language));
   const labels = [
     tx('Connexion au fournisseur', 'Connecting to the provider'),
     tx('Téléchargement de la liste des chaînes', 'Downloading the channel list'),

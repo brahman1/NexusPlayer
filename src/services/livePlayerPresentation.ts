@@ -1,7 +1,8 @@
+import { localize, type AppLanguage } from '../i18n';
 import { channelDisplayName, localizePresentationName } from './channelPresentation';
 import type { Channel, EpgProgramme } from '../types/domain';
 
-export function livePlayerTitle(channel: Pick<Channel, 'name' | 'tvgName'>, language: 'fr' | 'en') {
+export function livePlayerTitle(channel: Pick<Channel, 'name' | 'tvgName'>, language: AppLanguage) {
   const clean = channelDisplayName(channel.name);
   const genericHeading = (name: string) => /^(?:generales?|general|generalistes?|generalist|channels?|chaines?|live|direct|sports?|news|information)$/i.test(name.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/\b(?:HD|FHD|UHD|4K|8K|SD)\b/gi, '').replace(/[^\p{L}\d]+/gu, ' ').trim());
@@ -11,7 +12,7 @@ export function livePlayerTitle(channel: Pick<Channel, 'name' | 'tvgName'>, lang
   if (generic && /[#═─★]{2,}/u.test(channel.name) || clean === 'Chaîne sans nom') {
     const tvg = channel.tvgName ? channelDisplayName(channel.tvgName) : null;
     if (tvg && tvg !== clean && tvg !== 'Chaîne sans nom' && !genericHeading(tvg)) return localizePresentationName(tvg, language);
-    return language === 'fr' ? 'Chaîne en direct' : 'Live channel';
+    return localize(language, 'Chaîne en direct', 'Live channel');
   }
   return localizePresentationName(clean, language);
 }

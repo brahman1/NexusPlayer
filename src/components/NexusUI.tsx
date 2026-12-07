@@ -6,7 +6,7 @@ import { Text } from './NexusText';
 
 import { colors, layout, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
-import { useI18n } from '../i18n';
+import { useI18n, directionalIconStyle } from '../i18n';
 import { RevealRow } from '../hooks/useFocusReveal';
 
 export function PageHeader({ eyebrow, title, subtitle, action }: { eyebrow?: string; title: string; subtitle?: string; action?: ReactNode }) {
@@ -16,7 +16,7 @@ export function PageHeader({ eyebrow, title, subtitle, action }: { eyebrow?: str
 }
 
 export function ActionButton({ label, icon, variant = 'primary', ...props }: { label: string; icon?: keyof typeof Ionicons.glyphMap; variant?: 'primary' | 'secondary' | 'danger' } & React.ComponentProps<typeof FocusableCard>) {
-  return <FocusableCard accessibilityLabel={label} accessibilityRole="button" focusedStyle={variant === 'primary' ? styles.primaryFocused : undefined} {...props} style={[styles.button, variant === 'primary' && styles.primary, variant === 'danger' && styles.danger, props.style]}>{icon && <Ionicons color={variant === 'primary' ? colors.onAccent : colors.text} name={icon} size={20} />}<Text maxFontSizeMultiplier={1.35} numberOfLines={2} style={[styles.buttonText, variant === 'primary' && styles.primaryText]}>{label}</Text></FocusableCard>;
+  return <FocusableCard accessibilityLabel={label} accessibilityRole="button" focusedStyle={variant === 'primary' ? styles.primaryFocused : undefined} {...props} style={[styles.button, variant === 'primary' && styles.primary, variant === 'danger' && styles.danger, props.style]}>{icon && <Ionicons color={variant === 'primary' ? colors.onAccent : colors.text} name={icon} size={20} style={directionalIconStyle(icon)} />}<Text maxFontSizeMultiplier={1.35} numberOfLines={2} style={[styles.buttonText, variant === 'primary' && styles.primaryText]}>{label}</Text></FocusableCard>;
 }
 
 export function FilterChip({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) {

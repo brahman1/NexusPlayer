@@ -1,3 +1,4 @@
+import { localeOf, type AppLanguage } from '../i18n';
 import { useSyncExternalStore } from 'react';
 import { catalogOrganizing } from './catalogOrganizing';
 import type { RefreshStep, XtreamImportProgress } from './xtreamImportService';
@@ -55,9 +56,9 @@ export function connectionStep(stage: XtreamImportProgress['stage']) {
 }
 
 /** One line on what the background import is doing, in the viewer's words; null when nothing runs. */
-export function describeImportActivity(progress: ImportActivity | null, language: string, tx: (fr: string, en: string) => string) {
+export function describeImportActivity(progress: ImportActivity | null, language: AppLanguage, tx: (fr: string, en: string) => string) {
   if (!progress) return null;
-  const count = (value: number) => value.toLocaleString(language === 'en' ? 'en-GB' : 'fr-FR');
+  const count = (value: number) => value.toLocaleString(localeOf(language));
   const channels = count(progress.channels);
   switch (progress.stage) {
     case 'connecting': return tx('Connexion à votre fournisseur…', 'Connecting to your provider…');

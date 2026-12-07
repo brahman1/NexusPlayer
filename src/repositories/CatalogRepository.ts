@@ -1,5 +1,5 @@
 import { getDatabase } from '../storage/database';
-import { getAppLanguage } from '../i18n';
+import { getAppLanguage, localize, translate } from '../i18n';
 import { applyCategoryLabelOverride, countryCodeFromCategoryLabel, localizedCountryName, localizedLanguageName, localizeCategoryDisplayName, localizePresentationName } from '../services/channelPresentation';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { categorySearchTerms, classifyContentText, contentThemeLabel, contentTopicLabel, parseContentSearchIntent, type ContentThemeId, type ContentTopicId } from '../services/contentTaxonomy';
@@ -18,7 +18,7 @@ function localizedCard(card: CatalogCard): CatalogCard {
   return { ...card,name:localizePresentationName(card.name,getAppLanguage()), genre: card.genre?.split(',').flatMap(id => { const category = aggregationRules.categories.find(c => c.id === id);
     // Platforms are collections, not genres; system categories never reach cards, nor does "unclassified".
     if (category?.axis === 'platform' || category?.axis === 'system' || id === 'other') return [];
-    return [category ? getAppLanguage() === 'fr' ? category.fr : category.en : id]; }).join(', ') || null };
+    return [category ? localize(getAppLanguage(), category.fr, category.en) : id]; }).join(', ') || null };
 }
 export type CatalogPage = { items: CatalogCard[]; total: number };
 export type CatalogOverview = { total: number; groups: CatalogGroup[]; collections: CatalogGroup[]; platforms?: CatalogGroup[]; recent: CatalogCard[]; themes?: CatalogFacet[]; countries?: CatalogFacet[];
@@ -30,7 +30,7 @@ export function buildEditorialCollections(groups: CatalogGroup[]) {
   const collections = new Map<string, CatalogGroup>();
   for (const group of groups) {
     const key = group.topicId ? `topic:${group.topicId}` : group.themeId && group.themeId !== 'other' ? `theme:${group.themeId}` : 'other';
-    const name = group.topicId ? contentTopicLabel(group.topicId, getAppLanguage()) : group.themeId && group.themeId !== 'other' ? contentThemeLabel(group.themeId, getAppLanguage()) : getAppLanguage() === 'fr' ? 'À explorer' : 'More to explore';
+    const name = group.topicId ? contentTopicLabel(group.topicId, getAppLanguage()) : group.themeId && group.themeId !== 'other' ? contentThemeLabel(group.themeId, getAppLanguage()) : translate('À explorer', 'More to explore');
     const existing = collections.get(key) ?? { id: `editorial:${key}`, name, count: 0, categoryIds: [], preview: [], preferred: false, themeId: group.themeId, topicId: group.topicId };
     existing.count += group.count;
     existing.preferred = Boolean(existing.preferred || group.preferred);

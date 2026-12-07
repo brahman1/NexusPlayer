@@ -1,3 +1,4 @@
+import { isAppLanguage, localize } from '../i18n';
 import { aggregationRules } from '../aggregation/rules';
 
 const key = (value: string) => value.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -27,7 +28,7 @@ export function localizedGenres(raw: string | null | undefined, language: string
     const text = part.trim();
     if (!text) continue;
     const category = known().get(key(text));
-    const label = category ? language === 'fr' ? category.fr : category.en : text;
+    const label = category ? isAppLanguage(language) ? localize(language, category.fr, category.en) : category.en : text;
     const id = category?.id ?? key(text);
     if (seen.has(id)) continue;
     seen.add(id);

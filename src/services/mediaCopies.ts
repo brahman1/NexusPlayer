@@ -1,3 +1,4 @@
+import { localize, type AppLanguage } from '../i18n';
 import { localizedLanguageName } from './channelPresentation';
 
 /** One copy of a movie or an episode: the same title from another provider entry or source. */
@@ -7,13 +8,13 @@ export type MediaCopy = { legacyId: string; language: string | null; quality: st
  * "VF · HD": what tells two copies of a title apart, as the provider declares it. A copy that declares
  * neither is « Autre version », not the name of the subscription it comes from (« Mon abonnement »).
  */
-export function versionLabel(version: Pick<MediaCopy, 'language' | 'quality' | 'sourceName'>, language: 'fr' | 'en') {
+export function versionLabel(version: Pick<MediaCopy, 'language' | 'quality' | 'sourceName'>, language: AppLanguage) {
   return [version.language ? localizedLanguageName(version.language, language) : null, version.quality?.toUpperCase()].filter(Boolean).join(' · ')
-    || (language === 'fr' ? 'Autre version' : 'Other version');
+    || localize(language, 'Autre version', 'Other version');
 }
 
 /** One label per version, told apart when two read the same: by their source, else by number (« Allemand 2 »). */
-export function versionLabels(versions: readonly Pick<MediaCopy, 'language' | 'quality' | 'sourceName'>[], language: 'fr' | 'en') {
+export function versionLabels(versions: readonly Pick<MediaCopy, 'language' | 'quality' | 'sourceName'>[], language: AppLanguage) {
   const base = versions.map((version) => versionLabel(version, language));
   const repeated = (labels: string[], label: string) => labels.filter((other) => other === label).length > 1;
   const sourced = base.map((label, index) => {
@@ -41,10 +42,11 @@ export function nextCopy<T extends Pick<MediaCopy, 'legacyId'>>(copies: readonly
 }
 
 /** The line shown when playback moves to another copy; a copy known only by its source is "another version". */
-export function copySwitchNotice(failed: MediaCopy | null, next: MediaCopy, language: 'fr' | 'en') {
+export function copySwitchNotice(failed: MediaCopy | null, next: MediaCopy, language: AppLanguage) {
   const name = (copy: MediaCopy | null) => copy ? [copy.language ? localizedLanguageName(copy.language, language) : null, copy.quality?.toUpperCase()].filter(Boolean).join(' · ') || null : null;
-  const from = name(failed) ?? (language === 'fr' ? 'Cette version' : 'This version');
+  const from = name(failed) ?? localize(language, 'Cette version', 'This version');
   const to = name(next);
-  if (language === 'fr') return to ? `${from} indisponible, passage en ${to}` : `${from} indisponible, passage à une autre version`;
-  return to ? `${from} unavailable, switching to ${to}` : `${from} unavailable, switching to another version`;
+  return to
+    ? localize(language, `${from} indisponible, passage en ${to}`, `${from} unavailable, switching to ${to}`)
+    : localize(language, `${from} indisponible, passage à une autre version`, `${from} unavailable, switching to another version`);
 }

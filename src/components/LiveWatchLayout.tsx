@@ -4,7 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Text } from './NexusText';
-import { useI18n } from '../i18n';
+import { useI18n, localeOf, directionalIconStyle } from '../i18n';
 import { livePlayerTitle, liveProgrammeState } from '../services/livePlayerPresentation';
 import { localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
 import type { LiveStation } from '../services/liveCatalog';
@@ -43,11 +43,11 @@ export function LiveWatchLayout(props: Props) {
   const [informationHeight, setInformationHeight] = useState(400);
   useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 30_000); return () => clearInterval(timer); }, []);
   const { current, next, progress } = liveProgrammeState(props.programmes, clock);
-  const time = (value: string) => new Date(value).toLocaleTimeString(language === 'fr' ? 'fr-FR' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+  const time = (value: string) => new Date(value).toLocaleTimeString(localeOf(language), { hour: '2-digit', minute: '2-digit' });
   const facts = [channel.language ? localizedLanguageName(channel.language, language) : null, channel.country ? localizedCountryName(channel.country, language) : null, channel.quality?.toUpperCase()].filter(Boolean);
   return <Screen fullscreen={fullscreen}>
     <Stack.Screen options={{ headerShown: false, title }} /><StatusBar hidden={fullscreen} style="light" />
-    {!fullscreen && <View style={styles.header}><FocusableCard accessibilityRole="button" accessibilityLabel={tx('Retour au catalogue', 'Back to catalog')} onPress={props.onBack} style={styles.icon}><Ionicons name="chevron-back" color={colors.text} size={23} /></FocusableCard><Text style={styles.headerTitle}>{tx('Votre direct', 'Your live TV')}</Text><View style={styles.livePill}><View style={styles.dot} /><Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text></View></View>}
+    {!fullscreen && <View style={styles.header}><FocusableCard accessibilityRole="button" accessibilityLabel={tx('Retour au catalogue', 'Back to catalog')} onPress={props.onBack} style={styles.icon}><Ionicons name="chevron-back" color={colors.text} size={23} style={directionalIconStyle('chevron-back')} /></FocusableCard><Text style={styles.headerTitle}>{tx('Votre direct', 'Your live TV')}</Text><View style={styles.livePill}><View style={styles.dot} /><Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text></View></View>}
     <View testID="live-watch-body" style={[styles.body, wide && styles.wideBody, fullscreen && styles.fullBody]}>
       <View style={[styles.watchColumn, (wide || fullscreen) && styles.wideWatch]}>
         <View testID="live-watch-stage" onLayout={(event) => setStageWidth(event.nativeEvent.layout.width)} style={[styles.stage, !fullscreen && { height: Math.min(stageWidth * 9 / 16, height * (wide ? 0.7 : 0.48)) }, fullscreen && styles.fullStage]}>

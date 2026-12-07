@@ -1,3 +1,4 @@
+import { localize, type AppLanguage } from '../i18n';
 import type { TrackChoice } from '../storage/experience';
 import { localizedLanguageName } from './channelPresentation';
 
@@ -26,7 +27,7 @@ const NUMBERED = /^(?:track|piste|audio|subtitles?|sous-titres?)\s*\d+$/i;
 const VLC_NAME = /^(?:track|piste)\s*\d+\s*-\s*\[(.+)\]$/i;
 
 /** The language named by a code such as `fr`, `fra` or `en-US`, or null when the code is not a known language. */
-function languageNameOfCode(code: string, language: 'fr' | 'en') {
+function languageNameOfCode(code: string, language: AppLanguage) {
   const base = code.toLowerCase().split(/[-_]/)[0]!;
   const known = Object.keys(ALIASES).find((key) => ALIASES[key]!.includes(base)) ?? base;
   const name = localizedLanguageName(known, language);
@@ -37,7 +38,7 @@ function languageNameOfCode(code: string, language: 'fr' | 'en') {
  * A name the viewer can read for an audio or subtitle track: its own name when the stream gives one,
  * the language when only a code is known (`en` → Anglais), else `Piste 2` from its place in the list.
  */
-export function trackDisplayName(track: LanguageTrack, position: number, language: 'fr' | 'en') {
+export function trackDisplayName(track: LanguageTrack, position: number, language: AppLanguage) {
   const raw = (track.name || track.label || '').trim();
   const name = VLC_NAME.exec(raw)?.[1]?.trim() ?? raw;
   if (name && !PLACEHOLDER.test(name) && !NUMBERED.test(name)) {
@@ -47,7 +48,7 @@ export function trackDisplayName(track: LanguageTrack, position: number, languag
   }
   const code = track.language?.trim();
   const fromCode = code && !PLACEHOLDER.test(code) ? languageNameOfCode(code, language) : null;
-  return fromCode ?? (language === 'fr' ? `Piste ${position}` : `Track ${position}`);
+  return fromCode ?? localize(language, `Piste ${position}`, `Track ${position}`);
 }
 
 /** The tracks in the user's languages first, in the order of those languages, then the others as the stream lists them. */
@@ -66,7 +67,7 @@ export function tracksInLanguageOrder<T extends LanguageTrack>(tracks: T[], lang
  * A track list as the viewer reads it: the tracks in their languages first, the first language marked
  * (`VF` for a French soundtrack, the code otherwise), each with a readable name.
  */
-export function trackListing<T extends LanguageTrack>(tracks: T[], languages: string[], language: 'fr' | 'en', subtitles = false) {
+export function trackListing<T extends LanguageTrack>(tracks: T[], languages: string[], language: AppLanguage, subtitles = false) {
   const preferred = languages.find((choice) => choice !== 'original' && choice !== 'off');
   const mark = preferred === 'fr' && !subtitles ? 'VF' : preferred?.toUpperCase() ?? null;
   return tracksInLanguageOrder(tracks, languages).map((track) => ({

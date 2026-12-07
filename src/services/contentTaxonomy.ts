@@ -1,9 +1,10 @@
+import { pickLabel, type AppLanguage } from '../i18n';
 export type ContentThemeId = 'general' | 'news' | 'sports' | 'cinema' | 'kids' | 'documentary' | 'music' | 'entertainment' | 'religion' | 'local' | 'international' | 'culture' | 'education' | 'other';
 export type ContentTopicId = 'football' | 'basketball' | 'tennis' | 'motorsport' | 'combat' | 'rugby' | 'cycling' | 'golf' | 'animation' | 'family' | 'action' | 'adventure' | 'comedy' | 'drama' | 'thriller' | 'horror' | 'scifi' | 'fantasy' | 'romance' | 'crime' | 'mystery' | 'history' | 'war' | 'western' | 'reality' | 'cooking' | 'travel';
 export type ContentQuality = '4k' | 'fhd' | 'hd' | 'sd';
 export type ContentCompetitionId = 'champions-league' | 'premier-league' | 'ligue-1' | 'la-liga' | 'serie-a' | 'bundesliga' | 'nba' | 'euroleague' | 'formula-1' | 'motogp' | 'ufc' | 'atp' | 'wta';
 
-type Language = 'fr' | 'en';
+type Language = AppLanguage;
 type Rule<T extends string> = { id: T; pattern: RegExp };
 
 const THEME_RULES: Rule<ContentThemeId>[] = [
@@ -89,8 +90,8 @@ const COUNTRY_INTENTS: [string, RegExp][] = [
   ['TN', /\b(?:TUNISIA|TUNISIE|TUNISIEN(?:NE|S|NES)?)\b|تونس/iu], ['EG', /(?:^|[^\p{L}\p{N}])[EÉ]GYPT(?:E|IEN(?:NE|S|NES)?)?(?![\p{L}\p{N}])|مصر/iu], ['SA', /\b(?:SAUDI|ARABIE SAOUDITE|SAOUDIEN(?:NE|S|NES)?)\b|السعودية/iu], ['FR', /\bFRANCE\b/iu], ['GB', /\b(?:UK|UNITED KINGDOM|ROYAUME[ -]UNI)\b/iu], ['US', /(?:^|[^\p{L}\p{N}])(?:USA|UNITED STATES|[EÉ]TATS[ -]UNIS)(?![\p{L}\p{N}])/iu], ['TR', /\b(?:TURKEY|TURQUIE|TURKIYE)\b/iu], ['ES', /\b(?:SPAIN|ESPAGNE)\b/iu], ['IT', /\b(?:ITALY|ITALIE)\b/iu],
 ];
 
-export function contentThemeLabel(id: ContentThemeId, language: Language) { return THEME_LABELS[id][language === 'fr' ? 0 : 1]; }
-export function contentTopicLabel(id: ContentTopicId, language: Language) { return TOPIC_LABELS[id][language === 'fr' ? 0 : 1]; }
+export function contentThemeLabel(id: ContentThemeId, language: Language) { return pickLabel(language, THEME_LABELS[id]); }
+export function contentTopicLabel(id: ContentTopicId, language: Language) { return pickLabel(language, TOPIC_LABELS[id]); }
 export function contentCompetitionLabel(id: ContentCompetitionId) { return COMPETITION_LABELS[id]; }
 export function allContentThemes() { return (Object.keys(THEME_LABELS) as ContentThemeId[]).filter((id) => id !== 'other'); }
 export function isContentThemeId(value: unknown): value is ContentThemeId {

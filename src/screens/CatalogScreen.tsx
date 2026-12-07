@@ -210,7 +210,7 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
   const addedDays = overview?.added?.days ?? 7;
   const addedTitle = kind === 'movie' ? (addedDays <= 7 ? tx('Ajoutés cette semaine', 'Added this week') : tx('Ajoutés ce mois-ci', 'Added this month'))
     : (addedDays <= 7 ? tx('Mises à jour cette semaine', 'Updated this week') : tx('Mises à jour ce mois-ci', 'Updated this month'));
-  const spoken = overview?.inLanguage ? localizedLanguageName(overview.inLanguage.language, language === 'en' ? 'en' : 'fr') : '';
+  const spoken = overview?.inLanguage ? localizedLanguageName(overview.inLanguage.language, language) : '';
   const languageTitle = tx(`En ${spoken.toLowerCase()}`, `In ${spoken}`);
   const ratedTitle = tx('Les mieux notés', 'Top rated');
   const highlight = (title: string, items: CatalogCard[] | undefined, filter: () => CatalogFilter, subtitle?: string) => !!items?.length && <ContentRail title={title} subtitle={subtitle} data={items} keyExtractor={(item) => item.id}

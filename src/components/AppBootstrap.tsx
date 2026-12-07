@@ -5,7 +5,8 @@ import { Text } from './NexusText';
 
 import { runAutomaticSourceSync } from '../services/automaticSourceSync';
 import { startupMark } from '../services/perfMarkers';
-import { initializeAppLanguage, useI18n } from '../i18n';
+import { getAppLanguage, initializeAppLanguage, useI18n } from '../i18n';
+import { applyLanguageDirection } from '../platform/direction';
 import { initializeDatabase } from '../storage/database';
 import { preferences } from '../storage/preferences';
 import { colors, spacing, typography } from '../theme/tokens';
@@ -29,6 +30,9 @@ export function AppBootstrap({ children }: PropsWithChildren) {
   initializeAppLanguage(preferences.getLanguage());
   const { tx } = useI18n();
   const [status, setStatus] = useState<BootstrapStatus>('loading');
+
+  // Arabic mirrors the screens; a direction left over from another language (or the system's) is set right.
+  useEffect(() => { void applyLanguageDirection(getAppLanguage()).catch(() => undefined); }, []);
 
   useEffect(() => {
     let active = true;

@@ -1,3 +1,4 @@
+import { isAppLanguage, type AppLanguage } from '../i18n';
 import { createKeyValueStore, type KeyValueStore } from '../platform/keyValue';
 
 const ACTIVE_PLAYLIST_KEY = 'activePlaylistId';
@@ -57,8 +58,8 @@ export const preferences = {
 
     getStorage().remove(ACTIVE_PLAYLIST_KEY);
   },
-  getLanguage: (): 'fr' | 'en' => getStorage().getString(LANGUAGE_KEY) === 'en' ? 'en' : 'fr',
-  setLanguage: (language: 'fr' | 'en') => getStorage().set(LANGUAGE_KEY, language),
+  getLanguage: (): AppLanguage => { const stored = getStorage().getString(LANGUAGE_KEY); return isAppLanguage(stored) ? stored : 'fr'; },
+  setLanguage: (language: AppLanguage) => getStorage().set(LANGUAGE_KEY, language),
   getLastFocusedChannel: (playlistId: string) =>
     getStorage().getString(`${LAST_CHANNEL_PREFIX}${playlistId}`) ?? null,
   setLastFocusedChannel: (playlistId: string, channelId: string) =>

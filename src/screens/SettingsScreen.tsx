@@ -6,7 +6,8 @@ import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
 import { PageHeader } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
-import { useI18n } from '../i18n';
+import { APP_LANGUAGES, LANGUAGE_NAMES, useI18n, directionalIconStyle } from '../i18n';
+import { applyLanguageDirection } from '../platform/direction';
 import { preferences, type AutoSyncIntervalHours } from '../storage/preferences';
 import { colors, layout, spacing, typography } from '../theme/tokens';
 import { configuredSubscriptionClient } from '../services/subscriptionClient';
@@ -36,10 +37,11 @@ export function SettingsScreen() {
     setSyncInterval(value);
     preferences.setAutoSyncIntervalHours(value);
   };
-  const toggleLanguage = () => {
-    const value = language === 'fr' ? 'en' : 'fr';
+  const cycleLanguage = () => {
+    const value = APP_LANGUAGES[(APP_LANGUAGES.indexOf(language) + 1) % APP_LANGUAGES.length]!;
     preferences.setLanguage(value);
     setLanguage(value);
+    void applyLanguageDirection(value);
   };
   const syncLabel = syncInterval === 0 ? tx('Manuelle', 'Manual') : tx(`Toutes les ${syncInterval} h`, `Every ${syncInterval} hours`);
   type Row = { title: string; detail: string; value: string; icon: keyof typeof Ionicons.glyphMap; action: () => void };
@@ -47,7 +49,7 @@ export function SettingsScreen() {
   const sections: { title: string; rows: Row[] }[] = [
     { title: tx('Général', 'General'), rows: [
       ...(configuredSubscriptionClient() ? [{ title: tx('Compte et abonnement', 'Account & subscription'), detail: tx('Forfait, appareils et connexion', 'Plan, devices and sign-in'), value: '', icon: 'person-circle-outline' as const, action: () => router.push('/account' as Href) }] : []),
-      { title: tx('Langue', 'Language'), detail: tx('Langue de l’application et des pistes proposées en premier', 'Language of the app and of the tracks offered first'), value: language === 'fr' ? 'Français' : 'English', icon: 'language-outline', action: toggleLanguage },
+      { title: tx('Langue', 'Language'), detail: tx('Langue de l’application et des pistes proposées en premier', 'Language of the app and of the tracks offered first'), value: LANGUAGE_NAMES[language], icon: 'language-outline', action: cycleLanguage },
     ] },
     { title: tx('Contenu', 'Content'), rows: [
       { title: tx('Mon univers', 'My world'), detail: tx('Pays, langues et thèmes mis en avant', 'Countries, languages and themes put first'), value: contentPreferenceCount ? tx(`${contentPreferenceCount} choix`, `${contentPreferenceCount} selected`) : tx('Tout afficher', 'Show all'), icon: 'sparkles-outline', action: () => router.push('/(tabs)/content-preferences' as Href) },
@@ -71,7 +73,7 @@ export function SettingsScreen() {
       <View style={styles.list}>{section.rows.map((row, rowIndex) => <FocusableCard accessibilityLabel={[row.title, row.value, row.detail].filter(Boolean).join(', ')} accessibilityRole="button" autoFocus={sectionIndex === 0 && rowIndex === 0} key={row.title} onPress={row.action} still style={styles.row}>
         <Ionicons color={colors.accent} name={row.icon} size={24} />
         <View style={styles.rowText}><Text style={styles.title}>{row.title}</Text><Text numberOfLines={2} style={styles.detail}>{row.detail}</Text></View>
-        {row.value ? <Text style={styles.value}>{row.value}</Text> : <Ionicons color={colors.textMuted} name="chevron-forward" size={22} />}
+        {row.value ? <Text style={styles.value}>{row.value}</Text> : <Ionicons color={colors.textMuted} name="chevron-forward" size={22} style={directionalIconStyle('chevron-forward')} />}
       </FocusableCard>)}</View>
     </View>)}
   </ScrollView>{catalogTools && <CatalogTools kind="movie" onApply={()=>undefined} onClose={()=>setCatalogTools(false)} />}</Screen>;

@@ -17,7 +17,7 @@ import { parseContentSearchIntent } from '../services/contentTaxonomy';
 import { perfMark } from '../services/perfMarkers';
 import { ensureCatalogIndexes, JOINED_TITLE_INDEX } from '../storage/catalogIndexes';
 import { NORMALIZE_PAYLOAD_FIELDS } from '../aggregation/normalize';
-import { getAppLanguage, translate } from '../i18n';
+import { getAppLanguage, translate, localize, type AppLanguage } from '../i18n';
 import { episodeLine } from '../services/episodeNames';
 import { preferences } from '../storage/preferences';
 import { buildProgrammeIndex, buildSearchIndex, facetTerm, joinedTitleKey, markSearchIndexStale, prefixRange, refreshSearchTerms, requiredSearchWords, SEARCH_FACETS, searchIndexReady, termRanges, titleKey } from './searchIndex';
@@ -654,7 +654,7 @@ export class AggregationRepository {
    * Rows of the Movies or Series screen. A snapshot of another revision is shown at once while the rows
    * are built again (seconds on a large catalog): the screen hears `subscribeOverviewRebuilt` when they are.
    */
-  async catalogOverview(kind: 'movie' | 'series', language: 'fr' | 'en', contentLanguage: string | null = null, { background = false } = {}): Promise<CatalogOverview> {
+  async catalogOverview(kind: 'movie' | 'series', language: AppLanguage, contentLanguage: string | null = null, { background = false } = {}): Promise<CatalogOverview> {
     const db = await getDatabase();
     const clock=await db.getFirstAsync<{value:number}>('SELECT value FROM aggregation_presentation_clock WHERE id=1');
     const cacheKey=`canonical-overview:2:${kind}:${language}:${contentLanguage ?? ''}:${catalogParental.allowed()}`;
@@ -676,17 +676,18 @@ export class AggregationRepository {
     }
     return stale ?? build;
   }
-  private async buildCatalogOverview(kind: 'movie' | 'series', language: 'fr' | 'en', contentLanguage: string | null, cacheKey: string, version: string): Promise<CatalogOverview> {
+  private async buildCatalogOverview(kind: 'movie' | 'series', language: AppLanguage, contentLanguage: string | null, cacheKey: string, version: string): Promise<CatalogOverview> {
     const db = await getDatabase();
     const startedAt = Date.now();
-    const all = await db.getAllAsync<{ id: string; name: string; count: number; axis: string }>(`SELECT COALESCE(category.merged_into,category.id) AS id,
-      CASE ? WHEN 'fr' THEN target.label_fr ELSE target.label_en END AS name,COUNT(DISTINCT c.id) AS count,target.axis AS axis
+    const labelled = await db.getAllAsync<{ id: string; fr: string; en: string; count: number; axis: string }>(`SELECT COALESCE(category.merged_into,category.id) AS id,
+      target.label_fr AS fr,target.label_en AS en,COUNT(DISTINCT c.id) AS count,target.axis AS axis
       FROM canonical_assignments a JOIN canonical_contents c ON c.id=a.canonical_id
       JOIN canonical_categories category ON category.id=a.category_id JOIN canonical_categories target ON target.id=COALESCE(category.merged_into,category.id)
       WHERE c.kind=? AND ${catalogParental.allowed()?'1=1':'c.adult=0'} AND category.hidden=0 AND target.hidden=0
       AND NOT EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)
       AND EXISTS(SELECT 1 FROM aggregation_sources s WHERE s.canonical_id=c.id AND s.available=1)
-      GROUP BY COALESCE(category.merged_into,category.id) ORDER BY COALESCE(category.merged_into,category.id)='other',count DESC,id LIMIT 64`, language, kind);
+      GROUP BY COALESCE(category.merged_into,category.id) ORDER BY COALESCE(category.merged_into,category.id)='other',count DESC,id LIMIT 64`, kind);
+    const all = labelled.map(({ fr, en, ...category }) => ({ ...category, name: localize(language, fr, en) }));
     // Streaming-platform collections (`platform:netflix`) are shown apart from genres and themes.
     const categories = all.filter(category => category.axis !== 'platform').slice(0, 32).map(({ axis: _axis, ...category }) => category);
     const platforms = all.filter(category => category.axis === 'platform' && category.count >= 3).slice(0, 12).map(({ axis: _axis, ...category }) => ({ ...category, categoryIds: [category.id], preview: [] }));
@@ -1181,11 +1182,12 @@ export class AggregationRepository {
       AND ${catalogParental.allowed() ? '1=1' : 'c.adult=0'}
       ORDER BY c.season_number,c.episode_number,${ofSeries('s')} IS (SELECT series_id FROM episodes WHERE id=?) DESC,s.priority DESC,${inAppLanguage('s')} DESC,s.id LIMIT 1`, episodeId, episodeId);
   }
-  async toolsData(kind: 'movie' | 'series', language: 'fr' | 'en') {
+  async toolsData(kind: 'movie' | 'series', language: AppLanguage) {
     const db = await getDatabase();
     const fieldValues = (field: string) => db.getAllAsync<{ value: string }>(`SELECT DISTINCT json_extract(s.normalized_json,'$.${field}') AS value FROM aggregation_sources s JOIN canonical_contents c ON c.id=s.canonical_id WHERE c.kind=? AND s.available=1 AND value IS NOT NULL ORDER BY value`, kind);
     const [categories, years, countries, languages, qualities, sources, job] = await Promise.all([
-      db.getAllAsync<{ id: string; name: string; hidden: number; mergedInto: string | null }>(`SELECT id,CASE ? WHEN 'fr' THEN label_fr ELSE label_en END AS name,hidden,merged_into AS mergedInto FROM canonical_categories WHERE axis IN('genre','custom') OR id='other' ORDER BY name`, language),
+      db.getAllAsync<{ id: string; fr: string; en: string; hidden: number; mergedInto: string | null }>(`SELECT id,label_fr AS fr,label_en AS en,hidden,merged_into AS mergedInto FROM canonical_categories WHERE axis IN('genre','custom') OR id='other'`)
+        .then((rows) => rows.map(({ fr, en, ...category }) => ({ ...category, name: localize(language, fr, en) })).sort((left, right) => left.name.localeCompare(right.name))),
       db.getAllAsync<{ value: number }>('SELECT DISTINCT release_year AS value FROM canonical_contents WHERE kind=? AND release_year IS NOT NULL ORDER BY value DESC', kind),
       fieldValues('country'), fieldValues('language'), fieldValues('quality'),
       db.getAllAsync<{ id: string; name: string }>("SELECT id,name FROM playlists WHERE sync_status <> 'deleting' ORDER BY name"),

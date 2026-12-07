@@ -5,7 +5,7 @@ import { AccessibilityInfo, BackHandler, Platform, Pressable, StyleSheet, useWin
 import { useTVEventHandler } from '../platform/tv';
 import { Text } from './NexusText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useI18n } from '../i18n';
+import { useI18n, directionalIconStyle } from '../i18n';
 import { colors, typography } from '../theme/tokens';
 import { focusOn } from './tvFocus';
 
@@ -97,7 +97,7 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
     onFocus={reveal} onBlur={reveal}
     onPress={() => { onPress(); reveal(); }}
     style={({ focused, pressed }) => [styles.button, primary && styles.primary, focused && styles.focused, pressed && styles.pressed]}>
-    <Ionicons name={icon} color={state?.selected ? colors.accent : colors.text} size={primary ? 27 : 22} />
+    <Ionicons name={icon} color={state?.selected ? colors.accent : colors.text} size={primary ? 27 : 22} style={directionalIconStyle(icon)} />
   </Pressable>;
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
     {/* Beside the panel the remote moves between the buttons only: the picture behind them takes no focus. */}
