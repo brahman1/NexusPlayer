@@ -17,6 +17,12 @@ const FRENCH_COUNTRY_TO_ENGLISH = new Map(Object.keys(COUNTRY_NAMES).map((code) 
 const LANGUAGE_NAMES: Record<string, [string, string]> = {
   kab: ['Kabyle', 'Kabyle'], ber: ['Tamazight', 'Tamazight'], zgh: ['Tamazight', 'Tamazight'],
   ar: ['Arabe', 'Arabic'], de: ['Allemand', 'German'], el: ['Grec', 'Greek'], en: ['Anglais', 'English'], es: ['Espagnol', 'Spanish'], fr: ['Français', 'French'], hi: ['Hindi', 'Hindi'], hy: ['Arménien', 'Armenian'], it: ['Italien', 'Italian'], ja: ['Japonais', 'Japanese'], ko: ['Coréen', 'Korean'], nl: ['Néerlandais', 'Dutch'], pl: ['Polonais', 'Polish'], pt: ['Portugais', 'Portuguese'], ro: ['Roumain', 'Romanian'], ru: ['Russe', 'Russian'], tr: ['Turc', 'Turkish'], zh: ['Chinois', 'Chinese'],
+  // Hermes on Android TV has no Intl.DisplayNames: without a name here a version reads « SV ».
+  sv: ['Suédois', 'Swedish'], da: ['Danois', 'Danish'], no: ['Norvégien', 'Norwegian'], nb: ['Norvégien', 'Norwegian'], fi: ['Finnois', 'Finnish'],
+  cs: ['Tchèque', 'Czech'], sk: ['Slovaque', 'Slovak'], hu: ['Hongrois', 'Hungarian'], bg: ['Bulgare', 'Bulgarian'], hr: ['Croate', 'Croatian'], sr: ['Serbe', 'Serbian'],
+  sl: ['Slovène', 'Slovenian'], sq: ['Albanais', 'Albanian'], uk: ['Ukrainien', 'Ukrainian'], he: ['Hébreu', 'Hebrew'], fa: ['Persan', 'Persian'], ur: ['Ourdou', 'Urdu'],
+  bn: ['Bengali', 'Bengali'], ta: ['Tamoul', 'Tamil'], te: ['Télougou', 'Telugu'], th: ['Thaï', 'Thai'], vi: ['Vietnamien', 'Vietnamese'], id: ['Indonésien', 'Indonesian'],
+  ms: ['Malais', 'Malay'], tl: ['Tagalog', 'Tagalog'], ku: ['Kurde', 'Kurdish'], ca: ['Catalan', 'Catalan'], eu: ['Basque', 'Basque'], ga: ['Irlandais', 'Irish'],
 };
 
 export function localizedCountryName(code: string, language: 'fr' | 'en') {

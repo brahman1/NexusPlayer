@@ -1,4 +1,4 @@
-import { episodeTitle, episodeTitles } from '../services/episodeNames';
+import { episodeLine, episodeTitle, episodeTitles } from '../services/episodeNames';
 
 const fr = (text: string) => text;
 
@@ -17,4 +17,14 @@ describe('episode titles', () => {
     expect(episodeTitles(season, ['La casa de papel'], fr)).toEqual(['Épisode 1', 'Épisode 2', 'Épisode 3']);
     expect(episodeTitles([{ name: 'Pilote', episode_number: 1 }, { name: 'Le plan', episode_number: 2 }], ['La casa de papel'], fr)).toEqual(['Pilote', 'Le plan']);
   });
+});
+
+it('drops a language tag in brackets too', () => {
+  expect(episodeTitle('(DE) - Null sechs neun', ['Skylines'], 1, fr)).toBe('Null sechs neun');
+});
+
+it('gives a resume card the numbers and a title of its own only', () => {
+  expect(episodeLine('La Casa de Papel', ['La casa de papel', 'La Casa de Papel'], 1, 3, fr)).toBe('S1 E3');
+  expect(episodeLine('FR| La casa de papel S02E03 Le braquage', ['La casa de papel'], 2, 3, fr)).toBe('S2 E3 · Le braquage');
+  expect(episodeLine('Pilot', [], -1, -1, fr)).toBe('Pilot');
 });

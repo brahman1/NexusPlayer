@@ -35,3 +35,7 @@ it('tells apart two versions that would read the same', () => {
   expect(versionLabels([de('Abonnement 1'), de('Abonnement 2')], 'fr')).toEqual(['Allemand · Abonnement 1', 'Allemand · Abonnement 2']);
   expect(versionLabels([de('A'), { language: 'de', quality: 'hd', sourceName: 'A' }], 'fr')).toEqual(['Allemand', 'Allemand · HD']);
 });
+
+it('names a Swedish version without the display names Hermes lacks', () => {
+  expect(versionLabel({ language: 'sv', quality: null, sourceName: '' }, 'fr')).toBe('Suédois');
+});

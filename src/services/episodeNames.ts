@@ -1,7 +1,7 @@
 type Translate = (fr: string, en: string) => string;
 
-// A provider's language tag in front of a name: `MU - `, `FR| `, `[VF] `.
-const TAG = /^\s*(?:\[[^\]]{1,12}\]|(?:[A-Z]{2}|MULTI|VF|VO|VOST|VOSTFR))\s*[-|:]?\s+/;
+// A provider's language tag in front of a name: `MU - `, `FR| `, `[VF] `, `(DE) - `.
+const TAG = /^\s*(?:\[[^\]]{1,12}\]|\([^)]{1,12}\)|(?:[A-Z]{2}|MULTI|VF|VO|VOST|VOSTFR))\s*[-|:]?\s+/;
 // Season and episode numbers written into the name: `S01E01`, `S1 E1`, `1x01`.
 const NUMBERS = /\bS\s?\d{1,2}\s?[-.]?\s?E\s?\d{1,3}\b|\b\d{1,2}x\d{1,3}\b/gi;
 const EDGES = /^[\s\-–—|:·.,]+|[\s\-–—|:·.,]+$/g;
@@ -19,6 +19,17 @@ export function episodeTitle(name: string, seriesNames: readonly (string | null 
   text = text.replace(NUMBERS, ' ').replace(/\s+[-–—|:·]\s*(?=[-–—|:·])/g, ' ').replace(EDGES, '').replace(/\s{2,}/g, ' ');
   if (text && !GENERIC.test(text)) return text;
   return episode > 0 ? tx(`Épisode ${episode}`, `Episode ${episode}`) : name.trim();
+}
+
+/**
+ * An episode on a card that does not show its numbers elsewhere: « S1 E3 · Le braquage », or « S1 E3 » alone
+ * when its name says nothing more than the series and the numbers.
+ */
+export function episodeLine(name: string, seriesNames: readonly (string | null | undefined)[], season: number, episode: number, tx: Translate) {
+  const numbers = season >= 0 && episode > 0 ? `S${season} E${episode}` : null;
+  const title = episodeTitle(name, seriesNames, episode, tx);
+  const own = title !== tx(`Épisode ${episode}`, `Episode ${episode}`) ? title : null;
+  return [numbers, own].filter(Boolean).join(' · ') || title;
 }
 
 /**

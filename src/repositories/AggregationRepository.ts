@@ -17,7 +17,8 @@ import { parseContentSearchIntent } from '../services/contentTaxonomy';
 import { perfMark } from '../services/perfMarkers';
 import { ensureCatalogIndexes, JOINED_TITLE_INDEX } from '../storage/catalogIndexes';
 import { NORMALIZE_PAYLOAD_FIELDS } from '../aggregation/normalize';
-import { getAppLanguage } from '../i18n';
+import { getAppLanguage, translate } from '../i18n';
+import { episodeLine } from '../services/episodeNames';
 import { preferences } from '../storage/preferences';
 import { buildProgrammeIndex, buildSearchIndex, facetTerm, joinedTitleKey, prefixRange, refreshSearchTerms, requiredSearchWords, SEARCH_FACETS, searchIndexReady, termRanges, titleKey } from './searchIndex';
 
@@ -1275,18 +1276,23 @@ export class AggregationRepository {
   }
   async continuing(limit = 16) {
     const db = await getDatabase();
-    return db.getAllAsync<{ mediaId: string; mediaKind: 'movie' | 'episode'; positionSeconds: number; durationSeconds: number; updatedAt: string; title: string; subtitle: string | null; imageUrl: string | null }>(`WITH progress AS(
+    type Row = { mediaId: string; mediaKind: 'movie' | 'episode'; positionSeconds: number; durationSeconds: number; updatedAt: string; title: string; subtitle: string | null; imageUrl: string | null;
+      season: number | null; episode: number | null; seriesRaw: string | null };
+    const rows = await db.getAllAsync<Row>(`WITH progress AS(
       SELECT s.legacy_id AS mediaId,CASE c.kind WHEN 'episode' THEN 'episode' ELSE 'movie' END AS mediaKind,
         u.position AS positionSeconds,u.duration AS durationSeconds,u.progress_updated_at AS updatedAt,
         COALESCE(parent.title,c.title) AS title,CASE c.kind WHEN 'episode' THEN c.title END AS subtitle,
-        COALESCE(m.poster_url,series.poster_url) AS imageUrl,
+        COALESCE(m.poster_url,series.poster_url) AS imageUrl,ep.season_number AS season,ep.episode_number AS episode,series.name AS seriesRaw,
         ROW_NUMBER() OVER(PARTITION BY COALESCE(c.parent_id,c.id) ORDER BY u.progress_updated_at DESC) AS series_rank
       FROM canonical_user_state u CROSS JOIN canonical_contents c ON c.id=u.canonical_id
       JOIN aggregation_sources s ON s.id=(SELECT pick.id FROM aggregation_sources pick WHERE pick.canonical_id=c.id AND pick.available=1 ORDER BY ${watchedCopy('pick')} DESC,pick.priority DESC,${inAppLanguage('pick')} DESC,pick.id LIMIT 1)
       LEFT JOIN canonical_contents parent ON parent.id=c.parent_id LEFT JOIN movies m ON c.kind='movie' AND m.id=s.legacy_id
       LEFT JOIN episodes ep ON c.kind='episode' AND ep.id=s.legacy_id LEFT JOIN series ON series.id=ep.series_id
       WHERE c.kind IN('movie','episode') AND ${catalogParental.allowed()?'1=1':'c.adult=0 AND COALESCE(parent.adult,0)=0'}
-    ) SELECT mediaId,mediaKind,positionSeconds,durationSeconds,updatedAt,title,subtitle,imageUrl FROM progress WHERE series_rank=1 AND positionSeconds IS NOT NULL AND durationSeconds>0 ORDER BY updatedAt DESC LIMIT ?`, limit);
+    ) SELECT mediaId,mediaKind,positionSeconds,durationSeconds,updatedAt,title,subtitle,imageUrl,season,episode,seriesRaw FROM progress WHERE series_rank=1 AND positionSeconds IS NOT NULL AND durationSeconds>0 ORDER BY updatedAt DESC LIMIT ?`, limit);
+    // An episode reads « S1 E3 · Le braquage », not the provider's name for it (`La Casa de Papel`, the series again).
+    return rows.map(({ season, episode, seriesRaw, ...row }) => row.mediaKind === 'episode' && row.subtitle
+      ? { ...row, subtitle: episodeLine(row.subtitle, [row.title, seriesRaw], season ?? -1, episode ?? -1, translate) } : row);
   }
   async category(action: 'rename' | 'merge' | 'hide' | 'create', id: string, value: string) {
     const db = await getDatabase();
