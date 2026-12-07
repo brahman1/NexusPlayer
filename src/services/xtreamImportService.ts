@@ -16,7 +16,8 @@ import { invalidateCatalogData } from './catalogInvalidation';
 import { perfMark } from './perfMarkers';
 import { sumXtreamSyncReport } from './xtreamSync';
 import { syncXtreamGuides } from './xtreamGuide';
-import { aggregationRepository, retainProviderPayload } from '../repositories/AggregationRepository';
+import { aggregationRepository, providerPayloadConflict, providerPayloadHead, serializeProviderPayload } from '../repositories/AggregationRepository';
+import { insertRows } from '../storage/preparedStatements';
 import { movieDetails, type MovieDetails } from '../repositories/movieDetails';
 
 type XtreamAccess = { endpoint: string; credentials: XtreamCredentials };
@@ -227,11 +228,13 @@ export async function syncXtreamSeriesEpisodes(seriesId: string) {
   // classification started below takes them in (a pass under way starts again to include them).
   await database.withExclusiveTransactionAsync(async (database) => {
     await database.runAsync('DELETE FROM episodes WHERE series_id = ?', seriesId);
-    for (const episode of episodes) {
+    // Multi-row writes: opening a long series no longer costs two native calls per episode.
+    await insertRows(database, 'INSERT INTO episodes (id, series_id, season_number, episode_number, name, display_name, sort_name, stream_url, duration_seconds)', episodes, (episode) => {
       const displayName = episodeDisplayName(episode.name, episode.season, episode.episode);
-      await database.runAsync(`INSERT INTO episodes (id, series_id, season_number, episode_number, name, display_name, sort_name, stream_url, duration_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, xtreamId('episode', `${seriesId}:${episode.id}`), seriesId, episode.season, episode.episode, episode.name, displayName, naturalSortKey(displayName), `xtream://series/${episode.id}.${episode.extension}`, episode.durationSeconds);
-      await retainProviderPayload(database, source.playlist_id, 'episode', xtreamId('episode', `${seriesId}:${episode.id}`), episode.rawPayload ?? episode);
-    }
+      return [xtreamId('episode', `${seriesId}:${episode.id}`), seriesId, episode.season, episode.episode, episode.name, displayName, naturalSortKey(displayName), `xtream://series/${episode.id}.${episode.extension}`, episode.durationSeconds];
+    });
+    await insertRows(database, providerPayloadHead, episodes, (episode) =>
+      [source.playlist_id, 'episode', xtreamId('episode', `${seriesId}:${episode.id}`), serializeProviderPayload(episode.rawPayload ?? episode)], providerPayloadConflict);
   });
   invalidateCatalogData();
   return episodes.length;

@@ -142,15 +142,10 @@ export function legacyCatalogVisibility(alias:string,kind:'movie'|'series'|'chan
 export const providerPayloadHead = 'INSERT INTO aggregation_payloads(playlist_id,kind,legacy_id,payload)';
 // An entry the provider sent again unchanged is left as it is: SQLite compares, no page is rewritten.
 export const providerPayloadConflict = 'ON CONFLICT(playlist_id,kind,legacy_id) DO UPDATE SET payload=excluded.payload WHERE aggregation_payloads.payload IS NOT excluded.payload';
-export const providerPayloadSql = `${providerPayloadHead} VALUES(?,?,?,?)
-    ${providerPayloadConflict}`;
 export function serializeProviderPayload(payload: unknown) {
   const value = JSON.stringify(payload);
   if (value.length > 128_000) throw new Error('Provider metadata record exceeds limit');
   return value;
-}
-export async function retainProviderPayload(db: DB, playlist: string, kind: string, id: string, payload: unknown) {
-  await db.runAsync(providerPayloadSql, playlist, kind, id, serializeProviderPayload(payload));
 }
 
 function parsePayload(value: string | null): Record<string, unknown> {

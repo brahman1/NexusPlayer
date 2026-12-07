@@ -5,7 +5,8 @@ import { stableId } from '../utils/ids';
 import type { ParsedM3uChannel } from '../services/m3uParser';
 import type { HttpValidators } from '../services/httpValidators';
 import { categoryDisplayName, categorySortKey, channelDisplayName, inferChannelMetadata, naturalSortKey } from '../services/channelPresentation';
-import { aggregationRepository, retainProviderPayload } from './AggregationRepository';
+import { aggregationRepository, providerPayloadConflict, providerPayloadHead, serializeProviderPayload } from './AggregationRepository';
+import { insertRows } from '../storage/preparedStatements';
 import { invalidateCatalogData } from '../services/catalogInvalidation';
 import {
   createPlaylistSyncReport,
@@ -62,62 +63,38 @@ async function insertChannels(
   database?: Awaited<ReturnType<typeof getDatabase>>,
 ) {
   database ??= await getDatabase();
-  const categoryStatement = await database.prepareAsync(
-    `INSERT INTO categories (id, playlist_id, name, display_name, sort_name, kind, position)
-     VALUES (?, ?, ?, ?, ?, 'live', ?)`,
-  );
-  const channelStatement = await database.prepareAsync(
-    `INSERT INTO channels (
+  // Three multi-row writes instead of two or three native calls per channel.
+  const categoryIds = new Map<string, string>();
+  const categories: (string | number)[][] = [];
+  // The playlist's own order: its line in the file.
+  const rows = channels.map((channel, index) => {
+    let categoryId = categoryIds.get(channel.groupTitle);
+    if (!categoryId) {
+      categoryId = stableId('category', `${playlistId}:${channel.groupTitle}`);
+      categoryIds.set(channel.groupTitle, categoryId);
+      categories.push([categoryId, playlistId, channel.groupTitle, categoryDisplayName(channel.groupTitle, 'live'),
+        categorySortKey(channel.groupTitle, 'live'), categoryIds.size - 1]);
+    }
+    const previous = preserved.get(channel.streamUrl);
+    const displayName = channelDisplayName(channel.name);
+    const metadata = inferChannelMetadata(channel.name, channel.groupTitle, channel.language, channel.country);
+    const id = stableId('channel', `${playlistId}:${channel.entryKey ?? channel.streamUrl}`);
+    return {
+      id, channel,
+      row: [id, playlistId, categoryId, channel.name, displayName, naturalSortKey(displayName), channel.streamUrl, channel.tvgId,
+        channel.tvgName, channel.logoUrl, metadata.language, metadata.country, previous?.isFavorite ? 1 : 0,
+        previous?.lastWatchedAt ?? null, index + 1],
+    };
+  });
+  await insertRows(database, `INSERT INTO categories (id, playlist_id, name, display_name, sort_name, kind, position)`, categories,
+    (row) => [...row.slice(0, 5), 'live', row[5]!]);
+  await insertRows(database, `INSERT INTO channels (
       id, playlist_id, category_id, name, display_name, sort_name, stream_url, tvg_id, tvg_name,
       logo_url, language, country, is_favorite, last_watched_at, provider_order
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  );
-
-  try {
-    const categoryIds = new Map<string, string>();
-    // The playlist's own order: its line in the file.
-    for (const [index, channel] of channels.entries()) {
-      let categoryId = categoryIds.get(channel.groupTitle);
-      if (!categoryId) {
-        categoryId = stableId('category', `${playlistId}:${channel.groupTitle}`);
-        categoryIds.set(channel.groupTitle, categoryId);
-        await categoryStatement.executeAsync(
-          categoryId,
-          playlistId,
-          channel.groupTitle,
-          categoryDisplayName(channel.groupTitle, 'live'),
-          categorySortKey(channel.groupTitle, 'live'),
-          categoryIds.size - 1,
-        );
-      }
-
-      const previous = preserved.get(channel.streamUrl);
-      const displayName = channelDisplayName(channel.name);
-      const metadata = inferChannelMetadata(channel.name, channel.groupTitle, channel.language, channel.country);
-      await channelStatement.executeAsync(
-        stableId('channel', `${playlistId}:${channel.entryKey ?? channel.streamUrl}`),
-        playlistId,
-        categoryId,
-        channel.name,
-        displayName,
-        naturalSortKey(displayName),
-        channel.streamUrl,
-        channel.tvgId,
-        channel.tvgName,
-        channel.logoUrl,
-        metadata.language,
-        metadata.country,
-        previous?.isFavorite ? 1 : 0,
-        previous?.lastWatchedAt ?? null,
-        index + 1,
-      );
-      await retainProviderPayload(database, playlistId, 'channel', stableId('channel', `${playlistId}:${channel.entryKey ?? channel.streamUrl}`),
-        { ...channel.attributes, rawLine: channel.rawLine, original: channel });
-    }
-  } finally {
-    await categoryStatement.finalizeAsync();
-    await channelStatement.finalizeAsync();
-  }
+    )`, rows, (item) => item.row);
+  await insertRows(database, providerPayloadHead, rows, ({ id, channel }) =>
+    [playlistId, 'channel', id, serializeProviderPayload({ ...channel.attributes, rawLine: channel.rawLine, original: channel })],
+  providerPayloadConflict);
 }
 
 function mapExisting(row: ExistingChannelRow): ExistingChannelSnapshot {
