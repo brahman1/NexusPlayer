@@ -7,6 +7,7 @@ import { CHANNEL_DIRECTORY_VERSION, lookupChannel, correctionKey } from '../serv
 import type { CanonicalContent, MatchDecision, NormalizedContent, RawContent, UserOverride } from '../aggregation/models';
 import { invalidateCatalogData } from '../services/catalogInvalidation';
 import { backgroundTurn, foregroundWork } from '../services/foregroundWork';
+import { catalogOrganizing } from '../services/catalogOrganizing';
 import { catalogParental } from '../storage/catalogParental';
 import { enrichMetadata, metadataRequestCount } from '../storage/metadataAccess';
 import type { EnrichmentResult } from '../aggregation/enrichment';
@@ -618,6 +619,7 @@ export class AggregationRepository {
   }
   async ensure(): Promise<AggregationMetrics> {
     if (pending) { again = true; return pending; }
+    catalogOrganizing.set(true);
     pending = (async () => {
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
@@ -640,6 +642,7 @@ export class AggregationRepository {
       pending = null;
       // A pass with nothing new to take in returns at once.
       if (again) { again = false; void this.ensure().catch(() => undefined); }
+      else catalogOrganizing.set(false);
     });
     return pending;
   }

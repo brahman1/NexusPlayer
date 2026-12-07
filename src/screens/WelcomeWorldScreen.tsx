@@ -10,6 +10,7 @@ import { LiveCatalogRepository } from '../repositories/LiveCatalogRepository';
 import { localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
 import { allContentThemes, contentThemeLabel } from '../services/contentTaxonomy';
 import { describeImportActivity, useImportActivity } from '../services/importActivity';
+import { useCatalogOrganizing } from '../services/catalogOrganizing';
 import { experience } from '../storage/experience';
 import { colors, spacing, typography } from '../theme/tokens';
 
@@ -34,6 +35,7 @@ export function WelcomeWorldScreen() {
   const { language, tx } = useI18n();
   const router = useRouter();
   const activity = useImportActivity();
+  const organizing = useCatalogOrganizing();
   const [step, setStep] = useState(0);
   const [choices] = useState(experience.get);
   const [languages, setLanguages] = useState(() => choices.liveLanguages.length ? choices.liveLanguages : [language]);
@@ -52,11 +54,18 @@ export function WelcomeWorldScreen() {
     return () => { active = false; };
   }, []);
 
-  const finish = () => {
-    experience.set({ liveLanguages: languages, countries, themes, completed: true });
+  const finish = (chosenThemes = themes) => {
+    experience.set({ liveLanguages: languages, countries, themes: chosenThemes, completed: true });
     router.replace('/(tabs)');
   };
   const next = () => (step < 2 ? setStep(step + 1) : finish());
+  // « Passer » leaves this question unanswered: what it suggested is not kept.
+  const skip = () => {
+    if (step === 0) setLanguages([]);
+    if (step === 1) setCountries([]);
+    if (step < 2) setStep(step + 1);
+    else finish([]);
+  };
   const count = (value: number) => value ? ` · ${value.toLocaleString(language === 'en' ? 'en-GB' : 'fr-FR')}` : '';
   const pages = [
     {
@@ -73,7 +82,8 @@ export function WelcomeWorldScreen() {
     },
   ];
   const page = pages[step]!;
-  const importing = describeImportActivity(activity, language, tx);
+  // Once films and series are imported, they are still being ranked: said too, rather than nothing.
+  const importing = describeImportActivity(activity, language, tx) ?? (organizing ? tx('Films et séries en cours de classement…', 'Sorting movies and series…') : null);
   return <Screen>
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.eyebrow}>{tx(`MON UNIVERS · ${step + 1}/3`, `MY WORLD · ${step + 1}/3`)}</Text>
@@ -83,7 +93,7 @@ export function WelcomeWorldScreen() {
       {page.chips.length === 0 && <Text style={styles.subtitle}>{tx('Chargement des chaînes…', 'Loading channels…')}</Text>}
       <View style={styles.actions}>
         <ActionButton key={step} autoFocus icon={step < 2 ? 'arrow-forward' : 'play'} label={step < 2 ? tx('Continuer', 'Continue') : tx('Commencer à regarder', 'Start watching')} onPress={next} />
-        <ActionButton variant="secondary" label={step < 2 ? tx('Passer', 'Skip') : tx('Passer et commencer', 'Skip and start')} onPress={next} />
+        <ActionButton variant="secondary" label={step < 2 ? tx('Passer cette question', 'Skip this question') : tx('Commencer sans centres d’intérêt', 'Start without interests')} onPress={skip} />
       </View>
       {importing && <Text accessibilityLiveRegion="polite" style={styles.importing}>{importing}</Text>}
     </ScrollView>
