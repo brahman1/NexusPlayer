@@ -25,6 +25,7 @@ export const experience = {
       audioLanguages: strings(value.audioLanguages, ['original']), subtitleLanguage: typeof value.subtitleLanguage === 'string' ? value.subtitleLanguage : 'off',
       countries: preferences.getPreferredCountries(), themes: preferences.getPreferredThemes(),
       dataMode: value.dataMode === 'saver' || value.dataMode === 'best' ? value.dataMode : 'auto',
+      guideOnMobileData: value.guideOnMobileData === true,
       learnFromHistory: value.learnFromHistory !== false, completed: value.completed === true,
     };
   },

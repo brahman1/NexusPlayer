@@ -16,6 +16,7 @@ import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { catalogParental } from '../storage/catalogParental';
 import { finishSourceRemovals } from '../repositories/sourceRemoval';
 import { syncXtreamGuides } from '../services/xtreamGuide';
+import { onGuideNetwork } from '../services/guideNetwork';
 import { checkXtreamSubscriptions } from '../services/xtreamImportService';
 import { vodEnrichment } from '../services/vodEnrichment';
 
@@ -65,6 +66,8 @@ export function AppBootstrap({ children }: PropsWithChildren) {
       vodEnrichment.start();
     });
     const unsubscribe = subscribeCatalogInvalidation(() => { void aggregationRepository.ensure().catch(() => undefined); });
+    // A guide held back on mobile data is downloaded once the phone is back on Wi-Fi.
+    const stopNetwork = onGuideNetwork(() => void syncXtreamGuides().catch(() => undefined));
     const appStateSubscription: NativeEventSubscription = AppState.addEventListener(
       'change',
       (nextState) => {
@@ -76,7 +79,7 @@ export function AppBootstrap({ children }: PropsWithChildren) {
         else if (nextState === 'background') catalogParental.lock();
       },
     );
-    return () => { unsubscribe(); appStateSubscription.remove(); };
+    return () => { unsubscribe(); stopNetwork(); appStateSubscription.remove(); };
   }, [status]);
 
   const retry = async () => {

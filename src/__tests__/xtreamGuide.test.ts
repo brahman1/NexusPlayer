@@ -3,6 +3,7 @@ import { createXmltvStream, parseXmltv } from '../services/xmltvParser';
 import { syncXtreamGuide, syncXtreamGuides } from '../services/xtreamGuide';
 import { guideLoading, subscribeGuideUpdates } from '../services/guideUpdates';
 import { fetch as streamingFetch } from 'expo/fetch';
+import NetInfo from '@react-native-community/netinfo';
 import { EpgRepository } from '../repositories/EpgRepository';
 import * as searchIndex from '../repositories/searchIndex';
 import { catalogOrganizing } from '../services/catalogOrganizing';
@@ -104,6 +105,17 @@ describe('the guide of an Xtream source', () => {
     unsubscribe();
     // One batch here: heard once when written, once at the end.
     expect(heard).toBe(2);
+  });
+
+  it('waits for Wi-Fi on a phone on mobile data', async () => {
+    jest.mocked(streamingFetch).mockClear();
+    jest.mocked(streamingFetch).mockImplementation(respond(guide(programme('TF1.fr', now, 'Journal'))) as never);
+    jest.mocked(NetInfo.fetch).mockResolvedValueOnce({ type: 'cellular', isConnected: true, details: { isConnectionExpensive: true } } as never);
+    await syncXtreamGuides();
+    expect(streamingFetch).not.toHaveBeenCalled();
+    // Back on Wi-Fi: downloaded.
+    await syncXtreamGuides();
+    expect(streamingFetch).toHaveBeenCalled();
   });
 
   it('tries a failed guide again when asked, five minutes after the failure at the earliest', async () => {

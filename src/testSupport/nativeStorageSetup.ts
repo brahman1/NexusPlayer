@@ -26,6 +26,11 @@ jest.mock('react-native-mmkv', () => {
     },
   };
 });
+// The connection: Wi-Fi unless a test says otherwise (the library's own mock is a metered 3G phone).
+jest.mock('@react-native-community/netinfo', () => {
+  const wifi = { type: 'wifi', isConnected: true, isInternetReachable: true, details: { isConnectionExpensive: false } };
+  return { __esModule: true, default: { fetch: jest.fn(async () => wifi), addEventListener: jest.fn(() => jest.fn()) }, useNetInfo: jest.fn(() => wifi) };
+});
 // Files live in memory: the saved channel catalog is written and read back like on a device.
 jest.mock('expo-file-system', () => {
   const files = new Map<string, string>();

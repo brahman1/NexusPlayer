@@ -5,6 +5,8 @@ import { countrySpeaks, LAST_NATIONAL_PLACE, nationalPlace } from './nationalCha
 export type ViewingPreferences = {
   liveLanguages: string[]; audioLanguages: string[]; subtitleLanguage: string;
   countries: string[]; themes: string[]; dataMode: 'auto' | 'saver' | 'best';
+  /** On a phone, the provider's guide is downloaded on mobile data too (Wi-Fi only otherwise). */
+  guideOnMobileData: boolean;
   learnFromHistory: boolean; completed: boolean;
 };
 export type ViewingSignal = {

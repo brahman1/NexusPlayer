@@ -7,6 +7,7 @@ import { stableId } from '../utils/ids';
 import { translate } from '../i18n';
 import type { XtreamCredentials } from '../types/domain';
 import { catalogOrganizing } from './catalogOrganizing';
+import { guideNetworkAllowed } from './guideNetwork';
 import { backgroundTurn } from './foregroundWork';
 import { notifyGuideUpdated, setGuideLoading } from './guideUpdates';
 import { withHttpResponse } from './httpRequest';
@@ -76,6 +77,8 @@ export function syncXtreamGuides({ retryFailed = false } = {}): Promise<void> {
         guidesRequested = false;
         const retry = guidesRetry;
         guidesRetry = false;
+        // On mobile data, a phone waits for Wi-Fi (`onGuideNetwork` asks again then).
+        if (!await guideNetworkAllowed()) break;
         const database = await getDatabase();
         const now = Date.now();
         // A failure is recorded to expire an hour after its attempt: five minutes after it, it expires in less than 55.

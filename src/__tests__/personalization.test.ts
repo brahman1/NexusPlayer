@@ -2,7 +2,7 @@ import { buildLiveCatalog, bestLiveVariant, filterLiveCatalog, type LiveRecord }
 import { daysAtThisHour, localGreeting, rankLiveStations, recordViewing, recommendationLabel, routineStations, type ViewingHistory, type ViewingPreferences } from '../services/personalization';
 
 const row = (id: string, name: string, categoryName: string): LiveRecord => ({ id, name, categoryName, playlistId: 's', sourceName: '', tvgId: null, tvgName: null, country: null, language: null, logoUrl: null, isFavorite: false, lastWatchedAt: null });
-const choices: ViewingPreferences = { liveLanguages: ['ar'], audioLanguages: ['en'], subtitleLanguage: 'fr', countries: ['FR'], themes: ['sports'], dataMode: 'auto', learnFromHistory: true, completed: true };
+const choices: ViewingPreferences = { liveLanguages: ['ar'], audioLanguages: ['en'], subtitleLanguage: 'fr', countries: ['FR'], themes: ['sports'], dataMode: 'auto', guideOnMobileData: false, learnFromHistory: true, completed: true };
 
 it('prioritizes Arabic sports over the connection-region style of ranking, without hiding any channel', () => {
   const stations = buildLiveCatalog([row('fr', 'TF1 HD', 'FR | GENERAL'), row('ar', 'beIN SPORTS 1 AR HD', 'AR | SPORT'), row('dz', 'ENNAHAR TV HD', 'DZ')]);
