@@ -385,13 +385,15 @@ Catalogue réel rejoué par `node scripts/fake-xtream-server.cjs .tmp-tests/real
 
 Source réelle de 44 897 chaînes, 132 818 films et 28 746 séries, sur émulateur Android TV. Les durées viennent des jalons `perf:import:refresh-*` de `refreshXtreamPlaylist`.
 
-| Étape | Avant (`449708a`) | Lignes par lots (`5fe369f`) |
-|---|---|---|
-| Téléchargement des listes | environ 90 s | 85 s |
-| Épisodes relus | environ 20 s | 4 s (1 série) |
-| Enregistrement du catalogue | environ 365 s | **153 s** |
-| Total | 8 min 07 | **4 min 01** |
-| Résultat | +12, 56 modifiés, 207 612 inchangés | +10, 46 modifiés, 207 634 inchangés |
+| Étape | Avant (`449708a`) | Lignes par lots (`5fe369f`) | Lignes changées seules (`c1f9c05`) |
+|---|---|---|---|
+| Téléchargement des listes | environ 90 s | 85 s | 84 s, puis 95 s |
+| Épisodes relus | environ 20 s | 4 s (1 série) | 4 s, puis 3 s |
+| Enregistrement du catalogue | environ 365 s | 153 s | **81 s** au premier passage, **65 s** ensuite |
+| Total | 8 min 07 | 4 min 01 | **2 min 49**, puis **2 min 44** |
+| Résultat | +12, 56 modifiés, 207 612 inchangés | +10, 46 modifiés, 207 634 inchangés | +0, 90 modifiés, puis +0, 10 modifiés |
+
+Le premier passage après la mise à jour réécrit les lignes dont une colonne dérivée suivait une règle plus ancienne. Le téléchargement chez le fournisseur est maintenant la plus longue étape.
 
 Les durées « avant » viennent d'un relevé de la bannière toutes les 15 s, à 15 s près. Avant les lots, l'actualisation écrivait chaque titre et son entrée fournisseur ligne par ligne, soit environ 400 000 appels natifs.
 
@@ -403,4 +405,10 @@ Les durées « avant » viennent d'un relevé de la bannière toutes les 15 s, �
 - moitié : relecture de l'existant et comparaison ;
 - moitié : réécriture des lignes, dont films 1,3 s, entrées fournisseur 0,6 s et chaînes 0,5 s.
 
-Presque toutes les lignes réécrites sont inchangées. **Prochain levier :** n'écrire que les lignes ajoutées ou modifiées. Cela demande une empreinte des entrées fournisseur, dont certains champs (comme `num` ou `is_adult`) ne sont pas dans la signature. op-sqlite n'apporterait presque rien ici, puisqu'il ne reste qu'environ 300 appels.
+Presque toutes les lignes réécrites étaient inchangées.
+
+**Lignes changées seules (`c1f9c05`) :**
+- Chaque ligne est comparée sur toutes les colonnes écrites. Les entrées fournisseur partent entières, mais SQLite n'écrit que celles qui diffèrent.
+- Une empreinte calculée en JavaScript a été essayée puis écartée : sur PC, l'actualisation passait de 5,3 s à 7,3 s, et l'import de 1,9 s à 3,8 s.
+- Banc au quart du volume : actualisation de 5,2 s à 2,5 s, et de 286 à 94 appels.
+- op-sqlite n'apporterait presque rien ici.
