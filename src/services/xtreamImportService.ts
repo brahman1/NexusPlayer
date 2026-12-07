@@ -103,7 +103,10 @@ export async function importXtream(name: string, serverUrl: string, credentials:
   return { playlistId, ...counts };
 }
 
-export async function refreshXtreamPlaylist(playlist: Playlist) {
+/** Where a refresh stands: the lists downloaded, the series read again one by one, then the catalog saved. */
+export type RefreshStep = { stage: 'download' } | { stage: 'episodes'; done: number; total: number } | { stage: 'saving' };
+
+export async function refreshXtreamPlaylist(playlist: Playlist, onStep?: (step: RefreshStep) => void) {
   await aggregationRepository.ensure();
   if (playlist.sourceKind !== 'xtream' || !playlist.endpoint) throw new Error(translate('Cette source Xtream ne peut pas être actualisée.', 'This Xtream source cannot be refreshed.'));
   const credentials = await loadCredentials(playlist.id);
@@ -111,11 +114,15 @@ export async function refreshXtreamPlaylist(playlist: Playlist) {
   const database = await getDatabase();
   await database.runAsync(`UPDATE playlists SET sync_status = 'syncing', last_error = NULL WHERE id = ?`, playlist.id);
   try {
+    onStep?.({ stage: 'download' });
     const catalog = await fetchXtreamCatalog(playlist.endpoint, credentials, (status) => subscriptions.set(playlist.id, status));
     const episodeCatalogs = new Map<string, Awaited<ReturnType<typeof fetchXtreamSeriesEpisodes>>>();
-    for (const item of await seriesToReadAgain(playlist.id, catalog)) {
+    const again = await seriesToReadAgain(playlist.id, catalog);
+    for (const [done, item] of again.entries()) {
+      onStep?.({ stage: 'episodes', done, total: again.length });
       episodeCatalogs.set(item.id, await fetchXtreamSeriesEpisodes(playlist.endpoint, credentials, item.externalId));
     }
+    onStep?.({ stage: 'saving' });
     const result = await syncXtreamCatalog(playlist.id, catalog, episodeCatalogs);
     invalidateCatalogData();
     return result;

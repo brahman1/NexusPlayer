@@ -14,6 +14,7 @@ import type { Playlist } from '../types/domain';
 import { endpointForDisplay } from '../utils/endpoint';
 import { refreshXtreamPlaylist, removeXtreamCredentials } from '../services/xtreamImportService';
 import { sumXtreamSyncReport } from '../services/xtreamSync';
+import { refreshStepText } from '../services/importActivity';
 import { useI18n } from '../i18n';
 import { describeSourceError } from '../services/sourceError';
 import { describeSubscription } from '../services/subscriptionStatus';
@@ -91,7 +92,8 @@ export function LibraryScreen() {
     setNotice(tx(`Actualisation de « ${playlist.name} »…`, `Refreshing "${playlist.name}"…`));
     try {
       if (playlist.sourceKind === 'xtream') {
-        const report = sumXtreamSyncReport(await refreshXtreamPlaylist(playlist));
+        // A refresh of a large source takes minutes: the banner says which step it is at.
+        const report = sumXtreamSyncReport(await refreshXtreamPlaylist(playlist, (step) => setNotice(refreshStepText(playlist.name, step, tx))));
         setNotice(tx(`Xtream synchronisé : +${report.added}, ${report.modified} modifiés, ${report.removed} supprimés, ${report.unchanged} inchangés.`, `Xtream synced: +${report.added}, ${report.modified} modified, ${report.removed} removed, ${report.unchanged} unchanged.`));
         await load();
         return;

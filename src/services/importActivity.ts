@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { XtreamImportProgress } from './xtreamImportService';
+import type { RefreshStep, XtreamImportProgress } from './xtreamImportService';
 
 /**
  * The import running in the background, if any: the viewer leaves the add screen as soon as live TV is
@@ -46,4 +46,12 @@ export function describeImportActivity(progress: XtreamImportProgress | null, la
     case 'series': return tx(`${channels} chaînes et ${count(progress.movies)} films prêts · séries en cours d’ajout…`, `${channels} channels and ${count(progress.movies)} movies ready · adding series…`);
     default: return null;
   }
+}
+
+/** What the Sources screen says while a source is refreshed: « Actualisation de « X » : séries relues 12 / 40… ». */
+export function refreshStepText(name: string, step: RefreshStep, tx: (fr: string, en: string) => string) {
+  const what = step.stage === 'download' ? tx('téléchargement des listes', 'downloading the lists')
+    : step.stage === 'episodes' ? tx(`séries relues ${step.done} / ${step.total}`, `series read again ${step.done} / ${step.total}`)
+    : tx('enregistrement du catalogue', 'saving the catalog');
+  return tx(`Actualisation de « ${name} » : ${what}…`, `Refreshing "${name}": ${what}…`);
 }
