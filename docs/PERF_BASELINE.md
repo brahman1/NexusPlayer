@@ -526,3 +526,12 @@ Les chiffres « avant » de la file et des validations viennent d'une mesure ins
 - recherche des candidats : 25 s.
 
 Le catalogue allégé (P1) réduirait la lecture et l'écriture des sources (JSON brut de 2 Ko par copie).
+
+### Banc sans boîtier de référence (2026-12-08)
+
+Aucun boîtier n'est acheté. Deux outils les remplacent :
+
+- **Émulateur bridé.** `bash scripts/device-bench/create-low-end-avd.sh` crée `NexusPlayer_TV_LowEnd` : 1 Go de mémoire et 2 cœurs, comme un Fire TV Stick Lite. Il reproduit le manque de mémoire, pas la lenteur du processeur : un cœur x86 de PC reste plusieurs fois plus rapide qu'un Cortex-A53. Ses temps sont donc un minimum.
+- **Mesures répétées.** `python scripts/device-bench/measure-first-import.py --runs 3` refait le premier import et donne la médiane de chaque étape. Il demande le faux serveur (`node scripts/fake-xtream-server.cjs <catalogue> 8099`) et refuse tout appareil qui n'est pas l'émulateur de banc nommé, car il efface les données de l'app.
+
+**Contrôle avant commit :** `npm run validate` (types, lint, tests, banc d'import). Le banc vérifie aussi la taille de la base une fois classée : **298,9 Mo à l'échelle 0,25**, plafond à 345 Mo (+15 %). Le catalogue allégé devra la faire baisser. `npm run verify:aggregation` compare le classement à celui du dernier commit.

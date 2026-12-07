@@ -25,8 +25,9 @@ jobs:
       - run: node scripts/verify-sync.cjs
       - run: node scripts/verify-native-config.cjs
       - run: npm run verify:routing
-      # Import regression gate: deterministic JS->SQLite call count (+15% over docs/PERF_BASELINE.md).
-      - run: node scripts/bench-import.cjs 0.25 --max-calls 8000 --max-refresh-calls 300
+      # Import regression gate: deterministic JS->SQLite call count (+15% over docs/PERF_BASELINE.md)
+      # and database size once classified (+15% over 298.9 MB at this scale).
+      - run: npm run bench:gate
       - run: npx expo install --check
   bundles:
     runs-on: ubuntu-latest

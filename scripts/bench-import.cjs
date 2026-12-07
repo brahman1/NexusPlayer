@@ -3,6 +3,7 @@
 // --max-calls is the CI gate: SQLite call counts are deterministic, wall time is not.
 // The refresh stage replays the same list the next day (a few renamed, removed and new titles):
 // --max-refresh-calls gates its SQLite calls apart from the import's.
+// --max-db-mb gates the size of the database once imported and classified (its pages, as on a device).
 // scale=1 reproduces the reference volume: 44,167 live / 131,030 movies / 28,335 series.
 // The native cost on devices is dominated by JS<->SQLite calls, so they are counted per stage.
 const { DatabaseSync } = require('node:sqlite');
@@ -13,12 +14,13 @@ const ts = require('typescript');
 
 const args = process.argv.slice(2);
 const option = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null;
-const optionValues = new Set(['--json', '--max-ms', '--max-calls', '--max-refresh-calls'].map(option).filter(Boolean));
+const optionValues = new Set(['--json', '--max-ms', '--max-calls', '--max-refresh-calls', '--max-db-mb'].map(option).filter(Boolean));
 const scale = Number(args.find(a => /^[\d.]+$/.test(a) && !optionValues.has(a)) ?? 1);
 const jsonOut = option('--json');
 const maxMs = option('--max-ms') ? Number(option('--max-ms')) : null;
 const maxCalls = option('--max-calls') ? Number(option('--max-calls')) : null;
 const maxRefreshCalls = option('--max-refresh-calls') ? Number(option('--max-refresh-calls')) : null;
+const maxDbMb = option('--max-db-mb') ? Number(option('--max-db-mb')) : null;
 const root = path.resolve(__dirname, '..');
 
 const db = new DatabaseSync(':memory:');
@@ -109,6 +111,7 @@ const { catalog } = require('./synthetic-xtream-catalog.cjs');
     rows: { channels: count('channels'), movies: count('movies'), series: count('series'), categories: count('categories') },
     stages, totalMs: (stages.importMs ?? 0) + (stages.aggregationMs ?? 0), totalCalls: importCalls, refreshCalls, refresh,
     importResult: result, aggregation, heapMb: Math.round(process.memoryUsage().heapUsed / 1048576),
+    dbMb: Math.round(db.prepare('PRAGMA page_count').get().page_count * db.prepare('PRAGMA page_size').get().page_size / 104857.6) / 10,
     foreignKeyErrors: db.prepare('PRAGMA foreign_key_check').all().length,
   };
   console.log(JSON.stringify(report, null, 2));
@@ -116,6 +119,7 @@ const { catalog } = require('./synthetic-xtream-catalog.cjs');
   if (report.foreignKeyErrors) process.exitCode = 1;
   if (maxMs && report.totalMs > maxMs) { console.error(`Regression: ${report.totalMs} ms > ${maxMs} ms`); process.exitCode = 1; }
   if (maxCalls && report.totalCalls > maxCalls) { console.error(`Regression: ${report.totalCalls} SQLite calls > ${maxCalls}`); process.exitCode = 1; }
+  if (maxDbMb && report.dbMb > maxDbMb) { console.error(`Regression: database of ${report.dbMb} MB > ${maxDbMb} MB`); process.exitCode = 1; }
   if (maxRefreshCalls && report.refreshCalls > maxRefreshCalls) { console.error(`Regression: ${report.refreshCalls} refresh SQLite calls > ${maxRefreshCalls}`); process.exitCode = 1; }
   db.close();
 })().catch(error => { console.error(error); process.exitCode = 1; });

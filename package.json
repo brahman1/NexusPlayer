@@ -78,6 +78,9 @@
     "verify:sync": "node scripts/verify-sync.cjs",
     "verify:native": "node scripts/verify-native-config.cjs",
     "bench:import": "node scripts/bench-import.cjs",
+    "bench:gate": "node scripts/bench-import.cjs 0.25 --max-calls 8000 --max-refresh-calls 300 --max-db-mb 345",
+    "verify:aggregation": "node scripts/verify-aggregation-equivalence.cjs",
+    "validate": "npm run typecheck && npm run lint && npm test && npm run bench:gate",
     "doctor": "npx expo-doctor"
   },
   "expo": {
