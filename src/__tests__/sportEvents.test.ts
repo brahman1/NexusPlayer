@@ -46,6 +46,23 @@ describe('sport event names', () => {
     expect(matchSides('Le journal')).toEqual([]);
   });
 
+  it("wants two sides, or an individual sport's competition, before calling a title a match", () => {
+    // A programme about a competition, a numbered show: no match.
+    expect(isMatchTitle('La Premier League sur Canal+')).toBe(false);
+    expect(isMatchTitle('RedZone - Week 14')).toBe(false);
+    expect(isMatchTitle('Ligue 1 : Journée 14')).toBe(false);
+    expect(isMatchTitle('Le Grand Talk - Le meilleur de la semaine en football européen')).toBe(false);
+    // Two sides, written with `/` too; a long side only with `vs`.
+    expect(isMatchTitle('Ligue 1 : Lens / Monaco')).toBe(true);
+    expect(isMatchTitle('Premier League : Arsenal - Chelsea')).toBe(true);
+    expect(isMatchTitle('Paris Saint-Germain vs Olympique de Marseille')).toBe(true);
+    // Racing, fights and tennis sessions have no two sides.
+    expect(isMatchTitle('Formule 1 : Grand Prix d’Abu Dhabi')).toBe(true);
+    expect(isMatchTitle('UFC 310')).toBe(true);
+    expect(isMatchTitle('Image du jour : Formule 1')).toBe(false);
+    expect(isMatchTitle('Formule 1 : la saison 2026 en revue')).toBe(false);
+  });
+
   it('says whether an event is live, coming or over', () => {
     const at = (offset: number, exact = true) => ({ title: 'A - B', competition: null, status: null, at: now + offset, exact, channel: null });
     expect(sportTiming(at(-HOUR), now)).toBe('live');
@@ -91,6 +108,14 @@ describe('matches tonight', () => {
     expect(tonightMatches(events, [], new Map(), now, ['FR'])[0]).toMatchObject({ title: 'PSG vs. OM', detail: 'Ligue 1 · SOCCER PPV 22', startsAt: Date.parse('2026-12-06T18:45:00Z') });
     // Without countries chosen, every country's events.
     expect(tonightMatches(events, [], new Map(), now, []).map((match) => match.station.id)).toEqual(['es1', 'ppv22', 'ppv23']);
+  });
+
+  it('leaves out an event channel whose title is not a match', () => {
+    const show = sportEventStations([station('ppv40', 'Live | RedZone - Week 14 | NFL | 2026-12-06 | 18:00 (GMT) | 8K EXCLUSIVE | FR: NFL PPV 40'),
+      station('ppv41', 'Live | Lens / Monaco | Ligue 1 | 2026-12-06 | 18:30 (GMT) | 8K EXCLUSIVE | FR: SOCCER PPV 41')], now);
+    expect(tonightMatches(show, [], new Map(), now, ['FR']).map((match) => match.station.id)).toEqual(['ppv41']);
+    const guide = new Map([['bein', [{ title: 'La Premier League sur Canal+', description: null, startsAt: iso(now - HOUR), endsAt: iso(now + HOUR) }]]]);
+    expect(tonightMatches([], [bein], guide, now, ['FR'])).toEqual([]);
   });
 
   it('leaves out an event said live without a time: the word may date from the last synchronization', () => {

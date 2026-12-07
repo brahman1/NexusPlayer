@@ -5,7 +5,10 @@ import type { LiveStation } from './liveCatalog';
 export type LiveTile = { station: LiveStation; /** Usually watched at this time of day. */ routine?: boolean } & StationGuide;
 
 export type HomeLiveRows = {
-  /** The channels usually watched at this hour first, then favorites, then what the guide says is on air, then the rest. */
+  /**
+   * The channels usually watched at this hour first, then favorites, then what the guide says is on air. The
+   * channels without a programme come only when there is no guide at all: a row of blank cards says nothing.
+   */
   onNow: LiveTile[];
   /** Sports channels, those with a programme on air first. */
   sport: LiveTile[];
@@ -17,6 +20,14 @@ export type HomeLiveRows = {
 
 const ROW = 18;
 const NONE: ReadonlySet<string> = new Set();
+/**
+ * One card per channel name: a provider files the same France 2 in five folders, and a row of five
+ * France 2 shows one channel. The first copy, the best ranked, stands for the others.
+ */
+const oncePerName = (items: LiveTile[]) => {
+  const seen = new Set<string>();
+  return items.filter(({ station }) => { const name = station.name.trim().toLowerCase(); return !seen.has(name) && Boolean(seen.add(name)); });
+};
 
 /**
  * Builds the live rows of the home screen from stations already ranked for the user (favorites,
@@ -31,9 +42,10 @@ export function homeLiveRows(ranked: LiveStation[], guide: ReadonlyMap<string, S
   const favorites = tiles.filter((item) => item.station.isFavorite);
   const rest = tiles.filter((item) => !item.station.isFavorite);
   const usual = (item: LiveTile) => item.routine === true;
-  const onNow = [...tiles.filter(usual), ...favorites.filter((item) => !usual(item)), ...rest.filter((item) => !usual(item) && onAir(item)), ...rest.filter((item) => !usual(item) && !onAir(item))].slice(0, size);
+  const blank = guide.size ? [] : rest.filter((item) => !usual(item));
+  const onNow = oncePerName([...tiles.filter(usual), ...favorites.filter((item) => !usual(item)), ...rest.filter((item) => !usual(item) && onAir(item)), ...blank]).slice(0, size);
   const sports = tiles.filter((item) => item.station.theme === 'sports');
-  const sport = [...sports.filter(onAir), ...sports.filter((item) => !onAir(item))].slice(0, size);
+  const sport = oncePerName([...sports.filter(onAir), ...sports.filter((item) => !onAir(item))]).slice(0, size);
   const watched = rest.filter((item) => item.station.lastWatchedAt)
     .sort((a, b) => (b.station.lastWatchedAt ?? '').localeCompare(a.station.lastWatchedAt ?? ''));
   const mine = [...favorites, ...watched].slice(0, size);

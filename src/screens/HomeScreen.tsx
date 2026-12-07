@@ -18,7 +18,7 @@ import { useI18n } from '../i18n';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { homeSnapshotKey, LiveCatalogRepository, staleLiveCatalog, type LiveCatalog } from '../repositories/LiveCatalogRepository';
 import { homeSnapshot } from '../storage/homeSnapshot';
-import { guideBetween, guideNowNext, type GuideSlot, type StationGuide } from '../repositories/LiveProgrammeRepository';
+import { guideBetween, guideOnAir, type GuideSlot, type StationGuide } from '../repositories/LiveProgrammeRepository';
 import { recommendationRepository } from '../repositories/RecommendationRepository';
 import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
 import { type ContinueWatchingItem, WatchProgressRepository } from '../repositories/WatchProgressRepository';
@@ -144,7 +144,7 @@ export function HomeScreen() {
     };
     const refresh = () => {
       const at = new Date();
-      void guideNowNext(stations, at).then((found) => { if (active) { setGuide(found); setClock(at.getTime()); } }).catch(() => undefined);
+      void guideOnAir(stations, at).then((found) => { if (active) { setGuide(found); setClock(at.getTime()); } }).catch(() => undefined);
       void guideBetween(sports, at, new Date(at.getTime() + MATCH_HOURS * 3_600_000)).then((found) => { schedule = found; showEvents(); }).catch(() => undefined);
     };
     // Read between frames after the rows are shown: the home answers the remote meanwhile.

@@ -73,12 +73,21 @@ const YEAR_FIRST_TIME = /\b(\d{4})-(\d{2})-(\d{2})\s*\|\s*(\d{1,2}):(\d{2})\s*\(
 const AT_TIME = /\s@\s*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\w*\s+(\d{1,2})\s+(\d{1,2}):(\d{2})\s*([AP]M)?\s*:(.*)$/i;
 const STAMP = /\((\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})(?::\d{2})?\)/;
 const REPLAY_DATE = /\s(\d{1,2})[./](\d{1,2})(?:[./](\d{4}|\d{2}))?\s*$/;
-/** Separators of two sides: `A vs B`, `A v B`, `A - B`, `A @ B`, `A at B`. */
-const SIDES = /\S\s+(?:VS\.?|V\.?|-|–|—|@|AT)\s+\S/i;
 /** Parts of a `|` name that are not the event: quality and offer tags, `all`, the provider's slot number (`US (ESPN+ 001)`). */
 const TAG = /^(?:ALL|\d+K)$|\bEXCLUSIVE\b|^(?:[A-Z]{2}\s*)?(?:\([^)]*\)\s*)+\d*$/i;
 
-const SIDE_SPLIT = /\s+(?:VS\.?|V\.?|-|–|—|@|AT)\s+/i;
+/** Separators of two sides: `A vs B`, `A v B`, `A - B`, `A / B`, `A @ B`, `A at B`. */
+const SIDE_SPLIT = /\s+(?:VS\.?|V\.?|-|–|—|\/|@|AT)\s+/i;
+/** `vs`, `v`, `@` and `at` join two sides of any length; `-` and `/` also join a show and its part. */
+const LONG_SIDES = /\s+(?:VS\.?|V\.?|@|AT)\s+/i;
+const SHORT_SIDES = /\s+(?:-|–|—|\/)\s+/;
+/** A numbered part of a show or a season (`Week 14`, `Journée 14`), never a side. */
+const NUMBERED = /^(?:WEEK|SEMAINE|JOURN[EÉ]E|ROUND|DAY|JOUR|MATCHDAY|GAME|[EÉ]PISODE|PART|PARTIE|SAISON|SEASON)\s*\d+$|^\d+$/iu;
+const shortSide = (side: string) => side.length <= 30 && side.split(/\s+/).length <= 4;
+/** Competitions whose events have no two sides: a race, a fight night, a tennis session. */
+const SOLO = new Set(['formula-1', 'motogp', 'ufc', 'atp', 'wta']);
+/** What makes such a title an event rather than a programme about it (`Image du jour : Formule 1`). */
+const SOLO_EVENT = /\b(?:GRAND\s+PRIX|GP|COURSE|RACE|QUALIF\w*|ESSAIS?|PRACTICE|SPRINT|FIGHT\s+NIGHT|MAIN\s+CARD|PRELIMS?|FINALE?S?|\d{2,3})\b/iu;
 
 /** The two sides a match title names (`Auxerre - PSG 06.12` → `Auxerre`, `PSG`), or none. */
 export function matchSides(title: string): string[] {
@@ -92,9 +101,21 @@ export const mayBeSportEvent = (name: string) => /[|@]|\d:\d\d|\d[./]\d{1,2}\s*$
 /** A provider's slot with nothing on, or an event over: never offered as something to watch. */
 export const isDeadSportEvent = (name: string) => mayBeSportEvent(name) && (EMPTY.test(name) || /^\s*(ENDED|END|FINISHED)\s*\|/i.test(name));
 
-/** True when a title names two sides (`PSG - OM`) or a known competition (`Ligue 1`, `UFC`). */
+/**
+ * True when a title names two sides (`PSG - OM`, `Lens / Monaco`, `Lakers vs Celtics`), or a race, a fight or
+ * a tennis session (`Formule 1 : Grand Prix d’Abu Dhabi`, `UFC 310`). A programme about a competition
+ * (`La Premier League sur Canal+`) or a show and its part (`RedZone - Week 14`) is not a match.
+ */
 export function isMatchTitle(title: string) {
-  return SIDES.test(title) || classifyContentText(title).competition !== null;
+  // `Ligue 1 : Lens / Monaco`: the sides come after the competition.
+  const text = title.replace(/^[^:]{1,40}:\s*/, '').replace(REPLAY_DATE, '').trim();
+  const sides = (split: RegExp) => {
+    const parts = text.split(split).map((part) => part.trim());
+    return parts.length === 2 && parts.every((part) => part && !NUMBERED.test(part)) ? parts : null;
+  };
+  if (sides(LONG_SIDES) || sides(SHORT_SIDES)?.every(shortSide)) return true;
+  const competition = classifyContentText(title).competition;
+  return competition !== null && SOLO.has(competition) && SOLO_EVENT.test(text);
 }
 
 /** Reads an event channel name, a guide title or a replay title. */
@@ -226,6 +247,8 @@ export function tonightMatches(events: readonly SportEventStation[], sports: rea
   for (const { station, event } of events) {
     if (wanted.size && !wanted.has(station.country ?? '')) continue;
     if (event.at === null || !event.exact) continue;
+    // A dated slot of the provider is not always a match: `RedZone - Week 14`.
+    if (!isMatchTitle(event.competition ? `${event.competition} : ${event.title}` : event.title)) continue;
     const timing = sportTiming(event, now);
     if (timing !== 'live' && !(timing === 'upcoming' && event.at <= horizon)) continue;
     matches.push({ key: `event:${station.id}`, title: event.title, detail: [event.competition, event.channel].filter(Boolean).join(' · ') || null,

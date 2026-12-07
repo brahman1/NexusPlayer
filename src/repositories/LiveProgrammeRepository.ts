@@ -94,6 +94,15 @@ export async function guideBetween(stations: LiveStation[], from: Date, to: Date
   return schedule;
 }
 
+/**
+ * Now and next on the stations with a programme on air at `at`, the first `limit` of them in the given
+ * order, however far down the list they are: TF1 may rank beyond the 240th station of a big catalog.
+ */
+export async function guideOnAir(stations: LiveStation[], at = new Date(), limit = 240): Promise<Map<string, StationGuide>> {
+  const onAir = await stationsWithGuide(stations, at, new Date(at.getTime() + 1_000));
+  return guideNowNext(onAir, at, limit);
+}
+
 /** The stations that have guide data between `from` and `to`, in the given order. */
 export async function stationsWithGuide(stations: LiveStation[], from: Date, to: Date): Promise<LiveStation[]> {
   const db = await getDatabase();

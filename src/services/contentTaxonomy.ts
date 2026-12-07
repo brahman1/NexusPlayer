@@ -57,7 +57,7 @@ const COMPETITION_RULES: Rule<ContentCompetitionId>[] = [
   { id: 'premier-league', pattern: /\bPREMIER LEAGUE\b/iu }, { id: 'ligue-1', pattern: /\bLIGUE ?1\b/iu },
   { id: 'la-liga', pattern: /\bLA ?LIGA\b/iu }, { id: 'serie-a', pattern: /\bSERIE ?A\b/iu },
   { id: 'bundesliga', pattern: /\bBUNDESLIGA\b/iu }, { id: 'nba', pattern: /\bNBA\b/iu },
-  { id: 'euroleague', pattern: /\bEUROLEAGUE\b/iu }, { id: 'formula-1', pattern: /\b(?:FORMULA ?1|F1)\b/iu },
+  { id: 'euroleague', pattern: /\bEUROLEAGUE\b/iu }, { id: 'formula-1', pattern: /\b(?:FORMULA ?1|FORMULE ?1|F1)\b/iu },
   { id: 'motogp', pattern: /\bMOTO ?GP\b/iu }, { id: 'ufc', pattern: /\bUFC\b/iu },
   { id: 'atp', pattern: /\bATP\b/iu }, { id: 'wta', pattern: /\bWTA\b/iu },
 ];

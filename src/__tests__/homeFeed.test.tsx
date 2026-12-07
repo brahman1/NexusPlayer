@@ -2,7 +2,7 @@ import { render } from '@testing-library/react-native';
 
 import { HomeHero, type HomeFeature } from '../components/HomeHero';
 import { LiveNowCard } from '../components/LiveNowCard';
-import { guideNowNext, type StationGuide } from '../repositories/LiveProgrammeRepository';
+import { guideNowNext, guideOnAir, type StationGuide } from '../repositories/LiveProgrammeRepository';
 import { airedShare, featuredLiveTile, homeLiveRows, homeRowsShown, plausibleYear } from '../services/homeFeed';
 import type { LiveStation } from '../services/liveCatalog';
 import { getDatabase } from '../storage/database';
@@ -32,10 +32,16 @@ describe('home live rows', () => {
   const rows = homeLiveRows(ranked, guide, ['DZ']);
   const ids = (items: { station: LiveStation }[]) => items.map((item) => item.station.id);
 
-  it('puts favorites first, then what is on air, then the rest, keeping the ranking', () => {
-    expect(ids(rows.onNow)).toEqual(['canal-algerie', 'bein', 'echourouk', 'tf1', 'rmc']);
+  it('puts favorites first, then what is on air, keeping the ranking, without blank channels', () => {
+    expect(ids(rows.onNow)).toEqual(['canal-algerie', 'bein', 'echourouk']);
     expect(rows.onNow[1]?.now?.title).toBe('Ligue 1');
     expect(rows.onNow[0]?.now).toBeNull();
+    // The same channel filed in several folders: one card, the best ranked copy's.
+    const twice = homeLiveRows([...ranked, station('bein2', { name: 'BEIN', theme: 'sports' })], new Map([...guide, ['bein2', onAir('Ligue 1')]]), []);
+    expect(ids(twice.onNow)).toEqual(['canal-algerie', 'bein', 'echourouk']);
+    expect(ids(twice.sport)).toEqual(['bein', 'rmc']);
+    // A source without any guide: the channels in their ranking, rather than an empty row.
+    expect(ids(homeLiveRows(ranked, new Map(), []).onNow)).toEqual(['canal-algerie', 'tf1', 'bein', 'echourouk', 'rmc']);
   });
 
   it('builds the sport, my channels and home country rows', () => {
@@ -53,7 +59,7 @@ describe('home live rows', () => {
 
   it('opens the first row with the channels usually watched at this hour, and features them first', () => {
     const usual = homeLiveRows(ranked, guide, ['DZ'], undefined, new Set(['echourouk']));
-    expect(ids(usual.onNow)).toEqual(['echourouk', 'canal-algerie', 'bein', 'tf1', 'rmc']);
+    expect(ids(usual.onNow)).toEqual(['echourouk', 'canal-algerie', 'bein']);
     expect(usual.onNow[0]?.routine).toBe(true);
     expect(featuredLiveTile(usual)?.station.id).toBe('echourouk');
     // Without a programme on air, the featured tile looks further.
@@ -91,6 +97,17 @@ describe('guide now and next', () => {
     expect(guide.get('tf1')?.next?.title).toBe('Film');
     expect(guide.get('bein')).toEqual({ now: null, next: expect.objectContaining({ title: 'Avant-match' }) });
     expect(await guideNowNext([])).toEqual(new Map());
+  });
+
+  it('reads now and next of the channels on air, however far down the ranking', async () => {
+    const blanks = Array.from({ length: 300 }, (_, index) => station(`blank${index}`));
+    const getAllAsync = jest.fn()
+      .mockResolvedValueOnce([{ playlistId: 's', key: 'tf1' }])
+      .mockResolvedValueOnce([{ channelId: 'tf1-hd', ...slot('Journal', '2026-12-04T19:30:00.000Z', '2026-12-04T20:10:00.000Z') }]);
+    jest.mocked(getDatabase).mockResolvedValue({ getAllAsync } as never);
+    const guide = await guideOnAir([...blanks, station('tf1')], new Date('2026-12-04T20:00:00.000Z'));
+    expect([...guide.keys()]).toEqual(['tf1']);
+    expect(getAllAsync.mock.calls[1]![0]).toContain('IN (?)');
   });
 });
 
