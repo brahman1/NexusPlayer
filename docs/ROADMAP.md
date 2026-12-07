@@ -221,6 +221,26 @@ Plan adopté le 7 décembre 2026, après un test sur une vraie source Xtream
 
 **P7 — Ordinateur, en option :** Tauri.
 
+### Ordre de réalisation (8 décembre 2026)
+
+**Appareils de test :** 2 iPhone, une TV Samsung et les émulateurs. Aucun appareil n'est acheté : les
+boîtiers de référence de P0 sont remplacés par un émulateur TV bridé (1 Go de mémoire, 2 cœurs), et
+la TV Samsung passe avant l'iPhone, car son mode développeur est gratuit.
+
+À la fin, il ne reste que l'abonnement et la licence (`docs/ACCOUNT_SUBSCRIPTION_ARCHITECTURE.md`).
+
+| Étape | Contenu | Taille |
+|---|---|---|
+| A | Favoris visibles ; indicateur du chargement en fond et Live direct ; pays préférés ; recherche de programmes sans accents ; guide vérifié pendant un import | Petit |
+| B | Mesures répétées (médiane de 3), émulateur bridé, contrôles avant commit, jalons de l'actualisation | Petit |
+| C | P1 : op-sqlite, écritures en lot, bascule d'un coup, catalogue allégé (préféré à la lecture du classement), FTS5 | Gros |
+| D | P2, puis décision sur le cœur Rust | Moyen |
+| E | P6 : cœur isolé, application web pour TV Samsung, testée sur la vraie TV ; LG sur émulateur | Gros |
+| F | P5 : AirPlay, test sur les iPhone (compte Apple ou Mac emprunté) | Moyen |
+| G | P3 : téléphones Android et Chromecast, sur émulateur | Moyen |
+| H | Replay des chaînes, contrôle parental par code, sous-titres, profils, transfert par QR code, diagnostic, langues dont l'arabe de droite à gauche | Gros |
+| I | Finition, captures, fiches et test fermé Google Play | Moyen |
+
 ### Stores
 
 - **Règle commune :** « apportez votre propre liste », sans contenu fourni ni logo de vraie chaîne sur les captures.
@@ -235,12 +255,12 @@ Plan adopté le 7 décembre 2026, après un test sur une vraie source Xtream
 
 ### Décisions en attente
 
-1. Appareils de référence, environ 220 €.
-2. Cœur Rust, après P1 et P2.
-3. Mac et compte Apple Developer.
-4. TV Samsung et LG d'occasion.
-5. Comptes des stores.
-6. Synchronisation sans serveur.
+1. Cœur Rust, après P1 et P2.
+2. iPhone : compte Apple Developer (99 $ par an, installation par TestFlight) ou Mac emprunté (réinstallation tous les 7 jours).
+3. Comptes des stores : Google Play (25 $, à ouvrir tôt pour le test de 14 jours) ; Samsung, LG et Amazon gratuits, à vérifier.
+4. Synchronisation sans serveur.
+
+Plus d'achat d'appareil : décidé le 7 décembre 2026.
 
 ### Fonctions concurrentielles à ajouter
 
