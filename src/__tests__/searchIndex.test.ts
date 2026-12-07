@@ -242,4 +242,21 @@ describe('catalog word index', () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM epg_title_terms WHERE title='Ancien'").get()).toEqual({ n: 0 });
     expect(await buildProgrammeIndex(store, transaction)).toBe(0);
   });
+
+  it('reads guide titles whatever their case and accents until their words are built', async () => {
+    const { db, store } = database();
+    db.exec(`INSERT INTO epg_programmes VALUES('a','Météo-France','tf1','2026-12-04T20:00','2026-12-04T20:05');
+      INSERT INTO epg_programmes VALUES('b','L''ÉTÉ EN PENTE DOUCE','m6','2026-12-04T21:00','2026-12-04T22:40');
+      INSERT INTO epg_programmes VALUES('c','100% [Foot]*','w9','2026-12-04T21:00','2026-12-04T22:40');`);
+    await markProgrammeIndexStale(store);
+    const ids = async (text: string) => (await searchProgrammes(store, text, '2026-12-04T18:00')).map(row => row.id);
+    expect(await ids('meteo')).toEqual(['a']);
+    expect(await ids('METEO-fr')).toEqual(['a']);
+    expect(await ids('été en')).toEqual(['b']);
+    // GLOB's own signs are only themselves.
+    expect(await ids('[foot]*')).toEqual(['c']);
+    expect(await ids('*')).toEqual(['c']);
+    expect(await ids('?')).toEqual([]);
+    expect(await ids('  ')).toEqual([]);
+  });
 });

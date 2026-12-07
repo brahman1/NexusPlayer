@@ -198,6 +198,26 @@ export async function markProgrammeIndexStale(db: DB) {
 }
 
 const PROGRAMMES_SHOWN = 20;
+
+// The letters a typed letter also stands for in a title: « meteo » finds « Météo », « ete » finds « ÉTÉ ».
+const VARIANTS: Record<string, string> = { a: 'aàáâãäå', c: 'cç', e: 'eèéêë', i: 'iìíîï', n: 'nñ', o: 'oòóôõöø', u: 'uùúûü', y: 'yýÿ' };
+
+/**
+ * A GLOB pattern finding `text` anywhere in a title, whatever its case and accents: what SQLite's LIKE
+ * does not (it folds the case of ASCII letters only, and never the accents).
+ */
+export function titleGlob(text: string) {
+  const folded = text.trim().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase();
+  let pattern = '';
+  for (const char of folded) {
+    const letters = VARIANTS[char] ?? char;
+    const both = [...new Set([...letters, ...letters.toUpperCase()])].join('');
+    // A class also escapes GLOB's own `*`, `?` and `[`; `]` alone in a class is itself.
+    pattern += both.length > 1 || '*?['.includes(both) ? `[${both}]` : both === ']' ? '[]]' : both;
+  }
+  return pattern ? `*${pattern}*` : '';
+}
+
 /**
  * Guide programmes whose title words start with the typed words (former substring scan until indexed),
  * not yet ended: those on air first, then by start, once per title and channel (a daily show is its
@@ -214,9 +234,9 @@ export async function searchProgrammes(db: DB, text: string, now = new Date().to
     rows = await db.getAllAsync<Programme>(`${select} WHERE title IN(${ranges.map(range => `SELECT title FROM epg_title_terms WHERE ${range.sql}`).join(' INTERSECT ')}) ${order}`,
       ...ranges.flatMap(range => range.params), now, now);
   } else {
-    const escaped = text.trim().replace(/[\\%_]/g, '\\$&');
-    if (!escaped) return [];
-    rows = await db.getAllAsync<Programme>(`${select} WHERE title LIKE ? ESCAPE '\\' ${order}`, `%${escaped}%`, now, now);
+    const pattern = titleGlob(text);
+    if (!pattern) return [];
+    rows = await db.getAllAsync<Programme>(`${select} WHERE title GLOB ? ${order}`, pattern, now, now);
   }
   const seen = new Set<string>();
   return rows.filter(row => {
