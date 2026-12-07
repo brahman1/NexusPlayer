@@ -162,6 +162,32 @@ describe('Live channel catalog', () => {
     expect(catalog.flatMap((station) => station.variants)).toHaveLength(6);
   });
 
+  it('does not keep a copy apart by a guide id the provider gives to unrelated channels', () => {
+    const filler = { tvgId: '01TV.fr' };
+    const catalog = buildLiveCatalog([record('a', 'FR: TF1 HD', 'FR| GÉNÉRAL HD/4K', { tvgId: 'TF1.fr' }), record('b', 'FR: TF1 HEVC', 'FR| FRANCE HEVC VIP', filler),
+      record('c', 'FR: FRANCE 4 HEVC', 'FR| FRANCE HEVC VIP', filler), record('d', 'US: FUSE MUSIC HD', 'US| MUSIC', filler),
+      record('e', 'FR: FRANCE 2 HD', 'FR| GÉNÉRAL HD/4K', { tvgId: 'France2.fr' }), record('f', 'FR: FRANCE 2 HEVC', 'FR| FRANCE HEVC VIP', { tvgId: 'France2.fr' })]);
+    const stationOf = (id: string) => catalog.find((station) => station.variants.some((variant) => variant.id === id))!;
+    expect(stationOf('b')).toBe(stationOf('a'));
+    expect(stationOf('c')).not.toBe(stationOf('a'));
+    expect(stationOf('f')).toBe(stationOf('e'));
+    // The copy keeps its own guide id: the guide still reads it.
+    expect(stationOf('b').variants.find((variant) => variant.id === 'b')!.tvgId).toBe('01TV.fr');
+    expect(catalog.flatMap((station) => station.variants)).toHaveLength(6);
+  });
+
+  it('puts a copy that does not say its language with the channel, unless the channel has several', () => {
+    const catalog = buildLiveCatalog([record('a', 'FR: FRANCE 4 HD', 'FR| GÉNÉRAL', { tvgId: 'France4.fr', language: 'fr' }), record('b', 'BE: FRANCE 4 4K', 'BE| GENERAL', { country: 'FR' }),
+      record('c', 'FR: ARTE HD', 'FR| GÉNÉRAL', { tvgId: 'ARTE.fr', language: 'fr' }), record('d', 'VIP: ARTE HD', 'FR| VIP', { tvgId: 'arte.fr', language: 'fr' }),
+      record('e', 'FRANCE 24 FR', 'INFO', { country: 'FR', language: 'fr' }), record('f', 'FRANCE 24 EN', 'INFO', { country: 'FR', language: 'en' }), record('g', 'FRANCE 24', 'INFO', { country: 'FR' })]);
+    const stationOf = (id: string) => catalog.find((station) => station.variants.some((variant) => variant.id === id))!;
+    expect(stationOf('b')).toBe(stationOf('a'));
+    expect(stationOf('d')).toBe(stationOf('c'));
+    expect(stationOf('c').name).toBe('Arte');
+    expect(stationOf('g')).not.toBe(stationOf('e'));
+    expect(stationOf('g')).not.toBe(stationOf('f'));
+  });
+
   it('knows the French national channels by the names providers use', () => {
     const catalog = buildLiveCatalog([record('a', 'FR| FRANCE 2 HD', 'FR| GENERALISTES'), record('b', 'FRANCE 2 FHD', 'FR| FHD'),
       record('c', 'FR| FRANCE 3 ALPES', 'FR| REGIONS')]);

@@ -2,11 +2,14 @@ import type { ContentThemeId } from './contentTaxonomy';
 
 // Deliberately small, reviewed seed. Unknown channels never get a guessed identity.
 // No remote catalog, credential transmission or automatic fuzzy-name merging.
-export const CHANNEL_DIRECTORY_VERSION = 4;
+export const CHANNEL_DIRECTORY_VERSION = 5;
 type Entry = { id: string; name: string; aliases: string[]; network: string; theme: ContentThemeId; country?:string };
 // Reviewed national editions only; no language is inferred from a country.
 const FRENCH = ['france-2', 'france-3', 'france-4', 'france-5', 'franceinfo', 'bfmtv', 'cstar', 'tf1-series-films', 'lequipe', '6ter', 'rmc-story',
-  'rmc-decouverte', 'cherie-25', 'canal-plus', 'automoto', 'rmc-sport-1', 'rmc-sport-2', 'rmc-sport-3', 'rmc-sport-4'];
+  'rmc-decouverte', 'cherie-25', 'canal-plus', 'automoto', 'rmc-sport-1', 'rmc-sport-2', 'rmc-sport-3', 'rmc-sport-4',
+  'c8', 'nrj-12', 'lcp', 'paris-premiere', 'canal-foot', 'teva', 'serie-club', 'planete-plus', 'ushuaia-tv', 'histoire-tv', 'comedie-plus',
+  'polar-plus', 'novelas-tv', 'game-one', 'mcm', 'tiji', 'canal-j', 'piwi-plus', 'equidia', 'tv-breizh', 'rtl9', 'ab1', 'nrj-hits', 'm6-music',
+  'infosport-plus', 'bfm-business', 'kto'];
 const homeMarkets:Record<string,string>={...Object.fromEntries(FRENCH.map((id) => [id, 'FR'])),'bbc-one':'GB','bbc-news':'GB',tf1:'FR',tmc:'FR',tfx:'FR',lci:'FR',m6:'FR',w9:'FR',gulli:'FR',cnews:'FR','canal-sport':'FR','canal-cinema':'FR',ennahar:'DZ',echourouk:'DZ',entv:'DZ','canal-algerie':'DZ'};
 const key = (value: string) => value.normalize('NFKD').replace(/[\u0300-\u036f\u064B-\u065F\u0670]/g, '')
   .replace(/[أإآ]/g, 'ا').replace(/[^\p{L}\d+]/gu, '').toLowerCase();
@@ -43,6 +46,25 @@ const entries: Entry[] = [
     ['rmc-decouverte', 'RMC Découverte', [], 'RMC', 'documentary'], ['cherie-25', 'Chérie 25', [], 'NRJ', 'entertainment'],
     ['canal-plus', 'Canal+', ['Canal Plus'], 'Canal+', 'general'],
     ['automoto', 'Automoto La Chaîne', ['Automoto', 'Automoto TV'], 'TF1', 'sports'],
+    // Arte, the other TNT channels and the channels of the French packages: Arte, France 24 or Eurosport stay
+    // apart by country and language (Arte in German is another edition).
+    ['arte', 'Arte', [], 'Arte', 'documentary'], ['c8', 'C8', ['D8'], 'Canal+', 'entertainment'],
+    ['nrj-12', 'NRJ 12', ['NRJ12'], 'NRJ', 'entertainment'], ['lcp', 'LCP', ['LCP Assemblée nationale', 'LCP AN', 'LCP Public Sénat'], 'LCP', 'news'],
+    ['paris-premiere', 'Paris Première', [], 'M6', 'entertainment'], ['canal-foot', 'Canal+ Foot', [], 'Canal+', 'sports'],
+    ['teva', 'Téva', [], 'M6', 'entertainment'], ['serie-club', 'Série Club', [], 'M6', 'entertainment'],
+    ['planete-plus', 'Planète+', ['Planete Plus'], 'Canal+', 'documentary'], ['ushuaia-tv', 'Ushuaïa TV', [], 'TF1', 'documentary'],
+    ['histoire-tv', 'Histoire TV', [], 'TF1', 'documentary'], ['comedie-plus', 'Comédie+', ['Comedie Plus'], 'Canal+', 'entertainment'],
+    ['polar-plus', 'Polar+', ['Polar Plus'], 'Canal+', 'cinema'], ['novelas-tv', 'Novelas TV', [], 'Novelas', 'entertainment'],
+    ['game-one', 'Game One', [], 'Paramount', 'entertainment'], ['mcm', 'MCM', [], 'M6', 'music'],
+    ['tiji', 'Tiji', [], 'M6', 'kids'], ['canal-j', 'Canal J', [], 'M6', 'kids'], ['piwi-plus', 'Piwi+', ['Piwi Plus'], 'Canal+', 'kids'],
+    ['equidia', 'Equidia', [], 'Equidia', 'sports'], ['tv-breizh', 'TV Breizh', [], 'TF1', 'entertainment'],
+    ['rtl9', 'RTL9', ['RTL 9'], 'AB', 'entertainment'], ['ab1', 'AB1', ['AB 1'], 'AB', 'entertainment'],
+    ['nrj-hits', 'NRJ Hits', [], 'NRJ', 'music'], ['m6-music', 'M6 Music', [], 'M6', 'music'],
+    ['infosport-plus', 'Infosport+', ['Infosport Plus'], 'Canal+', 'sports'], ['bfm-business', 'BFM Business', [], 'BFM', 'news'],
+    ['kto', 'KTO', [], 'KTO', 'religion'],
+    ['france-24', 'France 24', [], 'France Médias Monde', 'news'], ['tv5monde', 'TV5Monde', ['TV5 Monde', 'TV5'], 'TV5Monde', 'general'],
+    ['euronews', 'Euronews', [], 'Euronews', 'news'], ['mezzo', 'Mezzo', [], 'Mezzo', 'music'],
+    ['eurosport-1', 'Eurosport 1', ['Eurosport'], 'Eurosport', 'sports'], ['eurosport-2', 'Eurosport 2', [], 'Eurosport', 'sports'],
   ] as [string, string, string[], string, ContentThemeId][]).map(([id, name, aliases, network, theme]) => ({ id, name, aliases, network, theme,country:homeMarkets[id] })),
 ];
 const directory = new Map(entries.flatMap(entry => [entry.name, ...entry.aliases].map(alias => [key(alias), entry] as const)));

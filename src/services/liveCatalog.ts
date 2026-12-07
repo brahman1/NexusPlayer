@@ -183,40 +183,97 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, mem
   function finish() {
     // Channels gone since the previous build leave the memo.
     if (memo) for (const id of memo.keys()) if (!seenIds.has(id)) memo.delete(id);
-    return [...withoutGuideCopies(stations)].sort((a, b) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.id.localeCompare(b.id));
+    return [...withoutUnknownCopies(withoutSharedGuideIds(stations))].sort((a, b) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.id.localeCompare(b.id));
   }
   return { add, finish };
 }
 
+/** A copy of the station with the variants of another added: the stations built so far stay as they are. */
+function joined(into: LiveStation, station: LiveStation, copy: boolean) {
+  const target = copy ? { ...into, variants: [...into.variants] } : into;
+  target.variants.push(...station.variants);
+  target.isFavorite ||= station.isFavorite;
+  if ((station.lastWatchedAt ?? '') > (target.lastWatchedAt ?? '')) target.lastWatchedAt = station.lastWatchedAt;
+  target.logoUrl ||= station.logoUrl;
+  if (target.theme === 'other' && station.theme !== 'other') target.theme = station.theme;
+  return target;
+}
+
+// A guide id on this many different channels is the provider's filler, not the channel's.
+const SHARED_GUIDE_CHANNELS = 3;
 /**
- * A copy of a channel without a guide id goes with the copy that has one (`Automoto` and `Automoto` with
- * `automoto.fr`): the guide id keeps copies apart only when both have one and they differ. The stations
- * built so far are left as they are: more channels may be added to them.
+ * A guide id a provider gives to unrelated channels (`01TV.fr` on TF1, France 4, Fuse and Sky Cinema; `TS` on
+ * 155 channels) says nothing of which channel a copy is: it no longer keeps that copy apart (TF1 twice in the
+ * list). The copy keeps the id itself, for the guide.
  */
-function withoutGuideCopies(stations: ReadonlyMap<string, LiveStation>): Iterable<LiveStation> {
-  const guided = new Map<string, LiveStation>();
+function withoutSharedGuideIds(stations: ReadonlyMap<string, LiveStation>): ReadonlyMap<string, LiveStation> {
+  const channels = new Map<string, Set<string>>();
   for (const station of stations.values()) {
     const parts = JSON.parse(station.id) as unknown[];
-    if (parts[3] === null) continue;
-    parts[3] = null;
-    const base = JSON.stringify(parts);
-    if (!guided.has(base)) guided.set(base, station);
+    if (typeof parts[3] !== 'string') continue;
+    const names = channels.get(parts[3]) ?? new Set<string>();
+    names.add(JSON.stringify(parts[1]));
+    channels.set(parts[3], names);
   }
-  if (!guided.size) return stations.values();
-  const joined = new Map<LiveStation, LiveStation>();
-  const result: LiveStation[] = [];
+  const shared = new Set([...channels].filter(([, names]) => names.size >= SHARED_GUIDE_CHANNELS).map(([guide]) => guide));
+  if (!shared.size) return stations;
+  const result = new Map<string, LiveStation>();
+  const copies = new Set<LiveStation>();
   for (const station of stations.values()) {
-    const target = guided.get(station.id);
-    if (!target) { result.push(station); continue; }
-    const into = joined.get(target) ?? { ...target, variants: [...target.variants] };
-    joined.set(target, into);
-    into.variants.push(...station.variants);
-    into.isFavorite ||= station.isFavorite;
-    if ((station.lastWatchedAt ?? '') > (into.lastWatchedAt ?? '')) into.lastWatchedAt = station.lastWatchedAt;
-    into.logoUrl ||= station.logoUrl;
-    if (into.theme === 'other' && station.theme !== 'other') into.theme = station.theme;
+    const parts = JSON.parse(station.id) as unknown[];
+    let id = station.id;
+    if (typeof parts[3] === 'string' && shared.has(parts[3])) { parts[3] = null; id = JSON.stringify(parts); }
+    const existing = result.get(id);
+    if (!existing) { result.set(id, id === station.id ? station : { ...station, id }); continue; }
+    const into = joined(existing, station, !copies.has(existing));
+    copies.add(into);
+    result.set(id, into);
   }
-  return result.map((station) => joined.get(station) ?? station);
+  return result;
+}
+
+const LANGUAGE = 2, GUIDE = 3;
+/**
+ * A copy of a channel that does not say its guide id or its language goes with the copy that does (`Automoto`
+ * and `Automoto` with `automoto.fr`; `BE: FRANCE 4` with no language and France 4 in French): they keep copies
+ * apart only when both say one and they differ. A copy without language stays alone when the channel comes
+ * in several languages (beIN in French and in Arabic). The stations built so far are left as they are: more
+ * channels may be added to them.
+ */
+function withoutUnknownCopies(stations: ReadonlyMap<string, LiveStation>): Iterable<LiveStation> {
+  const list = [...stations.values()];
+  const parts = list.map((station) => JSON.parse(station.id) as unknown[]);
+  // The stations each id would be, with its language, its guide id or both left unknown.
+  const wider = new Map<string, number[]>();
+  parts.forEach((known, index) => {
+    for (const fields of [[GUIDE], [LANGUAGE], [LANGUAGE, GUIDE]]) {
+      if (fields.some((field) => known[field] === null)) continue;
+      const key = JSON.stringify(known.map((value, at) => fields.includes(at) ? null : value));
+      const found = wider.get(key);
+      if (found) found.push(index); else wider.set(key, [index]);
+    }
+  });
+  if (!wider.size) return list;
+  const target = list.map((station, index) => {
+    const candidates = wider.get(station.id);
+    if (!candidates) return -1;
+    if (parts[index]![LANGUAGE] !== null) return candidates[0]!;
+    // Candidates that do not say their language either only give the guide id.
+    const languages = new Set(candidates.map((candidate) => parts[candidate]![LANGUAGE]).filter((language) => language !== null));
+    if (!languages.size) return candidates[0]!;
+    return languages.size === 1 ? candidates.find((candidate) => parts[candidate]![LANGUAGE] !== null && parts[candidate]![GUIDE] !== null)
+      ?? candidates.find((candidate) => parts[candidate]![LANGUAGE] !== null)! : -1;
+  });
+  // Each candidate says more than the copy that joins it: following them ends.
+  const root = (index: number): number => target[index] === -1 ? index : root(target[index]!);
+  const into = new Map<number, LiveStation>();
+  for (let index = 0; index < list.length; index++) {
+    const at = root(index);
+    if (at === index) continue;
+    const station = into.get(at);
+    into.set(at, joined(station ?? list[at]!, list[index]!, !station));
+  }
+  return list.flatMap((station, index) => target[index] !== -1 ? [] : [into.get(index) ?? station]);
 }
 
 export function buildLiveCatalog(records: LiveRecord[], corrections: ChannelCorrections = {}): LiveStation[] {
