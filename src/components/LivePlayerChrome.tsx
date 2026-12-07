@@ -25,13 +25,13 @@ type Props = {
   /** A digit key: channel numbers are typed like on a TV. */
   onDigit?: (digit: string) => void;
   /** Full screen hides the side panel and its heart: the controls carry it instead. */
-  isFavorite?: boolean; favoriteBusy?: boolean; onFavorite?: () => void;
+  isFavorite?: boolean; onFavorite?: () => void;
 };
 
 /** Controls hide after this long without a key press. */
 export const CONTROLS_HIDE_MS = 4_000;
 
-export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, blocked, channelId, onFullscreen, onPause, onMute, onBack, onVersions, onPrevious, onNext, suppressed, behindLive, onLive, onZap, onChannels, onRecall, onDigit, isFavorite, favoriteBusy, onFavorite }: Props) {
+export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, blocked, channelId, onFullscreen, onPause, onMute, onBack, onVersions, onPrevious, onNext, suppressed, behindLive, onLive, onZap, onChannels, onRecall, onDigit, isFavorite, onFavorite }: Props) {
   const { tx } = useI18n();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -90,8 +90,8 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
     if (fullscreen && onRecall && type === 'longSelect') { onRecall(); return; }
     if (!visible) reveal();
   });
-  const action = (label: string, icon: keyof typeof Ionicons.glyphMap, onPress: () => void, primary = false, state?: { selected: boolean; busy?: boolean }) => <Pressable
-    accessibilityRole="button" accessibilityLabel={label} accessibilityState={state && { selected: state.selected, disabled: state.busy }} disabled={disabled && primary || state?.busy}
+  const action = (label: string, icon: keyof typeof Ionicons.glyphMap, onPress: () => void, primary = false, state?: { selected: boolean }) => <Pressable
+    accessibilityRole="button" accessibilityLabel={label} accessibilityState={state && { selected: state.selected }} disabled={disabled && primary}
     hasTVPreferredFocus={Platform.isTV && primary}
     onFocus={reveal} onBlur={reveal}
     onPress={() => { onPress(); reveal(); }}
@@ -110,7 +110,7 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
         <View style={styles.group}>{fullscreen && width >= 440 && action(tx('Chaîne précédente', 'Previous channel'), 'play-skip-back', onPrevious)}{action(paused ? tx('Reprendre la lecture', 'Resume playback') : tx('Mettre en pause', 'Pause playback'), paused ? 'play' : 'pause', onPause, true)}{fullscreen && width >= 440 && action(tx('Chaîne suivante', 'Next channel'), 'play-skip-forward', onNext)}{behindLive && onLive ? <Pressable accessibilityRole="button" accessibilityLabel={tx('Revenir au direct', 'Back to live')} onFocus={reveal} onPress={() => { onLive(); reveal(); }}
           style={({ focused }) => [styles.live, styles.liveButton, focused && styles.focused]}><View style={[styles.dot, styles.dotBehind]} /><Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text></Pressable>
           : <View style={styles.live}><View style={styles.dot} /><Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text></View>}</View>
-        <View style={styles.group}>{fullscreen && onFavorite && action(isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite'), isFavorite ? 'heart' : 'heart-outline', onFavorite, false, { selected: !!isFavorite, busy: favoriteBusy })}{fullscreen && onChannels && action(tx('Liste des chaînes', 'Channel list'), 'list-outline', onChannels)}{action(muted ? tx('Activer le son', 'Unmute') : tx('Couper le son', 'Mute'), muted ? 'volume-mute-outline' : 'volume-high-outline', onMute)}{action(tx('Langues et qualités', 'Languages and qualities'), 'options-outline', onVersions)}{action(fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen'), fullscreen ? 'contract-outline' : 'expand-outline', onFullscreen)}</View>
+        <View style={styles.group}>{fullscreen && onFavorite && action(isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite'), isFavorite ? 'heart' : 'heart-outline', onFavorite, false, { selected: !!isFavorite })}{fullscreen && onChannels && action(tx('Liste des chaînes', 'Channel list'), 'list-outline', onChannels)}{action(muted ? tx('Activer le son', 'Unmute') : tx('Couper le son', 'Mute'), muted ? 'volume-mute-outline' : 'volume-high-outline', onMute)}{action(tx('Langues et qualités', 'Languages and qualities'), 'options-outline', onVersions)}{action(fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen'), fullscreen ? 'contract-outline' : 'expand-outline', onFullscreen)}</View>
       </View>
     </View>}
   </View>;

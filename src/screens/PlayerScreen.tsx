@@ -103,7 +103,6 @@ export function PlayerScreen() {
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
-  const [favoriteBusy, setFavoriteBusy] = useState(false);
   const [favoriteOverrides, setFavoriteOverrides] = useState<Map<string, boolean>>(() => new Map());
   const favoriteLock = useRef(false);
   const [playbackProblem, setPlaybackProblem] = useState(false);
@@ -403,16 +402,18 @@ export function PlayerScreen() {
   const bannerPosition = banner ? zapNumbers[zapStations.findIndex((station) => station.id === banner.id)] ?? 0 : 0;
   const toggleFavorite = useCallback(async () => {
     if (!channel || !currentStation || favoriteLock.current) return;
-    favoriteLock.current = true; setFavoriteBusy(true);
+    favoriteLock.current = true;
     const favorite = !currentStation.isFavorite;
     const ids = currentStation.variants.map((variant) => variant.id);
+    const mark = (value: boolean) => setFavoriteOverrides((current) => { const next = new Map(current); for (const id of ids) next.set(id, value); return next; });
+    // Shown at once: during an import the write waits its turn behind the catalog's, seconds at times.
+    mark(favorite);
+    showToast(favorite ? tx('Ajouté à Mes favoris', 'Added to My favorites') : tx('Retiré de Mes favoris', 'Removed from My favorites'));
     try {
       await repository.setFavorites(ids, favorite);
-      setFavoriteOverrides((value) => { const next = new Map(value); for (const id of ids) next.set(id, favorite); return next; });
       tune({ type: 'favorite', ids, favorite });
-      showToast(favorite ? tx('Ajouté à Mes favoris', 'Added to My favorites') : tx('Retiré de Mes favoris', 'Removed from My favorites'));
-    } catch { setError(tx('Impossible de modifier les favoris.', 'Unable to update favorites.')); }
-    finally { favoriteLock.current = false; setFavoriteBusy(false); }
+    } catch { mark(!favorite); setError(tx('Impossible de modifier les favoris.', 'Unable to update favorites.')); }
+    finally { favoriteLock.current = false; }
   }, [channel, currentStation, tx]);
   const goBack = () => { if (router.canGoBack()) router.back(); else router.replace('/(tabs)/live'); };
   const playRelated = (station: LiveStation) => void switchTo(bestLiveVariant(station, preferences.getPreferredLanguages(), connection.mode, liveCatalogPreferences.health()).id);
@@ -423,7 +424,7 @@ export function PlayerScreen() {
   // A version given up after it froze stays still behind the failure or the switch to the next version.
   const surfaceProps = { channel, paused: paused || (tuner.exhausted && reconnecting), muted, retryAttempt: tuner.attempt, onAutomaticRetry: retryAutomatically, onRetry: retryManually, onEngineFailure: handleEngineFailure, onEngineReady: markRecovered, onStall: handleStall, onSystemPause: pauseBySystem, onReopen: reopenLive, reconnecting, onProblem: setPlaybackProblem, onTracks: setTrackOptions, onViewed, contentFit: pictureFit };
   return <>
-    <LiveWatchLayout displayTitle={currentStation?.name} channel={{ ...channel, isFavorite: currentStation?.isFavorite ?? channel.isFavorite }} fullscreen={fullscreen} paused={paused} muted={muted} switching={switching} favoriteBusy={favoriteBusy} error={error} playbackProblem={playbackProblem}
+    <LiveWatchLayout displayTitle={currentStation?.name} channel={{ ...channel, isFavorite: currentStation?.isFavorite ?? channel.isFavorite }} fullscreen={fullscreen} paused={paused} muted={muted} switching={switching} error={error} playbackProblem={playbackProblem}
       programmes={epg.id === channel.id ? epg.items : []} related={relatedState.id === channel.id ? relatedState.items : []}
       onBack={goBack} onFullscreen={() => { setShowVersions(false); setFullscreen((value) => !value); }} onPause={togglePause} onMute={() => setMuted((value) => !value)} onFavorite={() => void toggleFavorite()} onVersions={() => setShowVersions(true)} onRelated={playRelated} onPrevious={() => zap(-1)} onNext={() => zap(1)}
       behindLive={behindLive} onLive={goLive} onZap={zap} onChannels={zapStations.length > 1 ? () => setPanelOpen(true) : undefined} onRecall={trail.previous ? recall : undefined} onDigit={typeDigit} chromeSuppressed={panelOpen}

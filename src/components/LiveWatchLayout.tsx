@@ -21,7 +21,7 @@ const textScale = Platform.isTV ? typography.tv : typography.mobile;
 type Props = {
   displayTitle?: string;
   channel: Channel; programmes: EpgProgramme[]; related: LiveStation[]; fullscreen: boolean;
-  paused: boolean; muted: boolean; switching: boolean; favoriteBusy: boolean; error: string | null; playbackProblem: boolean;
+  paused: boolean; muted: boolean; switching: boolean; error: string | null; playbackProblem: boolean;
   children: ReactNode; onBack: () => void; onFullscreen: () => void; onPause: () => void; onMute: () => void;
   onFavorite: () => void; onVersions: () => void; onRelated: (station: LiveStation) => void;
   onPrevious: () => void; onNext: () => void;
@@ -52,7 +52,7 @@ export function LiveWatchLayout(props: Props) {
       <View style={[styles.watchColumn, (wide || fullscreen) && styles.wideWatch]}>
         <View testID="live-watch-stage" onLayout={(event) => setStageWidth(event.nativeEvent.layout.width)} style={[styles.stage, !fullscreen && { height: Math.min(stageWidth * 9 / 16, height * (wide ? 0.7 : 0.48)) }, fullscreen && styles.fullStage]}>
           {props.children}
-          <LivePlayerChrome title={title} channelId={channel.id} fullscreen={fullscreen} paused={props.paused} muted={props.muted} blocked={props.playbackProblem} disabled={props.switching} onBack={Platform.isTV ? props.onBack : props.onFullscreen} onFullscreen={props.onFullscreen} onPause={props.onPause} onMute={props.onMute} onVersions={props.onVersions} onPrevious={props.onPrevious} onNext={props.onNext} isFavorite={channel.isFavorite} favoriteBusy={props.favoriteBusy} onFavorite={props.onFavorite}
+          <LivePlayerChrome title={title} channelId={channel.id} fullscreen={fullscreen} paused={props.paused} muted={props.muted} blocked={props.playbackProblem} disabled={props.switching} onBack={Platform.isTV ? props.onBack : props.onFullscreen} onFullscreen={props.onFullscreen} onPause={props.onPause} onMute={props.onMute} onVersions={props.onVersions} onPrevious={props.onPrevious} onNext={props.onNext} isFavorite={channel.isFavorite} onFavorite={props.onFavorite}
             suppressed={props.chromeSuppressed} behindLive={props.behindLive} onLive={props.onLive} onZap={props.onZap} onChannels={props.onChannels} onRecall={props.onRecall} onDigit={props.onDigit} />
           {props.overlay}
         </View>
@@ -60,7 +60,7 @@ export function LiveWatchLayout(props: Props) {
       {!fullscreen && <View style={[styles.informationViewport, wide && { width: sideWidth, flexBasis: sideWidth, flexGrow: 0 }]} onLayout={(event) => setInformationHeight(event.nativeEvent.layout.height)}>
         <ScrollView testID="live-watch-information" style={{ height: informationHeight, width: '100%' }} contentContainerStyle={[styles.informationContent, wide && styles.wideInformation]}>
           <View style={styles.identity}><LiveLogo compact name={title} uri={channel.logoUrl} /><View style={styles.identityCopy}><Text style={styles.stationTitle}>{title}</Text>{facts.length > 0 && <Text style={styles.metadata}>{facts.join(' · ')}</Text>}</View>
-            <FocusableCard accessibilityRole="button" accessibilityState={{ selected: channel.isFavorite, disabled: props.favoriteBusy }} accessibilityLabel={channel.isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite')} disabled={props.favoriteBusy} onPress={props.onFavorite} style={styles.icon}><Ionicons name={channel.isFavorite ? 'heart' : 'heart-outline'} color={channel.isFavorite ? colors.accent : colors.text} size={22} /></FocusableCard>
+            <FocusableCard accessibilityRole="button" accessibilityState={{ selected: channel.isFavorite }} accessibilityLabel={channel.isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite')} onPress={props.onFavorite} style={styles.icon}><Ionicons name={channel.isFavorite ? 'heart' : 'heart-outline'} color={channel.isFavorite ? colors.accent : colors.text} size={22} /></FocusableCard>
             <FocusableCard accessibilityRole="button" accessibilityLabel={tx('Langues et qualités', 'Languages and qualities')} onPress={props.onVersions} style={styles.icon}><Ionicons name="options-outline" color={colors.text} size={22} /></FocusableCard>
           </View>
           {props.switching && <Text accessibilityLiveRegion="polite" style={styles.notice}>{tx('Changement de chaîne…', 'Changing channel…')}</Text>}

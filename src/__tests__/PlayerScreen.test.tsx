@@ -73,3 +73,15 @@ it('persists favorites once even on rapid repeated taps', async () => {
   expect(layout().channel.isFavorite).toBe(true);
   await screen.unmount();
 });
+
+it('shows a favorite at once while its write waits, and takes it back if the write fails', async () => {
+  let fail!: (error: Error) => void;
+  jest.mocked(SQLiteChannelRepository.prototype.setFavorites).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+  const screen = await render(<PlayerScreen />);
+  await act(async () => { layout().onFavorite(); });
+  // The import's writes go first: the heart does not wait for them.
+  expect(layout().channel.isFavorite).toBe(true);
+  await act(async () => { fail(new Error('busy')); });
+  expect(layout().channel.isFavorite).toBe(false);
+  await screen.unmount();
+});

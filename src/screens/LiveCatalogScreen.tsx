@@ -136,23 +136,30 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
   const toggleFavorite = async () => {
     if (!selected) return;
     const favorite = !selected.isFavorite;
-    const db = await getDatabase();
     const ids = selected.variants.map((variant) => variant.id);
-    // One station may have hundreds of fallback streams. Keep within SQLite's
-    // binding limit while committing the entire favorite operation atomically.
-    await db.withExclusiveTransactionAsync(async (db) => {
-      for (let offset = 0; offset < ids.length; offset += 500) {
-        const chunk = ids.slice(offset, offset + 500);
-        await db.runAsync(`UPDATE channels SET is_favorite = ? WHERE id IN (${chunk.map(() => '?').join(',')})`, favorite ? 1 : 0, ...chunk);
-      }
-    });
     const changes = new Set(ids);
-    setCatalog((value) => value && ({ ...value, stations: value.stations.map((station) => {
+    const mark = (value: boolean) => setCatalog((current) => current && ({ ...current, stations: current.stations.map((station) => {
       if (station.id !== selected.id) return station;
-      const variants = station.variants.map((variant) => changes.has(variant.id) ? { ...variant, isFavorite: favorite } : variant);
+      const variants = station.variants.map((variant) => changes.has(variant.id) ? { ...variant, isFavorite: value } : variant);
       return { ...station, variants, isFavorite: variants.some((variant) => variant.isFavorite) };
     }) }));
+    // Shown at once: during an import the write waits its turn behind the catalog's, seconds at times.
+    mark(favorite);
     showToast(favorite ? tx('Ajouté à Mes favoris', 'Added to My favorites') : tx('Retiré de Mes favoris', 'Removed from My favorites'));
+    try {
+      const db = await getDatabase();
+      // One station may have hundreds of fallback streams. Keep within SQLite's
+      // binding limit while committing the entire favorite operation atomically.
+      await db.withExclusiveTransactionAsync(async (db) => {
+        for (let offset = 0; offset < ids.length; offset += 500) {
+          const chunk = ids.slice(offset, offset + 500);
+          await db.runAsync(`UPDATE channels SET is_favorite = ? WHERE id IN (${chunk.map(() => '?').join(',')})`, favorite ? 1 : 0, ...chunk);
+        }
+      });
+    } catch {
+      mark(!favorite);
+      showToast(tx('Impossible de modifier les favoris.', 'Unable to update favorites.'));
+    }
   };
   const activeEntries = ([
     ['country', filters.country && localizedCountryName(filters.country, language)], ['network', filters.network],
@@ -188,7 +195,7 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
       <View style={styles.searchRow}>
         <TextInput accessibilityLabel={tx('Rechercher dans toutes les chaînes', 'Search all channels')} autoCapitalize="none" autoCorrect={false} onChangeText={setQuery} placeholder={tx('Rechercher : beIN, TF1, Algérie, sport…', 'Search: beIN, BBC, Algeria, sports…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} />
       </View>
-      <LiveQuickFilters filters={filters} onChange={setFilters} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />
+      <LiveQuickFilters filters={filters} myCountries={choices.countries} onChange={setFilters} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />
       {connection.offline && <Text accessibilityRole="alert" style={styles.subtitle}>{tx('Hors ligne · catalogue enregistré disponible. La lecture nécessite une connexion.', 'Offline · saved catalog available. Playback requires a connection.')}</Text>}
       {error && <View accessibilityRole="alert" style={styles.errorRow}><Text style={styles.error}>{tx('Actualisation impossible. Le dernier catalogue reste disponible.', 'Unable to refresh. Your last catalog remains available.')}</Text><ActionButton variant="secondary" label={tx('Réessayer', 'Retry')} onPress={() => setGeneration((value) => value + 1)} /></View>}
     </View>

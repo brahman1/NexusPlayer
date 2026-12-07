@@ -15,7 +15,7 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('../repositories/EpgRepository', () => ({ EpgRepository: jest.fn() }));
 
 const channel: Channel = { id: 'one', name: 'FR | TF1 HD', displayName: 'Old name', playlistId: 'source', categoryId: null, streamUrl: 'https://example.test/live.m3u8', tvgId: null, tvgName: null, logoUrl: null, language: 'fr', country: 'FR', isFavorite: false, lastWatchedAt: null };
-const props = () => ({ channel, programmes: [], related: [], fullscreen: false, paused: false, muted: false, switching: false, favoriteBusy: false, error: null, playbackProblem: false,
+const props = () => ({ channel, programmes: [], related: [], fullscreen: false, paused: false, muted: false, switching: false, error: null, playbackProblem: false,
   onBack: jest.fn(), onFullscreen: jest.fn(), onPause: jest.fn(), onMute: jest.fn(), onFavorite: jest.fn(), onVersions: jest.fn(), onRelated: jest.fn(), onPrevious: jest.fn(), onNext: jest.fn() });
 beforeEach(() => { jest.useFakeTimers(); jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(false); initializeAppLanguage('fr'); });
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); initializeAppLanguage('fr'); });
