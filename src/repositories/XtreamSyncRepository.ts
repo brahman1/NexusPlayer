@@ -15,7 +15,31 @@ type EpisodeRecord = SyncEntity & { seriesId: string; season: number; episode: n
 
 const signature = (...values: unknown[]) => JSON.stringify(values);
 // Kept on each movie row (`list_signature`): a short digest, not the whole list entry again.
-const listDigest = (...values: unknown[]) => stableId('l', signature(...values));
+export const listDigest = (...values: unknown[]) => stableId('l', signature(...values));
+
+// The columns each upsert writes, in the order of its rows: also those read back to compare.
+const CATEGORY_COLUMNS = ['id', 'playlist_id', 'name', 'display_name', 'sort_name', 'kind', 'position'] as const;
+const CHANNEL_COLUMNS = ['id', 'playlist_id', 'category_id', 'name', 'display_name', 'sort_name', 'stream_url', 'tvg_id', 'tvg_name', 'logo_url', 'language', 'country', 'provider_order'] as const;
+const MOVIE_COLUMNS = ['id', 'playlist_id', 'category_id', 'name', 'display_name', 'sort_name', 'stream_url', 'poster_url', 'plot', 'release_year', 'external_id', 'genre', 'rating', 'backdrop_url', 'added_at', 'list_signature'] as const;
+/** Kept from the movie's own page when the list leaves them out (`COALESCE` in the upsert). */
+const MOVIE_DETAIL_COLUMNS: ReadonlySet<string> = new Set(['plot', 'release_year', 'genre', 'rating', 'backdrop_url']);
+const SERIES_COLUMNS = ['id', 'playlist_id', 'category_id', 'name', 'display_name', 'sort_name', 'poster_url', 'plot', 'external_id', 'genre', 'rating', 'backdrop_url', 'release_year', 'added_at'] as const;
+const EPISODE_COLUMNS = ['id', 'series_id', 'season_number', 'episode_number', 'name', 'display_name', 'sort_name', 'stream_url', 'duration_seconds'] as const;
+
+type Cell = string | number | null;
+/**
+ * The rows an upsert would change: new, or with a column whose value differs from the stored one.
+ * A `kept` column written as null keeps the stored value, so it is no change.
+ */
+function changedRows<T extends { id: string }>(items: readonly T[], stored: ReadonlyMap<string, Record<string, unknown>>, columns: readonly string[], row: (item: T) => readonly (Cell | undefined)[], kept: ReadonlySet<string> = new Set()) {
+  const changed: Cell[][] = [];
+  for (const item of items) {
+    const values = row(item).map((value) => value ?? null);
+    const previous = stored.get(item.id);
+    if (!previous || columns.some((column, index) => values[index] !== (previous[column] ?? null) && !(values[index] === null && kept.has(column)))) changed.push(values);
+  }
+  return changed;
+}
 
 /**
  * The series whose episodes a refresh reads again, among those read once and still listed. One
@@ -86,10 +110,10 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
   }));
 
   const [existingCategories, existingChannels, existingMovies, existingSeries, existingEpisodes] = await Promise.all([
-    database.getAllAsync<{ id: string; name: string; kind: string; position: number }>('SELECT id, name, kind, position FROM categories WHERE playlist_id = ?', playlistId),
-    database.getAllAsync<{ id: string; category_id: string | null; name: string; stream_url: string; tvg_id: string | null; tvg_name: string | null; logo_url: string | null }>('SELECT id, category_id, name, stream_url, tvg_id, tvg_name, logo_url FROM channels WHERE playlist_id = ?', playlistId),
-    database.getAllAsync<{ id: string; category_id: string | null; name: string; stream_url: string; poster_url: string | null; plot: string | null; release_year: number | null; external_id: string | null; genre: string | null; rating: number | null; backdrop_url: string | null; added_at: string | null; list_signature: string | null }>('SELECT id, category_id, name, stream_url, poster_url, plot, release_year, external_id, genre, rating, backdrop_url, added_at, list_signature FROM movies WHERE playlist_id = ?', playlistId),
-    database.getAllAsync<{ id: string; category_id: string | null; name: string; poster_url: string | null; plot: string | null; external_id: string | null; genre: string | null; rating: number | null; backdrop_url: string | null; release_year: number | null; added_at: string | null }>('SELECT id, category_id, name, poster_url, plot, external_id, genre, rating, backdrop_url, release_year, added_at FROM series WHERE playlist_id = ?', playlistId),
+    database.getAllAsync<{ id: string; name: string; kind: string; position: number }>(`SELECT ${CATEGORY_COLUMNS.join(', ')} FROM categories WHERE playlist_id = ?`, playlistId),
+    database.getAllAsync<{ id: string; category_id: string | null; name: string; stream_url: string; tvg_id: string | null; tvg_name: string | null; logo_url: string | null }>(`SELECT ${CHANNEL_COLUMNS.join(', ')} FROM channels WHERE playlist_id = ?`, playlistId),
+    database.getAllAsync<{ id: string; category_id: string | null; name: string; stream_url: string; poster_url: string | null; plot: string | null; release_year: number | null; external_id: string | null; genre: string | null; rating: number | null; backdrop_url: string | null; added_at: string | null; list_signature: string | null }>(`SELECT ${MOVIE_COLUMNS.join(', ')} FROM movies WHERE playlist_id = ?`, playlistId),
+    database.getAllAsync<{ id: string; category_id: string | null; name: string; poster_url: string | null; plot: string | null; external_id: string | null; genre: string | null; rating: number | null; backdrop_url: string | null; release_year: number | null; added_at: string | null }>(`SELECT ${SERIES_COLUMNS.join(', ')} FROM series WHERE playlist_id = ?`, playlistId),
     database.getAllAsync<{ id: string; series_id: string; season_number: number; episode_number: number; name: string; stream_url: string; duration_seconds: number | null }>('SELECT ep.* FROM episodes ep JOIN series s ON s.id = ep.series_id WHERE s.playlist_id = ?', playlistId),
   ]);
   // Episodes are compared for the series read again; a series gone from the list loses its own, and
@@ -120,9 +144,31 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
     return found ? [{ seriesId, ...found }] : [];
   });
 
-  // Every row is written again, as before, but several hundred per native call: a call costs
-  // about a millisecond on a TV, and a refresh of 200,000 titles made 400,000 of them.
-  // Serialized chunk by chunk inside insertRows: never the whole catalog's JSON at once in memory.
+  // Only the rows a refresh would change are written, several hundred per native call. A row is
+  // compared on every column the upsert writes, those the app derives (display name, sort key,
+  // language...) included: a new rule of presentation still reaches every row.
+  const stored = (rows: readonly object[]) => new Map(rows.map((row) => [(row as { id: string }).id, row as Record<string, unknown>]));
+  const categoryRows = changedRows(categories, stored(existingCategories), CATEGORY_COLUMNS, (item) => [item.id, playlistId, item.name, categoryDisplayName(item.name, item.kind), categorySortKey(item.name, item.kind), item.kind, item.position]);
+  const channelRows = changedRows(channels, stored(existingChannels), CHANNEL_COLUMNS, (item) => {
+    const displayName = channelDisplayName(item.name);
+    const rawCategory = item.categoryId ? categoryNames.get(item.categoryId) ?? '' : '';
+    const metadata = inferChannelMetadata(item.name, rawCategory);
+    return [item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.marker, item.tvgId, item.name, item.logoUrl, metadata.language, metadata.country, item.order];
+  });
+  const movieRows = changedRows(movies, stored(existingMovies), MOVIE_COLUMNS, (item) => {
+    const displayName = mediaDisplayName(item.name);
+    return [item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.marker, item.posterUrl, item.plot, item.releaseYear, item.externalId, item.genre, item.rating, item.backdropUrl, item.addedAt, item.signature];
+  }, MOVIE_DETAIL_COLUMNS);
+  const seriesRows = changedRows(series, stored(existingSeries), SERIES_COLUMNS, (item) => {
+    const displayName = mediaDisplayName(item.name);
+    return [item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.posterUrl, item.plot, item.externalId, item.genre, item.rating, item.backdropUrl, item.releaseYear, item.addedAt];
+  });
+  const episodeRows = changedRows(episodes, stored(existingEpisodes), EPISODE_COLUMNS, (item) => {
+    const displayName = episodeDisplayName(item.name, item.season, item.episode);
+    return [item.id, item.seriesId, item.season, item.episode, item.name, displayName, naturalSortKey(displayName), item.marker, item.duration];
+  });
+  // The provider's own entries go to SQLite whole, which keeps those that did not change (see
+  // providerPayloadConflict): hashing them in JavaScript cost more than the writes it saved.
   const payloadRow = (kind: 'channel' | 'movie' | 'series', item: XtreamCatalog['liveStreams'][number] | XtreamCatalog['vodStreams'][number] | XtreamCatalog['series'][number]) => {
     const provider = 'series_id' in item ? item.series_id : item.stream_id;
     const id = xtreamId(kind, kind === 'channel' ? `${playlistId}:live:${provider}` : `${playlistId}:${provider}`);
@@ -132,27 +178,17 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
       for (const [kind, items] of [['channel', catalog.liveStreams], ['movie', catalog.vodStreams], ['series', catalog.series]] as const) {
         await insertRows<(typeof items)[number]>(database, providerPayloadHead, items, (item) => payloadRow(kind, item), providerPayloadConflict);
       }
-      await insertRows(database, `INSERT INTO categories (id, playlist_id, name, display_name, sort_name, kind, position)`, categories, (item) => [item.id, playlistId, item.name, categoryDisplayName(item.name, item.kind), categorySortKey(item.name, item.kind), item.kind, item.position],
+      await insertRows(database, `INSERT INTO categories (${CATEGORY_COLUMNS.join(', ')})`, categoryRows, (row) => row,
         `ON CONFLICT(id) DO UPDATE SET name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, kind=excluded.kind, position=excluded.position`);
-      await insertRows(database, `INSERT INTO channels (id, playlist_id, category_id, name, display_name, sort_name, stream_url, tvg_id, tvg_name, logo_url, language, country, provider_order)`, channels, (item) => {
-        const displayName = channelDisplayName(item.name);
-        const rawCategory = item.categoryId ? categoryNames.get(item.categoryId) ?? '' : '';
-        const metadata = inferChannelMetadata(item.name, rawCategory);
-        return [item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.marker, item.tvgId, item.name, item.logoUrl, metadata.language, metadata.country, item.order];
-      }, `ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, tvg_id=excluded.tvg_id, tvg_name=excluded.tvg_name, logo_url=excluded.logo_url, language=excluded.language, country=excluded.country, provider_order=excluded.provider_order`);
+      await insertRows(database, `INSERT INTO channels (${CHANNEL_COLUMNS.join(', ')})`, channelRows, (row) => row,
+        `ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, tvg_id=excluded.tvg_id, tvg_name=excluded.tvg_name, logo_url=excluded.logo_url, language=excluded.language, country=excluded.country, provider_order=excluded.provider_order`);
       // Details the list leaves out keep what was read from the movie's own page.
-      await insertRows(database, `INSERT INTO movies (id, playlist_id, category_id, name, display_name, sort_name, stream_url, poster_url, plot, release_year, external_id, genre, rating, backdrop_url, added_at, list_signature)`, movies, (item) => {
-        const displayName = mediaDisplayName(item.name);
-        return [item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.marker, item.posterUrl, item.plot, item.releaseYear, item.externalId, item.genre, item.rating, item.backdropUrl, item.addedAt, item.signature];
-      }, `ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, poster_url=excluded.poster_url, plot=COALESCE(excluded.plot, movies.plot), release_year=COALESCE(excluded.release_year, movies.release_year), external_id=excluded.external_id, genre=COALESCE(excluded.genre, movies.genre), rating=COALESCE(excluded.rating, movies.rating), backdrop_url=COALESCE(excluded.backdrop_url, movies.backdrop_url), added_at=excluded.added_at, list_signature=excluded.list_signature`);
-      await insertRows(database, `INSERT INTO series (id, playlist_id, category_id, name, display_name, sort_name, poster_url, plot, external_id, genre, rating, backdrop_url, release_year, added_at)`, series, (item) => {
-        const displayName = mediaDisplayName(item.name);
-        return [item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.posterUrl, item.plot, item.externalId, item.genre, item.rating, item.backdropUrl, item.releaseYear, item.addedAt];
-      }, `ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, poster_url=excluded.poster_url, plot=excluded.plot, external_id=excluded.external_id, genre=excluded.genre, rating=excluded.rating, backdrop_url=excluded.backdrop_url, release_year=excluded.release_year, added_at=excluded.added_at`);
-      await insertRows(database, `INSERT INTO episodes (id, series_id, season_number, episode_number, name, display_name, sort_name, stream_url, duration_seconds)`, episodes, (item) => {
-        const displayName = episodeDisplayName(item.name, item.season, item.episode);
-        return [item.id, item.seriesId, item.season, item.episode, item.name, displayName, naturalSortKey(displayName), item.marker, item.duration];
-      }, `ON CONFLICT(id) DO UPDATE SET season_number=excluded.season_number, episode_number=excluded.episode_number, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, duration_seconds=excluded.duration_seconds`);
+      await insertRows(database, `INSERT INTO movies (${MOVIE_COLUMNS.join(', ')})`, movieRows, (row) => row,
+        `ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, poster_url=excluded.poster_url, plot=COALESCE(excluded.plot, movies.plot), release_year=COALESCE(excluded.release_year, movies.release_year), external_id=excluded.external_id, genre=COALESCE(excluded.genre, movies.genre), rating=COALESCE(excluded.rating, movies.rating), backdrop_url=COALESCE(excluded.backdrop_url, movies.backdrop_url), added_at=excluded.added_at, list_signature=excluded.list_signature`);
+      await insertRows(database, `INSERT INTO series (${SERIES_COLUMNS.join(', ')})`, seriesRows, (row) => row,
+        `ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, poster_url=excluded.poster_url, plot=excluded.plot, external_id=excluded.external_id, genre=excluded.genre, rating=excluded.rating, backdrop_url=excluded.backdrop_url, release_year=excluded.release_year, added_at=excluded.added_at`);
+      await insertRows(database, `INSERT INTO episodes (${EPISODE_COLUMNS.join(', ')})`, episodeRows, (row) => row,
+        `ON CONFLICT(id) DO UPDATE SET season_number=excluded.season_number, episode_number=excluded.episode_number, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, duration_seconds=excluded.duration_seconds`);
       await insertRows(database, providerPayloadHead, [...episodeCatalogs].flatMap(([seriesId, items]) => items.map((item) => ({ seriesId, item }))),
         ({ seriesId, item }) => [playlistId, 'episode', xtreamId('episode', `${seriesId}:${item.id}`), serializeProviderPayload(item.rawPayload ?? item)], providerPayloadConflict);
       await deleteMissing(database, 'channels', playlistId, snapshots.channels, new Set(channels.map((x) => x.id)));

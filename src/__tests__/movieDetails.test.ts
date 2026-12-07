@@ -181,3 +181,38 @@ it('refreshes thousands of titles in a few dozen native calls, with the same row
   const payload = main.prepare("SELECT json_extract(payload, '$.num') AS num FROM aggregation_payloads WHERE legacy_id = ?").get(xtreamId('channel', 'p:live:1003'));
   expect(payload).toEqual({ num: 3 });
 });
+
+describe('a refresh writes only what would change', () => {
+  const live = (num: number, id: number, name: string, extra: Record<string, unknown> = {}) => ({ num, stream_id: id, name, category_id: '1', epg_channel_id: null, stream_icon: null, ...extra });
+  const catalog = (liveStreams: ReturnType<typeof live>[]) => ({ liveCategories: [{ category_id: '1', category_name: 'FR' }], liveStreams, seriesCategories: [], series: [], vodCategories: [], vodStreams: [] });
+  const list = [live(1, 10, 'TF1'), live(2, 11, 'France 2')];
+  const revisions = () => ({ live: clock('live_catalog_revision'), aggregation: clock('aggregation_clock') });
+  const payload = (stream: number) => main.prepare('SELECT payload FROM aggregation_payloads WHERE legacy_id = ?').get(xtreamId('channel', `p:live:${stream}`)) as { payload: string };
+
+  it('touches nothing when the list is the same', async () => {
+    await syncXtreamCatalog('p', catalog(list) as never, new Map());
+    const before = revisions();
+    nativeCalls = 0;
+    const report = await syncXtreamCatalog('p', catalog(list) as never, new Map());
+    expect(report.channels).toMatchObject({ modified: 0, unchanged: 2 });
+    expect(revisions()).toEqual(before);
+    // The stored rows read once each, the provider's entries left as they were, the playlist's own row.
+    expect(nativeCalls).toBeLessThan(15);
+  });
+
+  it('writes a provider entry whose fields outside the list changed, and one another writer cleared', async () => {
+    await syncXtreamCatalog('p', catalog(list) as never, new Map());
+    await syncXtreamCatalog('p', catalog([live(1, 10, 'TF1', { rating: 5 }), list[1]!]) as never, new Map());
+    expect(JSON.parse(payload(10).payload)).toMatchObject({ rating: 5 });
+    main.prepare("UPDATE aggregation_payloads SET payload = '{}' WHERE legacy_id = ?").run(xtreamId('channel', 'p:live:11'));
+    await syncXtreamCatalog('p', catalog([live(1, 10, 'TF1', { rating: 5 }), list[1]!]) as never, new Map());
+    expect(JSON.parse(payload(11).payload)).toMatchObject({ name: 'France 2' });
+  });
+
+  it('writes again a row whose derived columns follow an older rule', async () => {
+    await syncXtreamCatalog('p', catalog(list) as never, new Map());
+    main.prepare("UPDATE channels SET display_name = 'tf1 (ancienne règle)', language = NULL WHERE id = ?").run(xtreamId('channel', 'p:live:10'));
+    await syncXtreamCatalog('p', catalog(list) as never, new Map());
+    expect(main.prepare('SELECT display_name AS displayName FROM channels WHERE id = ?').get(xtreamId('channel', 'p:live:10'))).toEqual({ displayName: 'TF1' });
+  });
+});

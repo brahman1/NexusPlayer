@@ -131,7 +131,8 @@ export function legacyCatalogVisibility(alias:string,kind:'movie'|'series'|'chan
   return `NOT EXISTS(SELECT 1 FROM categories category WHERE category.id=${alias}.category_id AND (${['XXX','ADULT','ADULTS','ADULTE','ADULTES','18+'].map(word=>`${label} LIKE '% ${word} %'`).join(' OR ')})) AND NOT EXISTS(SELECT 1 FROM aggregation_payloads raw WHERE raw.legacy_id=${alias}.id AND raw.kind='${kind}' AND json_extract(raw.payload,'$.is_adult') IN(1,'1'))`;
 }
 export const providerPayloadHead = 'INSERT INTO aggregation_payloads(playlist_id,kind,legacy_id,payload)';
-export const providerPayloadConflict = 'ON CONFLICT(playlist_id,kind,legacy_id) DO UPDATE SET payload=excluded.payload';
+// An entry the provider sent again unchanged is left as it is: SQLite compares, no page is rewritten.
+export const providerPayloadConflict = 'ON CONFLICT(playlist_id,kind,legacy_id) DO UPDATE SET payload=excluded.payload WHERE aggregation_payloads.payload IS NOT excluded.payload';
 export const providerPayloadSql = `${providerPayloadHead} VALUES(?,?,?,?)
     ${providerPayloadConflict}`;
 export function serializeProviderPayload(payload: unknown) {

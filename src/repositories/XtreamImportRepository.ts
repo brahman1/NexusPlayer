@@ -5,6 +5,7 @@ import { translate } from '../i18n';
 import { xtreamId } from '../utils/ids';
 import { deduplicateXtreamCatalog, type XtreamCatalog, type XtreamSection, type XtreamSectionCatalog, xtreamArtwork, xtreamProviderOrder, xtreamRating, xtreamTimestamp } from '../services/xtreamClient';
 import { categoryDisplayName, categorySortKey, channelDisplayName, inferChannelMetadata, mediaDisplayName, naturalSortKey } from '../services/channelPresentation';
+import { listDigest } from './XtreamSyncRepository';
 
 type DB=Awaited<ReturnType<typeof getDatabase>>;
 type SourceStatus = 'ready' | 'syncing';
@@ -44,9 +45,11 @@ async function persistSection<S extends XtreamSection>(database: DB, playlistId:
     const metadata = inferChannelMetadata(item.name, categoryNames.get(String(item.category_id)) ?? '');
     return [xtreamId('channel', `${playlistId}:live:${item.stream_id}`), playlistId, categoryIds.get(String(item.category_id)) ?? null, item.name, displayName, naturalSortKey(displayName), `xtream://live/${item.stream_id}.${item.container_extension || 'ts'}`, item.epg_channel_id || null, item.name, item.stream_icon || null, metadata.language, metadata.country, item.order];
   });
-  if (section === 'vod') await insertRows(database, 'INSERT INTO movies (id, playlist_id, category_id, name, display_name, sort_name, stream_url, poster_url, plot, release_year, external_id, genre, rating, backdrop_url, added_at)', clean.vodStreams, item => {
+  // With the list's digest, as a refresh writes it: the first refresh then leaves unchanged movies alone.
+  if (section === 'vod') await insertRows(database, 'INSERT INTO movies (id, playlist_id, category_id, name, display_name, sort_name, stream_url, poster_url, plot, release_year, external_id, genre, rating, backdrop_url, added_at, list_signature)', clean.vodStreams, item => {
     const displayName = mediaDisplayName(item.name);
-    return [xtreamId('movie', `${playlistId}:${item.stream_id}`), playlistId, categoryIds.get(String(item.category_id)) ?? null, item.name, displayName, naturalSortKey(displayName), `xtream://movie/${item.stream_id}.${item.container_extension || 'mp4'}`, item.stream_icon || null, item.plot || null, Number.parseInt(item.releaseDate?.slice(0, 4) || '', 10) || null, String(item.stream_id), item.genre?.trim() || null, xtreamRating(item.rating), xtreamArtwork(item.backdrop_path), xtreamTimestamp(item.added)];
+    const row = [xtreamId('movie', `${playlistId}:${item.stream_id}`), playlistId, categoryIds.get(String(item.category_id)) ?? null, item.name, displayName, naturalSortKey(displayName), `xtream://movie/${item.stream_id}.${item.container_extension || 'mp4'}`, item.stream_icon || null, item.plot || null, Number.parseInt(item.releaseDate?.slice(0, 4) || '', 10) || null, String(item.stream_id), item.genre?.trim() || null, xtreamRating(item.rating), xtreamArtwork(item.backdrop_path), xtreamTimestamp(item.added)] as const;
+    return [...row, listDigest(row[2], row[3], row[6], row[7], row[8], row[9], row[10], row[11], row[12], row[13], row[14])];
   });
   if (section === 'series') await insertRows(database, 'INSERT INTO series (id, playlist_id, category_id, name, display_name, sort_name, poster_url, plot, external_id, genre, rating, backdrop_url, release_year, added_at)', clean.series, item => {
     const displayName = mediaDisplayName(item.name);
