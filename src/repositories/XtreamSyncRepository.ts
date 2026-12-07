@@ -59,7 +59,9 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
     const tvgId = item.epg_channel_id || null;
     const logoUrl = item.stream_icon || null;
     const order = xtreamProviderOrder(item, index);
-    return { id: xtreamId('channel', `${playlistId}:live:${item.stream_id}`), categoryId, name: item.name, marker, tvgId, logoUrl, order, signature: signature(categoryId, item.name, marker, tvgId, item.name, logoUrl, order) };
+    // The same fields as the stored rows: with the position in the list added, every channel read as modified.
+    // A channel removed upstream shifts the provider's numbers of all the others: a new order, not a change.
+    return { id: xtreamId('channel', `${playlistId}:live:${item.stream_id}`), categoryId, name: item.name, marker, tvgId, logoUrl, order, signature: signature(categoryId, item.name, marker, tvgId, item.name, logoUrl) };
   });
   const movies: MovieRecord[] = clean.vodStreams.map((item) => {
     const categoryId = categoryIds.get(`movie:${item.category_id}`) ?? null;

@@ -156,3 +156,13 @@ describe('movie details read in the background', () => {
     expect(movie(id)).toMatchObject({ genre: 'Drame', plot: 'Résumé' });
   });
 });
+
+it('counts as modified only the channels whose entry changed, not those the provider renumbered', async () => {
+  const live = (num: number, id: number, name: string) => ({ num, stream_id: id, name, category_id: '1', epg_channel_id: null, stream_icon: null });
+  const catalog = (liveStreams: ReturnType<typeof live>[]) => ({ liveCategories: [{ category_id: '1', category_name: 'FR' }], liveStreams, seriesCategories: [], series: [], vodCategories: [], vodStreams: [] });
+  await syncXtreamCatalog('p', catalog([live(1, 10, 'TF1'), live(2, 11, 'France 2'), live(3, 12, 'France 3')]) as never, new Map());
+  // France 2 removed upstream: France 3 becomes number 2.
+  const report = await syncXtreamCatalog('p', catalog([live(1, 10, 'TF1'), live(2, 12, 'France 3')]) as never, new Map());
+  expect(report.channels).toMatchObject({ added: 0, modified: 0, removed: 1, unchanged: 2 });
+  expect(main.prepare('SELECT provider_order AS position FROM channels WHERE id = ?').get(xtreamId('channel', 'p:live:12'))).toEqual({ position: 2 });
+});

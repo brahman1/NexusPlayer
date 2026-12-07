@@ -188,6 +188,26 @@ describe('Live channel catalog', () => {
     expect(stationOf('g')).not.toBe(stationOf('f'));
   });
 
+  it('keeps the channels it derived when the provider only renumbered them', () => {
+    const records = [record('a', 'FR: TF1 HD', 'FR| GÉNÉRAL', { providerOrder: 1 }), record('b', 'FR: FRANCE 3 HD', 'FR| GÉNÉRAL', { providerOrder: 3 })];
+    const saved = buildLiveCatalog(records);
+    const seeds = new Map(saved.flatMap((station) => station.variants.map((variant) => [variant.id, variant] as const)));
+    const memo: LiveCatalogMemo = new Map();
+    const index = createLiveCatalogIndex({}, memo, seeds);
+    index.add([records[0]!, { ...records[1]!, providerOrder: 2 }]);
+    const catalog = index.finish();
+    const france3 = catalog.flatMap((station) => station.variants).find((variant) => variant.id === 'b')!;
+    expect(france3.providerOrder).toBe(2);
+    // Taken from the saved catalog, not derived again.
+    expect(france3.derivation).toBe(seeds.get('b')!.derivation);
+    // Renumbered again within the session: the memo keeps its derivation too.
+    const again = createLiveCatalogIndex({}, memo);
+    again.add([records[0]!, { ...records[1]!, providerOrder: 5 }]);
+    const moved = again.finish().flatMap((station) => station.variants).find((variant) => variant.id === 'b')!;
+    expect(moved.providerOrder).toBe(5);
+    expect(moved.derivation).toBe(seeds.get('b')!.derivation);
+  });
+
   it('knows the French national channels by the names providers use', () => {
     const catalog = buildLiveCatalog([record('a', 'FR| FRANCE 2 HD', 'FR| GENERALISTES'), record('b', 'FRANCE 2 FHD', 'FR| FHD'),
       record('c', 'FR| FRANCE 3 ALPES', 'FR| REGIONS')]);

@@ -85,9 +85,15 @@ function networkOf(name: string) {
   return undefined;
 }
 function evidence(origin: CatalogEvidence['origin']) { return String(EVIDENCE_ORIGINS.indexOf(origin)); }
+// The provider's position is not derived from: when only it moved (a channel removed upstream renumbers all
+// the others), the channel keeps its derivation and takes the new position.
+const ORDER_INPUT = RECORD_INPUTS.indexOf('providerOrder');
 function inputsChanged(derived: DerivedChannel, record: LiveRecord) {
-  for (let at = 0; at < RECORD_INPUTS.length; at++) if (derived.inputs[at] !== (record[RECORD_INPUTS[at]!] ?? null)) return true;
+  for (let at = 0; at < RECORD_INPUTS.length; at++) if (at !== ORDER_INPUT && derived.inputs[at] !== (record[RECORD_INPUTS[at]!] ?? null)) return true;
   return false;
+}
+function withOrder<T extends { variant: LiveVariant }>(derived: T, record: LiveRecord): T {
+  return (derived.variant.providerOrder ?? null) === (record.providerOrder ?? null) ? derived : { ...derived, variant: { ...derived.variant, providerOrder: record.providerOrder } };
 }
 function inputsOf(record: LiveRecord) { return RECORD_INPUTS.map((field) => record[field] ?? null); }
 /** A channel saved by an earlier build, taken as it was when its row and correction have not changed. */
@@ -96,7 +102,7 @@ function restored(seed: LiveVariant | undefined, record: LiveRecord, correction:
   if (!seed || !Array.isArray(derivation) || derivation.length !== 8 || derivation[7] !== correction) return null;
   // The variant carries the derived country and language: the row's own are in the derivation.
   if (derivation[1] !== (record.country ?? null) || derivation[2] !== (record.language ?? null)) return null;
-  for (const field of RECORD_INPUTS) if (field !== 'country' && field !== 'language' && (seed[field] ?? null) !== (record[field] ?? null)) return null;
+  for (const field of RECORD_INPUTS) if (field !== 'country' && field !== 'language' && field !== 'providerOrder' && (seed[field] ?? null) !== (record[field] ?? null)) return null;
   return { variant: seed, id: derivation[0], name: seed.displayName, network: derivation[4], theme: derivation[3], country: seed.country, searchText: derivation[5], sortKey: derivation[6] };
 }
 
@@ -162,7 +168,11 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, mem
     const correctionText = correction ? JSON.stringify(correction) : '';
     let derived = memo?.get(record.id);
     if (!derived || derived.correction !== correctionText || inputsChanged(derived, record)) {
-      derived = { ...restored(seeds?.get(record.id), record, correctionText) ?? derive(record, correction, correctionText), inputs: inputsOf(record), correction: correctionText };
+      const seed = restored(seeds?.get(record.id), record, correctionText);
+      derived = { ...seed ? withOrder(seed, record) : derive(record, correction, correctionText), inputs: inputsOf(record), correction: correctionText };
+      memo?.set(record.id, derived);
+    } else if ((derived.variant.providerOrder ?? null) !== (record.providerOrder ?? null)) {
+      derived = { ...withOrder(derived, record), inputs: inputsOf(record) };
       memo?.set(record.id, derived);
     }
     const { variant, id, theme } = derived;
