@@ -7,7 +7,7 @@ import { Screen } from '../components/Screen';
 import { useI18n } from '../i18n';
 import { ContentPreferencesRepository, type ContentFacet } from '../repositories/ContentPreferencesRepository';
 import { LiveCatalogRepository } from '../repositories/LiveCatalogRepository';
-import { localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
+import { deviceCountry, localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
 import { allContentThemes, contentThemeLabel } from '../services/contentTaxonomy';
 import { describeImportActivity, importActivity, useImportActivity } from '../services/importActivity';
 import { useCatalogOrganizing } from '../services/catalogOrganizing';
@@ -39,8 +39,9 @@ export function WelcomeWorldScreen() {
   const [step, setStep] = useState(0);
   const [choices] = useState(experience.get);
   const [languages, setLanguages] = useState(() => choices.liveLanguages.length ? choices.liveLanguages : [language]);
-  // A French-speaking viewer most often wants French channels: suggested, one press to remove.
-  const [countries, setCountries] = useState(() => choices.countries.length ? choices.countries : language === 'fr' ? ['FR'] : []);
+  // The device's country is suggested, one press to remove: a French-speaking viewer may be Belgian, an
+  // Arabic-speaking one Algerian. The app's language alone says nothing of it.
+  const [countries, setCountries] = useState(() => { if (choices.countries.length) return choices.countries; const region = deviceCountry(); return region ? [region] : []; });
   const [themes, setThemes] = useState(choices.themes);
   const [facets, setFacets] = useState<{ languages: ContentFacet[]; countries: ContentFacet[] }>({ languages: [], countries: [] });
   // The home screen needs the channel catalog: it is built while the viewer answers.

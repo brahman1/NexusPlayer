@@ -1,6 +1,6 @@
 import type { LiveStation } from './liveCatalog';
 import { mayBeSportEvent, readSportEvent, sportTiming } from './sportEvents';
-import { LAST_TNT_NUMBER, tntNumber } from './tntNumbers';
+import { countrySpeaks, LAST_NATIONAL_PLACE, nationalPlace } from './nationalChannels';
 
 export type ViewingPreferences = {
   liveLanguages: string[]; audioLanguages: string[]; subtitleLanguage: string;
@@ -48,8 +48,10 @@ function idleEventSlot(station: LiveStation, now: number) {
 }
 
 /**
- * National channels of a chosen country (the French TNT, TF1 first) come before the theme channels of the
- * same language; idle event slots fall behind the channels of their theme. Ties go to the channels with a guide.
+ * Channels of a chosen country come before those that only share its language (a Belgian viewer's RTL TVI
+ * before TF1, an Algerian viewer's Ennahar before a Gulf channel); its national channels (the French TNT,
+ * TF1 first; La Une, RTL TVI…) come first among them. Idle event slots fall behind the channels of their
+ * theme. Ties go to the channels with a guide.
  */
 export function rankLiveStations(stations: LiveStation[], preferences: ViewingPreferences, history: ViewingHistory = {}, less: string[] = [], now = Date.now()) {
   const suppressed = new Set(less);
@@ -59,19 +61,25 @@ export function rankLiveStations(stations: LiveStation[], preferences: ViewingPr
     const signal = preferences.learnFromHistory ? history[station.id] : undefined;
     const ageDays = signal ? Math.max(0, (now - signal.lastAt) / 86_400_000) : Infinity;
     const habit = signal && signal.seconds >= 30 ? Math.min(18, Math.log2(1 + signal.seconds / 60) * 3) * Math.pow(0.5, ageDays / 14) : 0;
-    const country = preferences.countries.includes(station.country ?? '');
-    const tnt = preferences.countries.includes('FR') ? tntNumber(station) : null;
-    // +30 for a national channel, in place of its theme (TF1 Séries Films stays with TF1), and a hair more for
-    // a lower number: TF1, France 2, France 3…
-    const national = tnt === null ? 0 : 30 + (LAST_TNT_NUMBER - tnt) / 100;
+    const nationalChannel = nationalPlace(station, preferences.countries);
+    const home = preferences.countries.includes(station.country ?? '') ? station.country : nationalChannel?.country ?? null;
+    // A chosen country counts more than a chosen language, as long as the channel speaks one of the chosen
+    // languages, or its language is unknown and its country speaks one (Belgian and Algerian channels are
+    // rarely tagged with theirs): France suggested to an Arabic-speaking viewer does not put French channels
+    // before Arabic ones.
+    const spoken = !preferences.liveLanguages.length || matchingLanguage
+      || (home !== null && station.variants.every((variant) => !variant.language) && countrySpeaks(home, preferences.liveLanguages));
+    const country = home !== null;
+    // +30 for a national channel in a language of the viewer, in place of its theme (TF1 Séries Films stays with
+    // TF1), and a hair more for a higher place: TF1, France 2, France 3…
+    const national = nationalChannel === null || !spoken ? 0 : 30 + (LAST_NATIONAL_PLACE - nationalChannel.place) / 100;
     const guide = station.variants.some((variant) => variant.tvgId) ? 5 : 0;
     // The channel of this time of day comes before favorites: the news at 20:00, the match on Saturday night.
     const days = daysAtThisHour(signal, now);
     const routine = days >= ROUTINE_DAYS ? 120 + Math.min(20, days * 2) : 0;
-    // Geography alone cannot outrank an explicitly chosen language or interest.
-    const score = routine + (station.isFavorite ? 100 : 0) + (matchingLanguage ? 35 : 0) + (matchingTheme && !national ? 25 : 0) + habit + (country ? 5 : 0) + national + guide
+    const score = routine + (station.isFavorite ? 100 : 0) + (matchingLanguage ? 35 : 0) + (matchingTheme && !national ? 25 : 0) + habit + (country ? spoken ? 40 : 5 : 0) + national + guide
       - (idleEventSlot(station, now) ? 30 : 0) - (suppressed.has(station.id) ? 1_000 : 0);
-    const reason: RecommendationReason = routine ? 'routine' : station.isFavorite ? 'favorite' : matchingLanguage ? 'language' : matchingTheme ? 'interest' : habit > 0 ? 'habit' : country ? 'country' : 'discovery';
+    const reason: RecommendationReason = routine ? 'routine' : station.isFavorite ? 'favorite' : country && spoken ? 'country' : matchingLanguage ? 'language' : matchingTheme ? 'interest' : habit > 0 ? 'habit' : country ? 'country' : 'discovery';
     return { station, score, reason };
   }).sort((a, b) => b.score - a.score || ordinal(a.station.sortKey, b.station.sortKey) || ordinal(a.station.id, b.station.id));
 }

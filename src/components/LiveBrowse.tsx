@@ -4,6 +4,7 @@ import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 
 import { useI18n } from '../i18n';
 import type { GuideSlot } from '../repositories/LiveProgrammeRepository';
+import { localizedCountryName } from '../services/channelPresentation';
 import { contentThemeLabel, type ContentThemeId } from '../services/contentTaxonomy';
 import type { LiveFilters, LiveStation } from '../services/liveCatalog';
 import { colors, radii, spacing, typography } from '../theme/tokens';
@@ -29,13 +30,17 @@ export function LiveModeSwitch({ mode, onChange }: { mode: LiveMode; onChange: (
 
 const QUICK_THEMES: ContentThemeId[] = ['sports', 'news', 'cinema', 'kids', 'documentary', 'entertainment'];
 
-/** One tap filters: favorites and the main themes, then the country list and every other filter. */
-export function LiveQuickFilters({ filters, onChange, onCountries, onMore }: { filters: LiveFilters; onChange: (filters: LiveFilters) => void; onCountries: () => void; onMore: () => void }) {
+/**
+ * One tap filters: favorites, the viewer's countries (`myCountries`, when chosen) and the main themes, then
+ * the country list and every other filter.
+ */
+export function LiveQuickFilters({ filters, onChange, onCountries, onMore, myCountries = [] }: { filters: LiveFilters; onChange: (filters: LiveFilters) => void; onCountries: () => void; onMore: () => void; myCountries?: string[] }) {
   const { language, tx } = useI18n();
-  const plain = !filters.favorites && !filters.theme;
+  const plain = !filters.favorites && !filters.theme && !filters.countries?.length;
   return <ScrollView horizontal contentContainerStyle={styles.chips} showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-    <FilterChip active={plain} label={tx('Toutes', 'All')} onPress={() => onChange({ ...filters, favorites: undefined, theme: undefined })} />
+    <FilterChip active={plain} label={tx('Toutes', 'All')} onPress={() => onChange({ ...filters, favorites: undefined, theme: undefined, countries: undefined })} />
     <FilterChip active={Boolean(filters.favorites)} label={tx('Favoris', 'Favorites')} onPress={() => onChange({ ...filters, favorites: filters.favorites ? undefined : true })} />
+    {myCountries.length > 0 && <FilterChip active={Boolean(filters.countries?.length)} label={myCountries.length === 1 ? localizedCountryName(myCountries[0]!, language) : tx('Mes pays', 'My countries')} onPress={() => onChange({ ...filters, countries: filters.countries?.length ? undefined : myCountries })} />}
     {QUICK_THEMES.map((theme) => <FilterChip active={filters.theme === theme} key={theme} label={contentThemeLabel(theme, language)} onPress={() => onChange({ ...filters, theme: filters.theme === theme ? undefined : theme })} />)}
     <FilterChip active={Boolean(filters.country)} label={tx('Pays', 'Countries')} onPress={onCountries} />
     <FilterChip active={Boolean(filters.network || filters.language || filters.quality || filters.category || filters.playlistId)} label={tx('Plus de filtres', 'More filters')} onPress={onMore} />

@@ -4,6 +4,7 @@ import { initializeAppLanguage } from '../i18n';
 import { catalogOrganizing } from '../services/catalogOrganizing';
 import { importActivity } from '../services/importActivity';
 import { experience } from '../storage/experience';
+import * as presentation from '../services/channelPresentation';
 
 const mockReplace = jest.fn();
 jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: () => null }));
@@ -15,7 +16,8 @@ jest.mock('../repositories/ContentPreferencesRepository', () => ({ ContentPrefer
 })) }));
 
 describe('Mon univers', () => {
-  beforeEach(() => { initializeAppLanguage('fr'); mockReplace.mockClear(); catalogOrganizing.set(false); });
+  beforeEach(() => { initializeAppLanguage('fr'); mockReplace.mockClear(); catalogOrganizing.set(false); jest.spyOn(presentation, 'deviceCountry').mockReturnValue('FR'); });
+  afterEach(() => jest.restoreAllMocks());
 
   it('keeps nothing of a question skipped, and starts without interests when the last one is skipped', async () => {
     const view = await render(<WelcomeWorldScreen />);
@@ -25,6 +27,18 @@ describe('Mon univers', () => {
     await fireEvent.press(view.getByText('Commencer sans centres d’intérêt'));
     expect(experience.get()).toMatchObject({ liveLanguages: [], countries: ['FR'], themes: [], completed: true });
     expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
+    await view.unmount();
+  });
+
+  it('suggests the device country, not the app language: a French-speaking Belgian gets Belgium', async () => {
+    jest.spyOn(presentation, 'deviceCountry').mockReturnValue('BE');
+    experience.set({ ...experience.get(), countries: [] });
+    const view = await render(<WelcomeWorldScreen />);
+    await act(async () => {});
+    await fireEvent.press(view.getByText('Passer cette question'));
+    await fireEvent.press(view.getByText('Continuer'));
+    await fireEvent.press(view.getByText('Commencer sans centres d’intérêt'));
+    expect(experience.get().countries).toEqual(['BE']);
     await view.unmount();
   });
 

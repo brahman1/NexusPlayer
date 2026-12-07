@@ -36,6 +36,8 @@ export type LiveStation = {
 export type LiveFilters = {
   query?: string; theme?: ContentThemeId; network?: string; country?: string; language?: string;
   quality?: ContentQuality; playlistId?: string; category?: string; favorites?: boolean; recent?: boolean;
+  /** Only the channels of these countries (« Mes pays »): those of unknown country go too. */
+  countries?: string[];
 };
 export type LiveFacet = { value: string; count: number };
 export type LiveFacets = { themes: LiveFacet[]; networks: LiveFacet[]; countries: LiveFacet[]; languages: LiveFacet[]; qualities: LiveFacet[]; sources: LiveFacet[]; categories: LiveFacet[] };
@@ -305,6 +307,7 @@ export function filterLiveCatalog(stations: LiveStation[], filters: LiveFilters)
   const result: LiveStation[] = [];
   for (const station of stations) {
     if (theme && station.theme !== theme || country && station.country !== country || filters.network && station.network !== filters.network) continue;
+    if (filters.countries?.length && !filters.countries.includes(station.country ?? '')) continue;
     const variants = station.variants.filter((variant) =>
       (!filters.playlistId || variant.playlistId === filters.playlistId) &&
       (!filters.category || variant.categoryName === filters.category) &&

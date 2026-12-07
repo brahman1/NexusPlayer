@@ -177,7 +177,7 @@ export function GuideScreen() {
       <Text style={styles.day}>{day}</Text>
     </View>
     <View style={styles.toolbar}>
-      <LiveQuickFilters filters={filters} onChange={setFilters} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />
+      <LiveQuickFilters filters={filters} myCountries={choices.countries} onChange={setFilters} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />
       <View style={styles.navigation}>
         <ActionButton accessibilityLabel={tx('Jour précédent', 'Previous day')} icon="play-skip-back" label="" onPress={() => shift(-24)} variant="secondary" />
         <ActionButton accessibilityLabel={tx('Deux heures plus tôt', 'Two hours earlier')} icon="chevron-back" label="2 h" onPress={() => shift(-2)} variant="secondary" />

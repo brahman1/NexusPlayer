@@ -1,9 +1,9 @@
 const COUNTRY_NAMES: Record<string, string> = {
-  AM: 'Arménie', AR: 'Argentine', BE: 'Belgique', BR: 'Brésil', CA: 'Canada', CH: 'Suisse', CN: 'Chine', DE: 'Allemagne', DZ: 'Algérie', EG: 'Égypte', ES: 'Espagne', FR: 'France', GB: 'Royaume-Uni', GR: 'Grèce', IN: 'Inde', IT: 'Italie', JP: 'Japon', KR: 'Corée du Sud', MA: 'Maroc', MX: 'Mexique', NL: 'Pays-Bas', PL: 'Pologne', PT: 'Portugal', RO: 'Roumanie', RU: 'Russie', SA: 'Arabie saoudite', TN: 'Tunisie', TR: 'Turquie', US: 'États-Unis',
+  AM: 'Arménie', AR: 'Argentine', BE: 'Belgique', BR: 'Brésil', CA: 'Canada', CH: 'Suisse', CN: 'Chine', DE: 'Allemagne', DZ: 'Algérie', EG: 'Égypte', ES: 'Espagne', FR: 'France', GB: 'Royaume-Uni', GR: 'Grèce', IN: 'Inde', IT: 'Italie', JP: 'Japon', KR: 'Corée du Sud', LB: 'Liban', LU: 'Luxembourg', MA: 'Maroc', MX: 'Mexique', NL: 'Pays-Bas', PL: 'Pologne', PT: 'Portugal', RO: 'Roumanie', RU: 'Russie', SA: 'Arabie saoudite', SN: 'Sénégal', TN: 'Tunisie', TR: 'Turquie', US: 'États-Unis',
 };
 
 const COUNTRY_NAMES_EN: Record<string, string> = {
-  AM: 'Armenia', AR: 'Argentina', BE: 'Belgium', BR: 'Brazil', CA: 'Canada', CH: 'Switzerland', CN: 'China', DE: 'Germany', DZ: 'Algeria', EG: 'Egypt', ES: 'Spain', FR: 'France', GB: 'United Kingdom', GR: 'Greece', IN: 'India', IT: 'Italy', JP: 'Japan', KR: 'South Korea', MA: 'Morocco', MX: 'Mexico', NL: 'Netherlands', PL: 'Poland', PT: 'Portugal', RO: 'Romania', RU: 'Russia', SA: 'Saudi Arabia', TN: 'Tunisia', TR: 'Turkey', US: 'United States',
+  AM: 'Armenia', AR: 'Argentina', BE: 'Belgium', BR: 'Brazil', CA: 'Canada', CH: 'Switzerland', CN: 'China', DE: 'Germany', DZ: 'Algeria', EG: 'Egypt', ES: 'Spain', FR: 'France', GB: 'United Kingdom', GR: 'Greece', IN: 'India', IT: 'Italy', JP: 'Japan', KR: 'South Korea', LB: 'Lebanon', LU: 'Luxembourg', MA: 'Morocco', MX: 'Mexico', NL: 'Netherlands', PL: 'Poland', PT: 'Portugal', RO: 'Romania', RU: 'Russia', SA: 'Saudi Arabia', SN: 'Senegal', TN: 'Tunisia', TR: 'Turkey', US: 'United States',
 };
 
 const CATEGORY_NAMES_EN: Record<string, string> = {
@@ -72,6 +72,9 @@ const COUNTRY_ALIASES: Record<string, string> = {
   ALGERIAN: 'DZ', ALGERIENNE: 'DZ', ALGERIENNES: 'DZ', ALGERIENS: 'DZ', ALGERIEN: 'DZ', ALG: 'DZ', الجزائر: 'DZ', جزائرية: 'DZ', جزائريه: 'DZ',
   ALGERIA: 'DZ', ALGERIE: 'DZ', ARM: 'AM', ARMENIA: 'AM', ARMENIE: 'AM', BRAZIL: 'BR', BRESIL: 'BR', CANADA: 'CA', CHINA: 'CN', CHINE: 'CN', EGYPT: 'EG', EGYPTE: 'EG', FRANCE: 'FR', GERMANY: 'DE', ALLEMAGNE: 'DE', GREECE: 'GR', GRECE: 'GR', INDIA: 'IN', INDE: 'IN', ITALY: 'IT', ITALIE: 'IT', JAPAN: 'JP', JAPON: 'JP', KOREA: 'KR', MAROC: 'MA', MEXICO: 'MX', MEXIQUE: 'MX', NETHERLANDS: 'NL', PAYS_BAS: 'NL', POLAND: 'PL', POLOGNE: 'PL', PORTUGAL: 'PT', ROMANIA: 'RO', ROUMANIE: 'RO', RUSSIA: 'RU', RUSSIE: 'RU', SPAIN: 'ES', ESPAGNE: 'ES', SWITZERLAND: 'CH', SUISSE: 'CH', TUNISIA: 'TN', TUNISIE: 'TN', TURKEY: 'TR', TURKIYE: 'TR', TURQUIE: 'TR', UK: 'GB', UNITED_KINGDOM: 'GB', ROYAUME_UNI: 'GB', USA: 'US', UNITED_STATES: 'US', ETATS_UNIS: 'US',
   AMERICAN: 'US', ARMENIAN: 'AM', BRITISH: 'GB', FRENCH: 'FR', TURKISH: 'TR',
+  BELGIQUE: 'BE', BELGIUM: 'BE', BELGE: 'BE', BELGES: 'BE', BELGIAN: 'BE', MOROCCO: 'MA', MOROCCAN: 'MA', MAROCAIN: 'MA', MAROCAINE: 'MA', MAROCAINES: 'MA', MAROCAINS: 'MA', المغرب: 'MA',
+  TUNISIAN: 'TN', TUNISIEN: 'TN', TUNISIENNE: 'TN', TUNISIENNES: 'TN', TUNISIENS: 'TN', تونس: 'TN', QUEBEC: 'CA', LIBAN: 'LB', LEBANON: 'LB', LEBANESE: 'LB', LIBANAIS: 'LB', LIBANAISE: 'LB', لبنان: 'LB',
+  LUXEMBOURG: 'LU', SENEGAL: 'SN', SENEGALAIS: 'SN',
 };
 
 const LANGUAGE_ALIASES: Record<string, string> = {
@@ -249,6 +252,8 @@ function categoryPresentation(raw: string, kind: CategoryKind) {
 
 export function categoryDisplayName(raw: string, kind: CategoryKind = 'live') { return categoryPresentation(raw, kind).label; }
 function viewerRegion() { return Intl.DateTimeFormat().resolvedOptions().locale.match(/[-_]([A-Z]{2})(?:[-_]|$)/i)?.[1]?.toUpperCase() ?? null; }
+/** The country the device is set to, when it is one channels are sorted by; null otherwise. */
+export function deviceCountry() { const region = viewerRegion(); return region && COUNTRY_NAMES[region] ? region : null; }
 export function categorySortKey(raw: string, kind: CategoryKind = 'live', preferredRegion = viewerRegion()) {
   const item = categoryPresentation(raw, kind);
   const regionRank = item.countryCode === preferredRegion ? 0 : item.countryCode ? 2 : 1;

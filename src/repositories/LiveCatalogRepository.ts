@@ -29,7 +29,7 @@ export function staleLiveCatalog() { return cached?.resolved ?? previous; }
 export function liveCatalogSaved() { return saving; }
 export function clearLiveCatalogCache() { cached = null; previous = null; staleRead = null; derived.clear(); }
 // 7: channels carry the provider's order.
-const INDEX_VERSION = 9;
+const INDEX_VERSION = 10;
 /**
  * What the channels saved for the home screen must have been built with to be shown at startup: the
  * same catalog format and personal corrections, parental controls locked. Null while they are

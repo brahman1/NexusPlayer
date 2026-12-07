@@ -1,4 +1,4 @@
-import { buildLiveCatalog, bestLiveVariant, type LiveRecord } from '../services/liveCatalog';
+import { buildLiveCatalog, bestLiveVariant, filterLiveCatalog, type LiveRecord } from '../services/liveCatalog';
 import { daysAtThisHour, localGreeting, rankLiveStations, recordViewing, recommendationLabel, routineStations, type ViewingHistory, type ViewingPreferences } from '../services/personalization';
 
 const row = (id: string, name: string, categoryName: string): LiveRecord => ({ id, name, categoryName, playlistId: 's', sourceName: '', tvgId: null, tvgName: null, country: null, language: null, logoUrl: null, isFavorite: false, lastWatchedAt: null });
@@ -86,4 +86,34 @@ it('gives the national bonus only to the countries chosen', () => {
   const stations = buildLiveCatalog([{ ...row('tf1', 'TF1', 'FR| GÉNÉRAL'), country: 'FR' }]);
   const score = (countries: string[]) => rankLiveStations(stations, { ...choices, liveLanguages: [], themes: [], countries })[0]!.score;
   expect(score(['FR']) - score(['DE'])).toBeGreaterThanOrEqual(30);
+});
+
+describe('preferred countries', () => {
+  const ids = (ranked: ReturnType<typeof rankLiveStations>) => ranked.map((item) => item.station.variants[0]!.id);
+  it('put a French-speaking Belgian viewer\'s channels before French ones, national channels first', () => {
+    const stations = buildLiveCatalog([row('tf1', 'TF1 HD', 'FR | GENERAL'), row('m6', 'M6', 'FR | GENERAL'), row('club', 'BE: CLUB RTL', 'BELGIQUE'), row('rtl', 'BE| RTL TVI HD', 'BELGIQUE'), row('une', 'BE| LA UNE', 'BE | RTBF')]);
+    const ranked = rankLiveStations(stations, { ...choices, liveLanguages: ['fr'], countries: ['BE'], themes: [] });
+    expect(ids(ranked).slice(0, 3)).toEqual(['une', 'rtl', 'club']);
+    expect(ranked[0]?.reason).toBe('country');
+  });
+  it('put Algerian channels first for an Arabic-speaking viewer who chose Algeria', () => {
+    const stations = buildLiveCatalog([row('mbc', 'MBC 1 AR', 'AR | GENERAL'), row('nahar', 'DZ: ENNAHAR TV', 'DZ'), row('entv', 'DZ: ENTV', 'DZ')]);
+    const ranked = rankLiveStations(stations, { ...choices, liveLanguages: ['ar'], countries: ['DZ'], themes: [] });
+    expect(ids(ranked)).toEqual(['entv', 'nahar', 'mbc']);
+  });
+  it('do not put the channels of a suggested country before those of the chosen language', () => {
+    const stations = buildLiveCatalog([row('tf1', 'TF1', 'FR | GENERAL'), row('mbc', 'MBC 1 AR', 'AR | GENERAL')]);
+    const ranked = rankLiveStations(stations, { ...choices, liveLanguages: ['ar'], countries: ['FR'], themes: [] });
+    expect(ids(ranked)).toEqual(['mbc', 'tf1']);
+  });
+  it('are read from folder names the provider writes in full', () => {
+    const stations = buildLiveCatalog([row('be', 'RTL TVI', 'BELGIQUE'), row('ma', '2M', 'MOROCCO'), row('lb', 'LBC', 'LIBAN')]);
+    expect(Object.fromEntries(stations.map((station) => [station.variants[0]!.id, station.country]))).toEqual({ be: 'BE', ma: 'MA', lb: 'LB' });
+  });
+});
+
+it('keeps only the viewer\'s countries on request', async () => {
+  const stations = buildLiveCatalog([row('be', 'BE| RTL TVI', 'BELGIQUE'), row('fr', 'FR| TF1', 'FRANCE'), row('dz', 'DZ: ENTV', 'DZ'), row('x', 'Some channel', 'MISC')]);
+  expect(filterLiveCatalog(stations, { countries: ['BE', 'DZ'] }).map((station) => station.variants[0]!.id).sort()).toEqual(['be', 'dz']);
+  expect(filterLiveCatalog(stations, { countries: [] })).toHaveLength(4);
 });
