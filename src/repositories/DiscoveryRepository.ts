@@ -1,5 +1,5 @@
 import { getDatabase } from '../storage/database';
-import { getAppLanguage, translate } from '../i18n';
+import { getAppLanguage } from '../i18n';
 import type { Channel, Movie, Series } from '../types/domain';
 import { channelDisplayName, inferChannelMetadata, localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
 import { categorySearchTerms, parseContentSearchIntent, type ContentThemeId } from '../services/contentTaxonomy';
@@ -22,34 +22,64 @@ export type SearchResult = { id: string; kind: 'channel' | 'programme' | 'movie'
 
 type Lookup = { getAllAsync<T>(sql: string, ...params: string[]): Promise<T[]> };
 
+// A provider's mark in front of a programme title: `Live: TF1 Rendez-vous Sport`, `LIVE - Match`.
+const LIVE_MARK = /^\s*(?:live|direct|en direct)\s*[:|-]\s*/i;
+const airingKey = (result: SearchResult) => `${result.subtitle ?? ''}\u0000${result.startsAt ?? ''}`;
+
 /**
- * Adds the artwork the search screen shows: posters for films and series, logos for channels, and for
- * a programme the channel that airs it (name and logo) instead of the guide's channel id.
+ * One card per programme: a channel with two guides (`tf1.fr`, `TF1.fr`) gives the same airing twice, under
+ * two titles (« TF1, rendez-vous sport », « Live: TF1 Rendez-vous Sport »). The title without a mark stays.
  */
-export async function withArtwork(db: Lookup, results: SearchResult[]): Promise<SearchResult[]> {
+function onceEachAiring(results: SearchResult[]) {
+  const kept = new Map<string, SearchResult>();
+  for (const result of results) {
+    if (result.kind !== 'programme' || !result.channelId || !result.startsAt) continue;
+    const key = airingKey(result);
+    const previous = kept.get(key);
+    if (!previous || (LIVE_MARK.test(previous.title) && !LIVE_MARK.test(result.title))) kept.set(key, result);
+  }
+  return results.filter((result) => result.kind !== 'programme' || !result.channelId || !result.startsAt || kept.get(airingKey(result)) === result);
+}
+
+/**
+ * Adds the artwork the search screen shows: posters for films and series, logos and the programme on air
+ * for channels, and for a programme the channel that airs it (name and logo) instead of the guide's channel id.
+ */
+export async function withArtwork(db: Lookup, results: SearchResult[], now = new Date().toISOString()): Promise<SearchResult[]> {
   const ids = (kind: SearchResult['kind']) => [...new Set(results.filter((result) => result.kind === kind).map((result) => result.id))];
   const marks = (list: string[]) => list.map(() => '?').join(',');
   const images = async (table: 'movies' | 'series' | 'channels', column: 'poster_url' | 'logo_url', list: string[]) => list.length
     ? new Map((await db.getAllAsync<{ id: string; image: string | null }>(`SELECT id, ${column} AS image FROM ${table} WHERE id IN (${marks(list)})`, ...list)).map((row) => [row.id, row.image]))
     : new Map<string, string | null>();
   const guideIds = [...new Set(results.filter((result) => result.kind === 'programme' && result.subtitle).map((result) => result.subtitle!))];
+  const channelIds = ids('channel');
   const [movies, series, channels, airing] = await Promise.all([
-    images('movies', 'poster_url', ids('movie')), images('series', 'poster_url', ids('series')), images('channels', 'logo_url', ids('channel')),
+    images('movies', 'poster_url', ids('movie')), images('series', 'poster_url', ids('series')),
+    // The programme on air, through the (source, guide id, start) index of the guide.
+    channelIds.length ? db.getAllAsync<{ id: string; image: string | null; onAir: string | null }>(`SELECT ch.id, ch.logo_url AS image, (SELECT ep.title FROM epg_programmes ep
+      WHERE ep.playlist_id=ch.playlist_id AND ep.channel_tvg_id=COALESCE(NULLIF(ch.tvg_id,''),NULLIF(ch.tvg_name,''),ch.name) AND ep.starts_at<=? AND ep.ends_at>?
+      ORDER BY ep.starts_at DESC LIMIT 1) AS onAir FROM channels ch WHERE ch.id IN (${marks(channelIds)})`, now, now, ...channelIds).then((rows) => new Map(rows.map((row) => [row.id, row])))
+      : Promise.resolve(new Map<string, { id: string; image: string | null; onAir: string | null }>()),
     // Through the (source, guide id) index: by guide id alone SQLite reads every channel, over a second on a TV.
     guideIds.length ? db.getAllAsync<{ tvgId: string; id: string; name: string; logo: string | null }>(`SELECT tvg_id AS tvgId, MIN(id) AS id, name, logo_url AS logo FROM channels
       WHERE playlist_id IN (SELECT id FROM playlists) AND tvg_id IN (${marks(guideIds)}) GROUP BY tvg_id`, ...guideIds) : Promise.resolve([]),
   ]);
   const stations = new Map(airing.map((row) => [row.tvgId, row]));
-  return results.map((result) => {
+  return onceEachAiring(results.map((result) => {
     if (result.kind === 'movie') return { ...result, imageUrl: movies.get(result.id) ?? null };
     if (result.kind === 'series') return { ...result, imageUrl: series.get(result.id) ?? null };
-    if (result.kind === 'channel') return { ...result, imageUrl: channels.get(result.id) ?? null };
+    if (result.kind === 'channel') {
+      const row = channels.get(result.id);
+      // « TF1 · Journal de 20h », after the country of a channel from another package.
+      const onAir = row?.onAir?.replace(LIVE_MARK, '').trim();
+      return { ...result, imageUrl: row?.image ?? null, subtitle: [result.subtitle, onAir].filter(Boolean).join(' · ') || null };
+    }
     if (result.kind === 'programme') {
       const station = result.subtitle ? stations.get(result.subtitle) : undefined;
       return station ? { ...result, subtitle: channelDisplayName(station.name), imageUrl: station.logo, channelId: station.id } : result;
     }
     return result;
-  });
+  }));
 }
 export type CatalogCategory = { id: string; name: string };
 
@@ -225,6 +255,6 @@ export class DiscoveryRepository {
       db.getAllAsync<{ id: string; title: string; subtitle: string | null }>(`SELECT m.id, COALESCE(NULLIF(m.display_name, ''), m.name) AS title, m.plot AS subtitle FROM movies m WHERE ${movieWhere.sql} ORDER BY m.sort_name COLLATE NOCASE LIMIT 20`, ...movieWhere.params),
       db.getAllAsync<{ id: string; title: string; subtitle: string | null }>(`SELECT s.id, COALESCE(NULLIF(s.display_name, ''), s.name) AS title, s.plot AS subtitle FROM series s WHERE ${seriesWhere.sql} ORDER BY s.sort_name COLLATE NOCASE LIMIT 20`, ...seriesWhere.params),
     ]);
-    return rankSearchResults(query, [...channels.map((x) => ({ ...x, title: channelDisplayName(x.title), subtitle: translate('Chaîne en direct', 'Live channel'), kind: 'channel' as const })), ...programmes.map((x) => ({ ...x, kind: 'programme' as const })), ...movies.map((x) => ({ ...x, kind: 'movie' as const })), ...series.map((x) => ({ ...x, kind: 'series' as const }))]);
+    return rankSearchResults(query, [...channels.map((x) => ({ ...x, title: channelDisplayName(x.title), subtitle: null, kind: 'channel' as const })), ...programmes.map((x) => ({ ...x, kind: 'programme' as const })), ...movies.map((x) => ({ ...x, kind: 'movie' as const })), ...series.map((x) => ({ ...x, kind: 'series' as const }))]);
   }
 }
