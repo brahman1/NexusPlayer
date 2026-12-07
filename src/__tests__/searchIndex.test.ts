@@ -10,6 +10,9 @@ function database() {
   db.exec(`CREATE TABLE canonical_contents(id TEXT PRIMARY KEY, title TEXT NOT NULL, search_key TEXT NOT NULL);
     CREATE TABLE aggregation_sources(id TEXT PRIMARY KEY, canonical_id TEXT NOT NULL, raw_json TEXT NOT NULL, normalized_json TEXT);
     CREATE TABLE canonical_assignments(canonical_id TEXT NOT NULL, category_id TEXT NOT NULL, origin TEXT NOT NULL, confidence INTEGER NOT NULL);
+    -- Indexed like the app's tables (aggregation_by_canonical, the assignments' key): a title's sources are found by it.
+    CREATE INDEX sources_by_canonical ON aggregation_sources(canonical_id);
+    CREATE INDEX assignments_by_canonical ON canonical_assignments(canonical_id);
     CREATE TABLE epg_programmes(id TEXT PRIMARY KEY, title TEXT NOT NULL, channel_tvg_id TEXT NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL);`);
   db.exec(migrationV21);
   db.exec(migrationV22);
@@ -95,22 +98,52 @@ describe('catalog word index', () => {
       INSERT INTO aggregation_sources VALUES('s1','c1','{"name":"ES| Élite 4K"}','{"language":"es","quality":"4K"}'),('s2','c2','{"name":"AR| الحب الأول"}','{"language":"ar","country":"EG"}'),
         ('s3','c3','{"name":"é"}','{}'),('s4','c4','{"name":"JP| Detective Conan"}','{"language":"ja"}'),('s5','c5','{"name":"24 (2001)"}','{}');
       INSERT INTO canonical_assignments VALUES('c1','drama','provider',90),('c2','romance','rules',80),('c5','action','folder',60);`;
+    // Many sources: their names in source order fill the 64 words kept. A title word cut at 40 code units
+    // ends inside a surrogate pair (U+20000 is a letter).
+    const sources = Array.from({ length: 30 }, (_, n) => `('m${n}','c6','{"name":"Source ${n} mot${n}a mot${n}b"}','{"language":"l${n % 3}"}')`).join(',');
+    const many = `INSERT INTO canonical_contents VALUES('c6','${'a'.repeat(39)}\u{20000} Final','final'); INSERT INTO aggregation_sources VALUES${sources};`;
     const updated = database(), rebuilt = database();
-    updated.db.exec(catalog); rebuilt.db.exec(catalog);
-    await refreshSearchTerms(updated.store, ['c1', 'c2', 'c3', 'c4', 'c5']);
+    for (const { db } of [updated, rebuilt]) { db.exec(catalog); db.exec(many); }
+    await refreshSearchTerms(updated.store, ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']);
     // Words of a former catalog go: the rebuild starts from nothing.
     rebuilt.db.exec("INSERT INTO search_terms VALUES('stale','x','gone'); INSERT INTO search_documents VALUES('gone','x','stale')");
     await markSearchIndexStale(rebuilt.store, false);
-    expect(await buildSearchIndex(rebuilt.store, task => task(rebuilt.store), async () => {})).toMatchObject({ identities: 5, attempts: 1 });
+    let staged: unknown[] = [];
+    expect(await buildSearchIndex(rebuilt.store, task => task(rebuilt.store), async () => {
+      // Staged words carry their identity's number, grouped by sort bucket computed by SQLite.
+      if (!staged.length) staged = [rebuilt.db.prepare("SELECT name FROM pragma_table_info('search_terms_staged') ORDER BY cid").all().map(row => (row as { name: string }).name),
+        rebuilt.db.prepare("SELECT term,bucket FROM search_terms_staged WHERE term IN('elite','الحب','名探偵コナン','ω','~language:es','24') ORDER BY term").all()];
+    })).toMatchObject({ identities: 6, attempts: 1 });
+    expect(staged).toEqual([['bucket', 'n', 'term'], [{ term: '24', bucket: '2' }, { term: 'elite', bucket: 'e' }, { term: '~language:es', bucket: '~language:es' },
+      { term: 'ω', bucket: 'ω' }, { term: 'الحب', bucket: 'ال' }, { term: '名探偵コナン', bucket: '名探' }]]);
     const rows = (db: Sqlite, table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY 1,2,3`).all();
     expect(rows(rebuilt.db, 'search_terms')).toEqual(rows(updated.db, 'search_terms'));
     expect(rows(rebuilt.db, 'search_documents')).toEqual(rows(updated.db, 'search_documents'));
+    const kept = (rebuilt.db.prepare("SELECT terms FROM search_documents WHERE canonical_id='c6'").get() as { terms: string }).terms.split(' ');
+    expect(kept.filter(term => !term.startsWith('~'))).toHaveLength(64);
+    expect(kept.slice(-3)).toEqual(['~language:l0', '~language:l1', '~language:l2']);
     expect(matching(rebuilt.db, 'الحب')).toEqual(['c2']);
     expect(rebuilt.db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'search_%' ORDER BY name").all()).toEqual(
       [{ name: 'search_documents' }, { name: 'search_index_state' }, { name: 'search_terms' }]);
     expect(rebuilt.db.prepare('SELECT ready,rebuild FROM search_index_state').get()).toEqual({ ready: 1, rebuild: 0 });
     // Nothing owed any more.
     expect(await buildSearchIndex(rebuilt.store, task => task(rebuilt.store), async () => {})).toBeNull();
+  });
+
+  it('numbers identities across staging batches like a single one', async () => {
+    // More identities than two staging transactions hold (4000 each): numbers continue from batch to batch.
+    const titles = Array.from({ length: 8500 }, (_, n) => `('t${String(n).padStart(5, '0')}','Title ${n % 97} ${n}','title ${n % 97} ${n}')`).join(',');
+    const sources = Array.from({ length: 8500 }, (_, n) => `('s${n}','t${String(n).padStart(5, '0')}','{"name":"Name ${n % 13}"}','{"language":"l${n % 5}"}')`).join(',');
+    const updated = database(), rebuilt = database();
+    for (const { db } of [updated, rebuilt]) db.exec(`INSERT INTO canonical_contents VALUES${titles}; INSERT INTO aggregation_sources VALUES${sources};`);
+    await refreshSearchTerms(updated.store, Array.from({ length: 8500 }, (_, n) => `t${String(n).padStart(5, '0')}`));
+    await markSearchIndexStale(rebuilt.store, false);
+    let pauses = 0;
+    expect(await buildSearchIndex(rebuilt.store, task => task(rebuilt.store), async () => { pauses++; })).toMatchObject({ identities: 8500, attempts: 1 });
+    expect(pauses).toBeGreaterThanOrEqual(3);
+    const rows = (db: Sqlite, table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY 1,2,3`).all();
+    expect(rows(rebuilt.db, 'search_terms')).toEqual(rows(updated.db, 'search_terms'));
+    expect(rows(rebuilt.db, 'search_documents')).toEqual(rows(updated.db, 'search_documents'));
   });
 
   it('leaves an unreadable index to its rebuild, then brings identities changed meanwhile in line', async () => {

@@ -254,7 +254,8 @@ export async function markSearchIndexStale(db: DB, readable: boolean) {
   await db.runAsync(`UPDATE search_index_state SET rebuild=1${readable ? '' : ',ready=0'} WHERE id=1`);
 }
 
-const STAGED = 'search_terms_staged';
+const STAGED_TERMS = 'search_terms_staged';
+const STAGED_DOCUMENTS = 'search_documents_staged';
 const NEXT_TERMS = 'search_terms_next';
 const NEXT_DOCUMENTS = 'search_documents_next';
 /** Identities whose words are staged per transaction. */
@@ -262,19 +263,20 @@ const STAGE_BATCH = CHUNK * 10;
 /** Words sorted and written per transaction (a few MB of sort memory). */
 const SORT_GROUP = 50_000;
 /**
- * Sort bucket of an index word: its first character, the first two when it is not ASCII (one Arabic
- * letter can start a quarter of a catalog's words), or the whole word for a facet (`~language:fr`).
- * Buckets never overlap and sort like their words: when a key is the start of another, it is the only
- * word of its bucket (`é` and `éa…`), so every word of a lower key sorts before every word of a higher one.
+ * Sort bucket of an index word (`term`, in SQL): its first character, the first two when it is not ASCII
+ * (one Arabic letter can start a quarter of a catalog's words), or the whole word for a facet
+ * (`~language:fr`). Buckets never overlap and sort like their words: when a key is the start of another,
+ * it is the only word of its bucket (`é` and `éa…`), so every word of a lower key sorts before every word
+ * of a higher one.
  */
-function sortBucket(term: string) {
-  if (term.startsWith('~')) return term;
-  const [first = '', second = ''] = term;
-  return first.charCodeAt(0) < 0x80 ? first : first + second;
-}
+const SORT_BUCKET = "CASE WHEN substr(term,1,1)='~' THEN term WHEN unicode(term)<128 THEN substr(term,1,1) ELSE substr(term,1,2) END";
 
 type Transaction = (task: (tx: DB) => Promise<void>) => Promise<void>;
-export type SearchIndexBuild = { identities: number; stagingMs: number; writingMs: number; swapMs: number; replayed: number; attempts: number };
+/**
+ * Durations of a rebuild. Staging splits into identity lists, waits for the write queue and `BEGIN`, source
+ * reads, words of each identity, document inserts, words staged by SQLite, `COMMIT`, and pauses for the screen.
+ */
+export type SearchIndexBuild = { identities: number; stagingMs: number; idsMs: number; queueMs: number; readMs: number; termsMs: number; insertMs: number; splitMs: number; commitMs: number; pauseMs: number; writingMs: number; swapMs: number; replayed: number; attempts: number };
 
 /**
  * Indexes every identity again, beside the index searches keep reading, then replaces it in one
@@ -282,12 +284,13 @@ export type SearchIndexBuild = { identities: number; stagingMs: number; writingM
  * staged in arrival order, appended to their sort bucket, then written in index order a group of buckets
  * at a time: updating the index batch by batch dirtied most of its pages at every commit (64 s for
  * 125,000 identities on a PC, against 13 s), and sorting the whole catalog at once held every word in
- * memory (190 MB). Returns null when the index needs no rebuild.
+ * memory (190 MB). A staged word carries its identity's number, not its id and title key (130 characters
+ * on average, written and read back for 1.2 million words). Returns null when the index needs no rebuild.
  */
 export async function buildSearchIndex(db: DB, transaction: Transaction, pause: () => Promise<void>): Promise<SearchIndexBuild | null> {
   const state = await db.getFirstAsync<{ ready: number; rebuild: number }>('SELECT ready,rebuild FROM search_index_state WHERE id=1');
   if (state?.ready && !state.rebuild && !awaitingRebuild) return null;
-  const build: SearchIndexBuild = { identities: 0, stagingMs: 0, writingMs: 0, swapMs: 0, replayed: 0, attempts: 0 };
+  const build: SearchIndexBuild = { identities: 0, stagingMs: 0, idsMs: 0, queueMs: 0, readMs: 0, termsMs: 0, insertMs: 0, splitMs: 0, commitMs: 0, pauseMs: 0, writingMs: 0, swapMs: 0, replayed: 0, attempts: 0 };
   rebuilding = true;
   try {
     for (;;) {
@@ -305,7 +308,7 @@ export async function buildSearchIndex(db: DB, transaction: Transaction, pause: 
         await tx.execAsync(`DROP TABLE IF EXISTS search_terms_old; DROP TABLE IF EXISTS search_documents_old;
           ALTER TABLE search_terms RENAME TO search_terms_old; ALTER TABLE ${NEXT_TERMS} RENAME TO search_terms;
           ALTER TABLE search_documents RENAME TO search_documents_old; ALTER TABLE ${NEXT_DOCUMENTS} RENAME TO search_documents;
-          DROP TABLE ${STAGED};`);
+          DROP TABLE IF EXISTS ${STAGED_TERMS}; DROP TABLE IF EXISTS ${STAGED_DOCUMENTS};`);
         await writeSearchTerms(tx, replayed);
         await tx.runAsync("UPDATE search_index_state SET ready=1,rebuild=0,cursor='' WHERE id=1");
         replaced = true;
@@ -330,44 +333,76 @@ export async function buildSearchIndex(db: DB, transaction: Transaction, pause: 
 /** One rebuild attempt into the `_next` tables; null when a pass left the index stale meanwhile (`stale`). */
 async function stageAndWriteIndex(db: DB, transaction: Transaction, pause: () => Promise<void>, stale: () => boolean, build: SearchIndexBuild) {
   let at = Date.now();
-  await transaction(tx => tx.execAsync(`DROP TABLE IF EXISTS ${STAGED}; DROP TABLE IF EXISTS ${NEXT_TERMS}; DROP TABLE IF EXISTS ${NEXT_DOCUMENTS};
-    CREATE TABLE ${STAGED}(bucket TEXT NOT NULL, seq INTEGER NOT NULL, term TEXT NOT NULL, search_key TEXT NOT NULL, canonical_id TEXT NOT NULL, PRIMARY KEY(bucket, seq)) WITHOUT ROWID;
+  await transaction(tx => tx.execAsync(`DROP TABLE IF EXISTS ${STAGED_TERMS}; DROP TABLE IF EXISTS ${STAGED_DOCUMENTS}; DROP TABLE IF EXISTS ${NEXT_TERMS}; DROP TABLE IF EXISTS ${NEXT_DOCUMENTS};
+    CREATE TABLE ${STAGED_DOCUMENTS}(n INTEGER PRIMARY KEY, canonical_id TEXT NOT NULL, search_key TEXT NOT NULL);
+    CREATE TABLE ${STAGED_TERMS}(bucket TEXT NOT NULL, n INTEGER NOT NULL, term TEXT NOT NULL, PRIMARY KEY(bucket, n, term)) WITHOUT ROWID;
     CREATE TABLE ${NEXT_TERMS}(term TEXT NOT NULL, search_key TEXT NOT NULL, canonical_id TEXT NOT NULL, PRIMARY KEY(term, search_key, canonical_id)) WITHOUT ROWID;
     CREATE TABLE ${NEXT_DOCUMENTS}(canonical_id TEXT PRIMARY KEY, search_key TEXT NOT NULL, terms TEXT NOT NULL) WITHOUT ROWID;`));
-  let indexed = 0, seq = 0, after = '';
+  let indexed = 0, numbered = 0, after = '';
   for (;;) {
     if (stale()) return null;
-    const ids = (await db.getAllAsync<{ id: string }>('SELECT id FROM canonical_contents WHERE id>? ORDER BY id LIMIT ?', after, STAGE_BATCH)).map(row => row.id);
-    if (!ids.length) break;
+    let ids: string[] = [];
+    const queued = Date.now();
+    let done = 0;
     await transaction(async tx => {
+      build.queueMs += Date.now() - queued;
+      // Listed on the write connection: on the shared one, a list waited behind the screens' reads (50 s
+      // behind the home rows of a cold start on an Android TV emulator, against 54 ms here).
+      const listed = Date.now();
+      ids = (await tx.getAllAsync<{ id: string }>('SELECT id FROM canonical_contents WHERE id>? ORDER BY id LIMIT ?', after, STAGE_BATCH)).map(row => row.id);
+      build.idsMs += Date.now() - listed;
+      if (!ids.length) return;
+      const last = ids.at(-1)!;
       for (let from = 0; from < ids.length; from += CHUNK) {
-        const staged: (string | number)[][] = [], documents: [string, string, string][] = [];
-        for (const row of await identityRows(tx, ids.slice(from, from + CHUNK))) {
-          const terms = identityTerms(row.title, row.sources, row.categories);
-          for (const term of new Set(terms)) staged.push([sortBucket(term), seq++, term, row.search_key, row.id]);
-          documents.push([row.id, row.search_key, terms.join(' ')]);
-        }
-        await writeRows(tx, `INSERT INTO ${STAGED}(bucket,seq,term,search_key,canonical_id) VALUES`, '', staged);
+        const documents: [string, string, string][] = [];
+        let step = Date.now();
+        const rows = await identityRows(tx, ids.slice(from, from + CHUNK));
+        build.readMs += Date.now() - step;
+        step = Date.now();
+        for (const row of rows) documents.push([row.id, row.search_key, identityTerms(row.title, row.sources, row.categories).join(' ')]);
+        build.termsMs += Date.now() - step;
+        step = Date.now();
         await writeRows(tx, `INSERT INTO ${NEXT_DOCUMENTS}(canonical_id,search_key,terms) VALUES`, '', documents);
+        build.insertMs += Date.now() - step;
       }
+      // The identities of this batch are numbered in key order, then SQLite splits their words itself:
+      // no word crosses from JavaScript, and a staged word keeps a number instead of the id and title key.
+      // Words never hold a space (`searchWords`, `facetTerm`), as the identity-by-identity diff relies on.
+      const step = Date.now();
+      const staged = await tx.runAsync(`INSERT INTO ${STAGED_DOCUMENTS}(n,canonical_id,search_key)
+        SELECT ?+row_number() OVER (ORDER BY canonical_id),canonical_id,search_key FROM ${NEXT_DOCUMENTS} WHERE canonical_id>? AND canonical_id<=?`, numbered, after, last);
+      await tx.runAsync(`INSERT OR IGNORE INTO ${STAGED_TERMS}(bucket,n,term)
+        WITH RECURSIVE split(n,rest,term) AS (
+          SELECT d.n,x.terms||' ',NULL FROM ${STAGED_DOCUMENTS} d CROSS JOIN ${NEXT_DOCUMENTS} x ON x.canonical_id=d.canonical_id WHERE d.n>?
+          UNION ALL SELECT n,substr(rest,instr(rest,' ')+1),substr(rest,1,instr(rest,' ')-1) FROM split WHERE rest<>'')
+        SELECT ${SORT_BUCKET},n,term FROM split WHERE term<>''`, numbered);
+      numbered += staged.changes;
+      build.splitMs += Date.now() - step;
+      after = last;
+      done = Date.now();
     });
-    after = ids.at(-1)!;
+    if (!ids.length) break;
+    build.commitMs += Date.now() - done;
     indexed += ids.length;
+    const paused = Date.now();
     await pause();
+    build.pauseMs += Date.now() - paused;
   }
   build.stagingMs += Date.now() - at;
   at = Date.now();
   // Read in key order without sorting; consecutive buckets are grouped up to SORT_GROUP words. Identities
   // a source removal deleted since they were staged are left out (its sweep only sees the former index).
-  const buckets = await db.getAllAsync<{ bucket: string; words: number }>(`SELECT bucket,COUNT(*) AS words FROM ${STAGED} GROUP BY bucket ORDER BY bucket`);
+  // Counted on the write connection, like the identity lists.
+  let buckets: { bucket: string; words: number }[] = [];
+  await transaction(async tx => { buckets = await tx.getAllAsync<{ bucket: string; words: number }>(`SELECT bucket,COUNT(*) AS words FROM ${STAGED_TERMS} GROUP BY bucket ORDER BY bucket`); });
   for (let next = 0; next < buckets.length;) {
     if (stale()) return null;
     const first = buckets[next]!.bucket;
     let words = 0, last = first;
     while (next < buckets.length && (words === 0 || words + buckets[next]!.words <= SORT_GROUP)) { words += buckets[next]!.words; last = buckets[next]!.bucket; next++; }
     await transaction(tx => tx.runAsync(`INSERT OR IGNORE INTO ${NEXT_TERMS}(term,search_key,canonical_id)
-      SELECT s.term,s.search_key,s.canonical_id FROM ${STAGED} s WHERE s.bucket>=? AND s.bucket<=?
-        AND EXISTS(SELECT 1 FROM canonical_contents c WHERE c.id=s.canonical_id) ORDER BY s.term,s.search_key,s.canonical_id`, first, last).then(() => undefined));
+      SELECT s.term,d.search_key,d.canonical_id FROM ${STAGED_TERMS} s CROSS JOIN ${STAGED_DOCUMENTS} d ON d.n=s.n WHERE s.bucket>=? AND s.bucket<=?
+        AND EXISTS(SELECT 1 FROM canonical_contents c WHERE c.id=d.canonical_id) ORDER BY s.term,d.search_key,d.canonical_id`, first, last).then(() => undefined));
     await pause();
   }
   await transaction(tx => tx.runAsync(`DELETE FROM ${NEXT_DOCUMENTS} WHERE NOT EXISTS(SELECT 1 FROM canonical_contents c WHERE c.id=${NEXT_DOCUMENTS}.canonical_id)`).then(() => undefined));
