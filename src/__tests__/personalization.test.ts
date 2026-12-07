@@ -64,3 +64,26 @@ it('puts first the channel usually watched at this time of day, before favorites
   // Less often still wins.
   expect(rankLiveStations(stations, choices, history, [news], at(3, 20, 30)).at(-1)!.station.id).toBe(news);
 });
+it('puts the national channels of a chosen country before pay-per-view slots and the rest of the alphabet', () => {
+  const french: ViewingPreferences = { ...choices, liveLanguages: ['fr'], countries: ['FR'], themes: ['sports', 'cinema'] };
+  const fr = (id: string, name: string, categoryName: string, extra: Partial<LiveRecord> = {}): LiveRecord => ({ ...row(id, name, categoryName), country: 'FR', language: 'fr', ...extra });
+  const stations = buildLiveCatalog([
+    fr('ppv', 'SOCCER PPV 110', 'FR| SPORT PPV'), fr('carte', 'A La Carte 1', 'FR| CINÉMA HD 4K'), fr('event', 'FR: EVENT 3', 'FR| SPORT EVENTS'),
+    fr('cine', 'Ciné+ Frisson', 'FR| CINÉMA HD 4K', { tvgId: 'cineplusfrisson.fr' }), fr('club', 'Ciné+ Club', 'FR| CINÉMA HD 4K'), fr('sport', 'Automoto La Chaine', 'FR| SPORT'),
+    fr('f2', 'France 2', 'FR| GÉNÉRAL HD/4K', { tvgId: 'france2.fr' }), fr('tf1', 'TF1', 'FR| GÉNÉRAL HD/4K', { tvgId: 'tf1.fr' }),
+    fr('tsf', 'TF1 Series Films', 'FR| FILMS', { tvgId: 'tf1seriesfilms.fr' }), fr('equipe', "L'Equipe 21", 'FR| SPORT', { tvgId: 'lequipe.fr' }), fr('gen', 'AB Moteur', 'FR| GÉNÉRAL HD/4K'),
+    fr('live', 'Live | PSG vs. OM | Ligue 1 | 2026-12-06 | 20:45 (GMT) | 8K EXCLUSIVE | FR: SOCCER PPV 22', 'FR| SPORT PPV'),
+  ]);
+  const order = rankLiveStations(stations, french, {}, [], Date.UTC(2026, 11, 6, 21)).map((item) => item.station.variants[0]!.id);
+  // The TNT in its order, a cinema or sport TNT channel included; then a match on now stays with sport; idle slots go after the channels of their theme.
+  expect(order.slice(0, 4)).toEqual(['tf1', 'f2', 'tsf', 'equipe']);
+  expect(order.indexOf('live')).toBeLessThan(order.indexOf('gen'));
+  // Of two alike channels, the one with a guide first, whatever the alphabet says.
+  expect(order.indexOf('cine')).toBeLessThan(order.indexOf('club'));
+  expect(order.slice(-3).sort()).toEqual(['carte', 'event', 'ppv']);
+});
+it('gives the national bonus only to the countries chosen', () => {
+  const stations = buildLiveCatalog([{ ...row('tf1', 'TF1', 'FR| GÉNÉRAL'), country: 'FR' }]);
+  const score = (countries: string[]) => rankLiveStations(stations, { ...choices, liveLanguages: [], themes: [], countries })[0]!.score;
+  expect(score(['FR']) - score(['DE'])).toBeGreaterThanOrEqual(30);
+});

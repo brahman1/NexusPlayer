@@ -1,4 +1,6 @@
 import type { LiveStation } from './liveCatalog';
+import { mayBeSportEvent, readSportEvent, sportTiming } from './sportEvents';
+import { LAST_TNT_NUMBER, tntNumber } from './tntNumbers';
 
 export type ViewingPreferences = {
   liveLanguages: string[]; audioLanguages: string[]; subtitleLanguage: string;
@@ -35,6 +37,20 @@ export function routineStations(history: ViewingHistory, preferences: Pick<Viewi
   return new Set(Object.entries(history).filter(([, signal]) => daysAtThisHour(signal, now) >= ROUTINE_DAYS).map(([id]) => id));
 }
 
+// A provider's pay-per-view or event slot (`SOCCER PPV 110`, `A La Carte 1`, `EVENT 3`): a channel only while
+// an event is on, often an empty screen otherwise.
+const EVENT_SLOT = /\bPPV\b|\bA\s+LA\s+CARTE\b|\bEVENTS?\s*\d+\b/i;
+/** True for an event slot whose name does not say an event is on now. */
+function idleEventSlot(station: LiveStation, now: number) {
+  const name = station.variants[0]?.name ?? station.name;
+  if (!EVENT_SLOT.test(name)) return false;
+  return !mayBeSportEvent(name) || sportTiming(readSportEvent(name, now), now) !== 'live';
+}
+
+/**
+ * National channels of a chosen country (the French TNT, TF1 first) come before the theme channels of the
+ * same language; idle event slots fall behind the channels of their theme. Ties go to the channels with a guide.
+ */
 export function rankLiveStations(stations: LiveStation[], preferences: ViewingPreferences, history: ViewingHistory = {}, less: string[] = [], now = Date.now()) {
   const suppressed = new Set(less);
   return stations.map((station) => {
@@ -44,11 +60,17 @@ export function rankLiveStations(stations: LiveStation[], preferences: ViewingPr
     const ageDays = signal ? Math.max(0, (now - signal.lastAt) / 86_400_000) : Infinity;
     const habit = signal && signal.seconds >= 30 ? Math.min(18, Math.log2(1 + signal.seconds / 60) * 3) * Math.pow(0.5, ageDays / 14) : 0;
     const country = preferences.countries.includes(station.country ?? '');
+    const tnt = preferences.countries.includes('FR') ? tntNumber(station) : null;
+    // +30 for a national channel, in place of its theme (TF1 Séries Films stays with TF1), and a hair more for
+    // a lower number: TF1, France 2, France 3…
+    const national = tnt === null ? 0 : 30 + (LAST_TNT_NUMBER - tnt) / 100;
+    const guide = station.variants.some((variant) => variant.tvgId) ? 5 : 0;
     // The channel of this time of day comes before favorites: the news at 20:00, the match on Saturday night.
     const days = daysAtThisHour(signal, now);
     const routine = days >= ROUTINE_DAYS ? 120 + Math.min(20, days * 2) : 0;
     // Geography alone cannot outrank an explicitly chosen language or interest.
-    const score = routine + (station.isFavorite ? 100 : 0) + (matchingLanguage ? 35 : 0) + (matchingTheme ? 25 : 0) + habit + (country ? 5 : 0) - (suppressed.has(station.id) ? 1_000 : 0);
+    const score = routine + (station.isFavorite ? 100 : 0) + (matchingLanguage ? 35 : 0) + (matchingTheme && !national ? 25 : 0) + habit + (country ? 5 : 0) + national + guide
+      - (idleEventSlot(station, now) ? 30 : 0) - (suppressed.has(station.id) ? 1_000 : 0);
     const reason: RecommendationReason = routine ? 'routine' : station.isFavorite ? 'favorite' : matchingLanguage ? 'language' : matchingTheme ? 'interest' : habit > 0 ? 'habit' : country ? 'country' : 'discovery';
     return { station, score, reason };
   }).sort((a, b) => b.score - a.score || ordinal(a.station.sortKey, b.station.sortKey) || ordinal(a.station.id, b.station.id));

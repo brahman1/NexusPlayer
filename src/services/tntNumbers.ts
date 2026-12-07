@@ -19,10 +19,16 @@ export const LAST_TNT_NUMBER = 25;
 const key = (name: string) => name.normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z\d]/gi, '').toLowerCase();
 const NUMBERS = new Map(PLAN.flatMap(([number, names]) => names.map((name) => [key(name), number] as const)));
 
+// Each ranking asks for every channel of a catalog (tens of thousands): normalizing a name once is enough.
+const known = new WeakMap<object, number | null>();
+
 /** The TNT number of a French channel, from its name; null for any other channel. */
 export function tntNumber(station: Pick<LiveStation, 'name' | 'country'>) {
-  if (station.country && station.country !== 'FR') return null;
-  return NUMBERS.get(key(station.name)) ?? null;
+  // No TNT name is longer: most of a big catalog is skipped before normalizing its name.
+  if ((station.country && station.country !== 'FR') || station.name.length > 32) return null;
+  let number = known.get(station);
+  if (number === undefined) known.set(station, number = NUMBERS.get(key(station.name)) ?? null);
+  return number;
 }
 
 /** A list numbers its channels like a French TV once it holds this many TNT channels. */
