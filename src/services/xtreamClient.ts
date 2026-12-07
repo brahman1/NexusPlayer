@@ -1,6 +1,6 @@
 import type { XtreamCredentials } from '../types/domain';
 import { translate } from '../i18n';
-import { withHttpResponse } from './httpRequest';
+import { HttpTimeoutError, withHttpResponse } from './httpRequest';
 import { readResponseTextProgressively } from './progressiveText';
 import { readCatalogJson } from './streamingCatalogJson';
 import { readSubscription, type SubscriptionStatus } from './subscriptionStatus';
@@ -95,13 +95,24 @@ function readCatalogItems(value: unknown, idKey: 'category_id' | 'stream_id' | '
   });
 }
 
+// Account, categories and per-title details are small: a server that misses the
+// deadline once usually answers the next time. The large lists keep their own deadlines.
 async function apiRequest<T>(serverUrl: string, credentials: XtreamCredentials, action?: string, extra: Record<string, string> = {}): Promise<T> {
+  try { return await apiAttempt<T>(serverUrl, credentials, action, extra); }
+  catch (error) {
+    if (!(error instanceof HttpTimeoutError) || isLargeCatalog(action)) throw error;
+    return apiAttempt<T>(serverUrl, credentials, action, extra);
+  }
+}
+const isLargeCatalog = (action?: string) => action === 'get_live_streams' || action === 'get_vod_streams' || action === 'get_series';
+
+async function apiAttempt<T>(serverUrl: string, credentials: XtreamCredentials, action?: string, extra: Record<string, string> = {}): Promise<T> {
   const url = new URL(`${normalizeXtreamServer(serverUrl)}/player_api.php`);
   url.searchParams.set('username', credentials.username);
   url.searchParams.set('password', credentials.password);
   if (action) url.searchParams.set('action', action);
   for (const [key, value] of Object.entries(extra)) url.searchParams.set(key, value);
-  const largeCatalog=action==='get_live_streams'||action==='get_vod_streams'||action==='get_series';
+  const largeCatalog=isLargeCatalog(action);
   const label=action==='get_live_streams'?translate('Chaînes','Channels'):action==='get_vod_streams'?translate('Films','Movies'):translate('Séries','Series');
   return withHttpResponse(url.toString(), async (response,progress) => {
     if (!response.ok) throw new Error(translate(`Le serveur Xtream a répondu avec le statut ${response.status}.`, `The Xtream server responded with status ${response.status}.`));

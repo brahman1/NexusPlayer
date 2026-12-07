@@ -1,5 +1,10 @@
 import { translate } from '../i18n';
 
+/** The server did not answer in time: worth one more try, unlike a refusal or a cancel. */
+export class HttpTimeoutError extends Error {
+  constructor(message: string) { super(message); this.name = 'HttpTimeoutError'; }
+}
+
 // The deadline covers the body as well as the initial response headers. A race
 // also terminates callers when a platform transport ignores AbortSignal.
 export async function withHttpResponse<T>(url: string, consume: (response: Response, progress:()=>void) => Promise<T>, options: { signal?: AbortSignal; timeoutMs?: number; idleTimeoutMs?:number; timeoutMessage?:string; headers?: Record<string, string>; method?: string; body?: string; fetcher?: typeof fetch } = {}): Promise<T> {
@@ -17,7 +22,7 @@ export async function withHttpResponse<T>(url: string, consume: (response: Respo
     options.signal?.addEventListener('abort', cancel, { once: true });
     expire=()=>{
       controller.abort();
-      reject(new Error(options.timeoutMessage??translate('Délai de réponse du serveur dépassé. Réessayez.', 'Server response timed out. Try again.')));
+      reject(new HttpTimeoutError(options.timeoutMessage??translate('Délai de réponse du serveur dépassé. Réessayez.', 'Server response timed out. Try again.')));
     };
     timeout = setTimeout(expire, options.timeoutMs ?? 30_000);
     progress();

@@ -1,4 +1,4 @@
-import { deduplicateXtreamCatalog, fetchXtreamCatalog, fetchXtreamSeriesEpisodes, fetchXtreamVodInfo, normalizeXtreamServer, xtreamArtwork, xtreamMediaUrl, xtreamRating, xtreamTimestamp } from '../services/xtreamClient';
+import { deduplicateXtreamCatalog, fetchXtreamCatalog, readXtreamAccount, fetchXtreamSeriesEpisodes, fetchXtreamVodInfo, normalizeXtreamServer, xtreamArtwork, xtreamMediaUrl, xtreamRating, xtreamTimestamp } from '../services/xtreamClient';
 
 describe('Xtream client', () => {
   const credentials = { username: 'user@example.com', password: 'p@ss word' };
@@ -24,6 +24,25 @@ describe('Xtream client', () => {
     const onAccount = jest.fn();
     await fetchXtreamCatalog('https://example.test', credentials, onAccount);
     expect(onAccount).toHaveBeenCalledWith(expect.objectContaining({ state: 'active', expiresAt: 1804809600000, maxConnections: 2, activeConnections: 1 }));
+  });
+
+  it('asks a slow server for the account a second time instead of failing the refresh', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = jest.spyOn(globalThis, 'fetch')
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockResolvedValueOnce(new Response(JSON.stringify({ user_info: { auth: 1, status: 'Active' } })));
+      const account = readXtreamAccount('https://example.test', credentials);
+      await jest.advanceTimersByTimeAsync(30_000);
+      await expect(account).resolves.toEqual(expect.objectContaining({ state: 'active' }));
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      fetchMock.mockImplementation(() => new Promise(() => {}));
+      const again = readXtreamAccount('https://example.test', credentials);
+      const failure = expect(again).rejects.toThrow(/Délai|timed out/);
+      await jest.advanceTimersByTimeAsync(60_000);
+      await failure;
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    } finally { jest.useRealTimers(); }
   });
 
   it('rejects HTML and non-array catalogs instead of replacing local content', async () => {
