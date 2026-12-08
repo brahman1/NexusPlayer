@@ -1,5 +1,5 @@
 import { Paths } from 'expo-file-system';
-import { openDatabase, type DatabaseLike } from 'nexus-core';
+import { openDatabase, type DatabaseLike, type XtreamSectionReaderLike } from 'nexus-core';
 import type { OpenDatabase, SQLiteBindParams, SQLiteDatabase, SQLiteRunResult, SQLiteStatement } from './sqliteTypes';
 
 export type { SQLiteDatabase, SQLiteStatement } from './sqliteTypes';
@@ -75,6 +75,10 @@ export class CoreDatabase implements SQLiteDatabase {
 
   closeAsync() {
     return this.connection.close();
+  }
+
+  storeXtreamSection(section: XtreamSectionReaderLike) {
+    return this.connection.storeXtreamSection(section);
   }
 }
 

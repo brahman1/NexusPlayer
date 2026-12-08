@@ -3,7 +3,7 @@ import { serverOffsetMinutes, timeshiftStart } from './catchup';
 import { getAppLanguage, localeOf, translate } from '../i18n';
 import { HttpTimeoutError, withHttpResponse } from './httpRequest';
 import { readResponseTextProgressively } from './progressiveText';
-import { readCatalogJson } from './streamingCatalogJson';
+import { pumpCatalogBytes, readCatalogJson } from './streamingCatalogJson';
 import { readSubscription, type SubscriptionStatus } from './subscriptionStatus';
 
 export type XtreamLiveCategory = { category_id: string; category_name: string };
@@ -73,8 +73,9 @@ export function xtreamTimestamp(value: string | number | undefined) {
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const isId = (value: unknown) => typeof value === 'number' ? Number.isSafeInteger(value) && value >= 0 : typeof value === 'string' && /^\d+$/.test(value);
 const optionalText = (value: unknown) => typeof value === 'string' ? value : typeof value === 'number' && Number.isFinite(value) ? String(value) : undefined;
+export const invalidXtreamCatalog = () => new Error(translate('Le serveur a renvoyé un catalogue Xtream invalide. Réessayez sans supprimer votre source.', 'The server returned an invalid Xtream catalog. Retry without deleting your source.'));
 function invalidCatalog(): never {
-  throw new Error(translate('Le serveur a renvoyé un catalogue Xtream invalide. Réessayez sans supprimer votre source.', 'The server returned an invalid Xtream catalog. Retry without deleting your source.'));
+  throw invalidXtreamCatalog();
 }
 /** A channel's place in the provider's own list: its `num`, else its place in the list sent. */
 export function xtreamProviderOrder(item: { num?: unknown }, index: number) {
@@ -98,16 +99,18 @@ function readCatalogItems(value: unknown, idKey: 'category_id' | 'stream_id' | '
 
 // Account, categories and per-title details are small: a server that misses the
 // deadline once usually answers the next time. The large lists keep their own deadlines.
-async function apiRequest<T>(serverUrl: string, credentials: XtreamCredentials, action?: string, extra: Record<string, string> = {}): Promise<T> {
-  try { return await apiAttempt<T>(serverUrl, credentials, action, extra); }
+async function apiRequest<T>(serverUrl: string, credentials: XtreamCredentials, action?: string, extra: Record<string, string> = {}, readList?: ListReader<T>): Promise<T> {
+  try { return await apiAttempt<T>(serverUrl, credentials, action, extra, readList); }
   catch (error) {
     if (!(error instanceof HttpTimeoutError) || isLargeCatalog(action)) throw error;
-    return apiAttempt<T>(serverUrl, credentials, action, extra);
+    return apiAttempt<T>(serverUrl, credentials, action, extra, readList);
   }
 }
+/** Reads a large list's answer in place of `readCatalogJson`. */
+type ListReader<T> = (response: Response, progress: () => void) => Promise<T>;
 const isLargeCatalog = (action?: string) => action === 'get_live_streams' || action === 'get_vod_streams' || action === 'get_series';
 
-async function apiAttempt<T>(serverUrl: string, credentials: XtreamCredentials, action?: string, extra: Record<string, string> = {}): Promise<T> {
+async function apiAttempt<T>(serverUrl: string, credentials: XtreamCredentials, action?: string, extra: Record<string, string> = {}, readList?: ListReader<T>): Promise<T> {
   const url = new URL(`${normalizeXtreamServer(serverUrl)}/player_api.php`);
   url.searchParams.set('username', credentials.username);
   url.searchParams.set('password', credentials.password);
@@ -117,7 +120,7 @@ async function apiAttempt<T>(serverUrl: string, credentials: XtreamCredentials, 
   const label=action==='get_live_streams'?translate('Chaînes','Channels'):action==='get_vod_streams'?translate('Films','Movies'):translate('Séries','Series');
   return withHttpResponse(url.toString(), async (response,progress) => {
     if (!response.ok) throw new Error(translate(`Le serveur Xtream a répondu avec le statut ${response.status}.`, `The Xtream server responded with status ${response.status}.`));
-    if(largeCatalog)return await readCatalogJson(response,undefined,progress) as T;
+    if(largeCatalog)return readList?await readList(response,progress):await readCatalogJson(response,undefined,progress) as T;
     const maxBytes=25*1024*1024;
     const announced = Number(response.headers.get('content-length') ?? 0);
     if (announced > maxBytes) throw new Error(translate('La réponse de métadonnées Xtream est trop volumineuse.','The Xtream metadata response is too large.'));
@@ -173,6 +176,18 @@ export async function fetchXtreamSection<S extends XtreamSection>(serverUrl: str
   const categories = readCatalogItems(await apiRequest<unknown[]>(serverUrl, credentials, categoryAction), 'category_id');
   const items = readCatalogItems(await apiRequest<unknown[]>(serverUrl, credentials, itemAction), idKey);
   return { categories, items } as unknown as XtreamSectionCatalog<S>;
+}
+
+/** Where a section's list goes as it downloads (Android: the Rust core), opened once its categories are read. */
+export type XtreamListSink<T> = { push(bytes: Uint8Array): void; finish(): T };
+/** A section downloaded into `open`'s sink rather than parsed here: JavaScript never holds the list. */
+export async function streamXtreamSection<T>(serverUrl: string, credentials: XtreamCredentials, section: XtreamSection, open: (categories: unknown) => XtreamListSink<T>): Promise<T> {
+  const [categoryAction, itemAction] = sectionActions[section];
+  const sink = open(await apiRequest<unknown>(serverUrl, credentials, categoryAction));
+  return apiRequest<T>(serverUrl, credentials, itemAction, {}, async (response, progress) => {
+    await pumpCatalogBytes(response, (bytes) => sink.push(bytes), undefined, progress);
+    return sink.finish();
+  });
 }
 
 /** `onAccount` receives the account answer read before the catalog. */

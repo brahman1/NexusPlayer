@@ -167,6 +167,35 @@ extern "C" {
         RustBuffer sql, 
         RustBuffer params
     );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_store_xtream_section(
+        /*handle*/ uint64_t ptr, 
+        /*handle*/ uint64_t reader
+    );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_clone_xtreamsectionreader(
+        /*handle*/ uint64_t handle, 
+        RustCallStatus *uniffi_out_err
+    );
+    void uniffi_nexus_core_fn_free_xtreamsectionreader(
+        /*handle*/ uint64_t handle, 
+        RustCallStatus *uniffi_out_err
+    );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_constructor_xtreamsectionreader_new(
+        RustBuffer section, 
+        RustBuffer playlist_id, 
+        RustBuffer categories, 
+        RustBuffer region, 
+        int32_t local_offset_minutes, 
+        RustCallStatus *uniffi_out_err
+    );
+    uint32_t uniffi_nexus_core_fn_method_xtreamsectionreader_finish(
+        /*handle*/ uint64_t ptr, 
+        RustCallStatus *uniffi_out_err
+    );
+    void uniffi_nexus_core_fn_method_xtreamsectionreader_push(
+        /*handle*/ uint64_t ptr, 
+        RustBuffer chunk, 
+        RustCallStatus *uniffi_out_err
+    );
     RustBuffer uniffi_nexus_core_fn_func_core_version(RustCallStatus *uniffi_out_err
     );
     uint32_t uniffi_nexus_core_fn_func_count_catalog_entries(
@@ -396,6 +425,14 @@ extern "C" {
     uint16_t uniffi_nexus_core_checksum_method_database_query_first(
     );
     uint16_t uniffi_nexus_core_checksum_method_database_run(
+    );
+    uint16_t uniffi_nexus_core_checksum_method_database_store_xtream_section(
+    );
+    uint16_t uniffi_nexus_core_checksum_method_xtreamsectionreader_finish(
+    );
+    uint16_t uniffi_nexus_core_checksum_method_xtreamsectionreader_push(
+    );
+    uint16_t uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new(
     );
     uint32_t ffi_nexus_core_uniffi_contract_version(
     );
@@ -1971,6 +2008,54 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_fn_method_database_run(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_fn_method_database_store_xtream_section"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_database_store_xtream_section"),
+        2,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_method_database_store_xtream_section(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_clone_xtreamsectionreader"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_clone_xtreamsectionreader"),
+        1,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_clone_xtreamsectionreader(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_free_xtreamsectionreader"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_free_xtreamsectionreader"),
+        1,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_free_xtreamsectionreader(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_constructor_xtreamsectionreader_new"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_constructor_xtreamsectionreader_new"),
+        5,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_constructor_xtreamsectionreader_new(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_finish"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_finish"),
+        1,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_method_xtreamsectionreader_finish(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_push"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_push"),
+        2,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_method_xtreamsectionreader_push(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_nexus_core_fn_func_core_version"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_func_core_version"),
@@ -2475,6 +2560,38 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_checksum_method_database_run(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_checksum_method_database_store_xtream_section"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_database_store_xtream_section"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_method_database_store_xtream_section(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_finish"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_finish"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_finish(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_push"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_push"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_push(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_ffi_nexus_core_uniffi_contract_version"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_ffi_nexus_core_uniffi_contract_version"),
@@ -2489,6 +2606,14 @@ NativeNexusCore::NativeNexusCore(
         1,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_uniffi_internal_fn_method_database_ffi__bless_pointer(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_internal_fn_method_xtreamsectionreader_ffi__bless_pointer"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_internal_fn_method_xtreamsectionreader_ffi__bless_pointer"),
+        1,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_internal_fn_method_xtreamsectionreader_ffi__bless_pointer(rt, thisVal, args, count);
         }
     );
 
@@ -2653,6 +2778,15 @@ jsi::Value NativeNexusCore::cpp_uniffi_internal_fn_func_ffi__read_string_from_bu
     auto ptrObj = std::make_shared<uniffi_jsi::DestructibleObject>(pointer, destructor);
     auto obj = jsi::Object::createFromHostObject(rt, ptrObj);
     return jsi::Value(rt, obj);
+}jsi::Value NativeNexusCore::cpp_uniffi_internal_fn_method_xtreamsectionreader_ffi__bless_pointer(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+    auto pointer = uniffi_jsi::Bridging<uint64_t>::fromJs(rt, callInvoker, args[0]);
+    auto static destructor = [](uint64_t p) {
+        RustCallStatus status = {0};
+        uniffi_nexus_core_fn_free_xtreamsectionreader(p, &status);
+    };
+    auto ptrObj = std::make_shared<uniffi_jsi::DestructibleObject>(pointer, destructor);
+    auto obj = jsi::Object::createFromHostObject(rt, ptrObj);
+    return jsi::Value(rt, obj);
 }
 
 // Methods calling directly into the uniffi generated C API of the Rust crate.
@@ -2724,6 +2858,63 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_run(jsi::Ru
 
         
         return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_store_xtream_section(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_fn_method_database_store_xtream_section(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[1])
+        );
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_clone_xtreamsectionreader(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
+        auto value = uniffi_nexus_core_fn_clone_xtreamsectionreader(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), 
+            &status
+        );
+        uniffi::nexus_core::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_free_xtreamsectionreader(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
+        uniffi_nexus_core_fn_free_xtreamsectionreader(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), 
+            &status
+        );
+        uniffi::nexus_core::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return jsi::Value::undefined();
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_constructor_xtreamsectionreader_new(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
+        auto value = uniffi_nexus_core_fn_constructor_xtreamsectionreader_new(uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[2]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[3]), uniffi_jsi::Bridging<int32_t>::fromJs(rt, callInvoker, args[4]), 
+            &status
+        );
+        uniffi::nexus_core::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_xtreamsectionreader_finish(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
+        auto value = uniffi_nexus_core_fn_method_xtreamsectionreader_finish(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), 
+            &status
+        );
+        uniffi::nexus_core::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return uniffi_jsi::Bridging<uint32_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_xtreamsectionreader_push(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
+        uniffi_nexus_core_fn_method_xtreamsectionreader_push(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), 
+            &status
+        );
+        uniffi::nexus_core::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return jsi::Value::undefined();
 }
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_func_core_version(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
@@ -3204,6 +3395,34 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_query
 }
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_run(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_checksum_method_database_run(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_store_xtream_section(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_method_database_store_xtream_section(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_finish(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_method_xtreamsectionreader_finish(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_push(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_method_xtreamsectionreader_push(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new(
         );
 
         

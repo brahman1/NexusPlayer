@@ -1,4 +1,4 @@
-import {readCatalogJson,XTREAM_CATALOG_MAX_BYTES} from '../services/streamingCatalogJson';
+import {pumpCatalogBytes,readCatalogJson,XTREAM_CATALOG_MAX_BYTES} from '../services/streamingCatalogJson';
 
 it('imports a real JSON body above the former 25 MB limit without dropping records',async()=>{
   const rows=Array.from({length:512},(_,stream_id)=>({stream_id,name:`Film ${stream_id}`,plot:'x'.repeat(52*1024)}));
@@ -30,4 +30,13 @@ it('reads the same entries as JSON.parse whatever the size of the pieces, escape
     const stream=new ReadableStream<Uint8Array>({start(c){for(let i=0;i<bytes.length;i+=size)c.enqueue(bytes.slice(i,i+size));c.close();}});
     expect(await readCatalogJson(new Response(stream))).toEqual(JSON.parse(body.slice(1)));
   }
+});
+
+test('pumpCatalogBytes hands the bytes over in pieces of 64 KB at most and keeps the size limit', async () => {
+  const body = new Uint8Array(200 * 1024).map((_, index) => index % 251);
+  const pieces: Uint8Array[] = [];
+  await pumpCatalogBytes(new Response(body), (bytes) => pieces.push(bytes.slice()));
+  expect(pieces.every((piece) => piece.length <= 64 * 1024)).toBe(true);
+  expect(pieces.flatMap((piece) => [...piece])).toEqual([...body]);
+  await expect(pumpCatalogBytes(new Response(body), () => undefined, 100 * 1024)).rejects.toThrow(/128 Mo|128 MB/);
 });

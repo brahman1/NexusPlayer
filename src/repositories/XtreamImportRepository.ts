@@ -1,3 +1,4 @@
+import type { XtreamSectionReaderLike } from 'nexus-core';
 import { getDatabase } from '../storage/database';
 import { providerPayloadConflict, providerPayloadHead, serializeProviderPayload } from './AggregationRepository';
 import { insertRows } from '../storage/preparedStatements';
@@ -89,6 +90,18 @@ export async function storeXtreamLiveSource(playlistId: string, name: string, en
 /** Staged import, next steps: each section commits alone so earlier sections stay usable. */
 export async function storeXtreamSection<S extends Exclude<XtreamSection, 'live'>>(playlistId: string, section: S, data: XtreamSectionCatalog<S>) {
   return inExclusiveTransaction(database => persistSection(database, playlistId, section, data));
+}
+
+/**
+ * Android: a section the Rust core read as it downloaded, written by the core on the transaction's own
+ * connection. With `source`, the source row comes first (the Live step).
+ */
+export async function storeXtreamSectionFromCore(playlistId: string, section: XtreamSectionReaderLike, source?: { name: string; endpoint: string; fingerprint: string; channels: number }) {
+  return inExclusiveTransaction(async database => {
+    if (!database.storeXtreamSection) throw new Error('The Rust core does not hold this database.');
+    if (source) await persistSource(database, playlistId, source.name, source.endpoint, source.fingerprint, source.channels, 'syncing');
+    return database.storeXtreamSection(section);
+  });
 }
 
 export async function finishXtreamStagedImport(playlistId: string, error: string | null) {

@@ -87,6 +87,7 @@
     "bench:gate": "node scripts/bench-import.cjs 0.25 --max-calls 8000 --max-refresh-calls 300 --max-db-mb 345",
     "verify:aggregation": "node scripts/verify-aggregation-equivalence.cjs",
     "test:core": "cargo test --manifest-path core/Cargo.toml --locked",
+    "verify:core-xtream": "node scripts/verify-core-xtream.cjs",
     "core:android": "cd modules/nexus-core && ubrn build android --and-generate --config ubrn.config.yaml --release",
     "validate": "npm run typecheck && npm run lint && npm test && npm run test:core && npm run bench:gate",
     "doctor": "npx expo-doctor"

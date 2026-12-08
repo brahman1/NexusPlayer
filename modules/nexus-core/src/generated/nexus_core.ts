@@ -6,7 +6,7 @@
 import nativeModule from "./nexus_core-ffi";
 import { type UniffiRustFutureContinuationCallback, type UniffiForeignFutureDroppedCallback, type UniffiForeignFutureDroppedCallbackStruct,
 } from "./nexus_core-ffi";
-import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, FfiConverterFloat64, FfiConverterObject, FfiConverterUInt32, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiRustCallAsync, uniffiTypeNameSymbol, variantOrdinalSymbol,
+import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, FfiConverterArrayBuffer, FfiConverterFloat64, FfiConverterInt32, FfiConverterObject, FfiConverterOptional, FfiConverterUInt32, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiRustCallAsync, uniffiTypeNameSymbol, variantOrdinalSymbol,
 } from "@ubjs/core";
 const uniffiCaller = new UniffiRustCaller(() => ({ code: 0 }));
 
@@ -502,6 +502,366 @@ const FfiConverterTypeDatabaseError = (() => {
     return new FfiConverter();
 })();
 
+
+// Flat error type: XtreamError
+export enum XtreamError_Tags {
+    Malformed = "Malformed",
+    InvalidEntry = "InvalidEntry",
+    TooManyEntries = "TooManyEntries",
+    RecordTooLarge = "RecordTooLarge",
+    Usage = "Usage"
+}
+export const XtreamError = (() => {
+    /**
+     * Not a JSON list of objects, or cut short.
+     */
+    class Malformed extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "XtreamError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 1;
+
+        readonly tag = XtreamError_Tags.Malformed;
+
+        constructor(message: string) {
+            super("XtreamError", "Malformed", message);
+        }
+
+        static instanceOf(e: any): e is Malformed {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 1
+            );
+        }
+    }
+    /**
+     * An entry without a numeric id or a name, or with an odd file extension.
+     */
+    class InvalidEntry extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "XtreamError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 2;
+
+        readonly tag = XtreamError_Tags.InvalidEntry;
+
+        constructor(message: string) {
+            super("XtreamError", "InvalidEntry", message);
+        }
+
+        static instanceOf(e: any): e is InvalidEntry {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 2
+            );
+        }
+    }
+    /**
+     * More than 250 000 entries.
+     */
+    class TooManyEntries extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "XtreamError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 3;
+
+        readonly tag = XtreamError_Tags.TooManyEntries;
+
+        constructor(message: string) {
+            super("XtreamError", "TooManyEntries", message);
+        }
+
+        static instanceOf(e: any): e is TooManyEntries {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 3
+            );
+        }
+    }
+    /**
+     * One entry's provider record is over 128 000 characters.
+     */
+    class RecordTooLarge extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "XtreamError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 4;
+
+        readonly tag = XtreamError_Tags.RecordTooLarge;
+
+        constructor(message: string) {
+            super("XtreamError", "RecordTooLarge", message);
+        }
+
+        static instanceOf(e: any): e is RecordTooLarge {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 4
+            );
+        }
+    }
+    /**
+     * The reader was used in the wrong order (bytes after `finish`, rows taken twice).
+     */
+    class Usage extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "XtreamError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 5;
+
+        readonly tag = XtreamError_Tags.Usage;
+
+        constructor(message: string) {
+            super("XtreamError", "Usage", message);
+        }
+
+        static instanceOf(e: any): e is Usage {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 5
+            );
+        }
+    }
+
+    // Utility function which does not rely on instanceof.
+    function instanceOf(e: any): e is XtreamError {
+        return (e as any)[uniffiTypeNameSymbol] === "XtreamError";
+    }
+    return {
+        Malformed,
+        InvalidEntry,
+        TooManyEntries,
+        RecordTooLarge,
+        Usage,
+        instanceOf,
+    };
+})();
+
+// Union type for XtreamError error type.
+export type XtreamError = InstanceType<
+    typeof XtreamError['Malformed' | 'InvalidEntry' | 'TooManyEntries' | 'RecordTooLarge' | 'Usage']
+>;
+
+const FfiConverterTypeXtreamError = (() => {
+    type TypeName = XtreamError;
+    class FfiConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return new XtreamError.Malformed(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                case 2: return new XtreamError.InvalidEntry(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                case 3: return new XtreamError.TooManyEntries(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                case 4: return new XtreamError.RecordTooLarge(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                case 5: return new XtreamError.Usage(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            const obj = value as any;
+            const index = obj[variantOrdinalSymbol] as number;
+            c.writeI32(index);
+        }
+        allocationSize(value: TypeName): number {
+            return 4;
+        }
+    }
+    return new FfiConverter();
+})();
+
+/**
+ * Reads one section of an Xtream catalog from the bytes of its list.
+ */
+export interface XtreamSectionReaderLike {
+    
+/**
+ * The list is complete: checks its end, and returns how many entries are kept (one per id).
+ */
+    finish() /*throws*/: number;
+/**
+ * The next bytes of the list, cut anywhere.
+ */
+    push(chunk: ArrayBuffer) /*throws*/: void;
+}
+/**
+ * @deprecated Use `XtreamSectionReaderLike` instead.
+ */
+export type XtreamSectionReaderInterface = XtreamSectionReaderLike;
+
+
+/**
+ * Reads one section of an Xtream catalog from the bytes of its list.
+ */
+export class XtreamSectionReader extends UniffiAbstractObject implements XtreamSectionReaderLike {
+
+    readonly [uniffiTypeNameSymbol] = "XtreamSectionReader";
+    readonly [destructorGuardSymbol]: UniffiGcObject;
+    readonly [pointerLiteralSymbol]: UniffiHandle;
+/**
+ * `section` is `live`, `vod` or `series`; `categories` the JSON text of the section's category list;
+ * `region` the device's region (`viewerRegion`), which sorts its country's categories first;
+ * `local_offset_minutes` its `getTimezoneOffset()`, for dates written without a zone.
+ */
+    constructor(section: string, playlistId: string, categories: string, region: string | undefined, localOffsetMinutes: number) /*throws*/ {
+        super();
+        const pointer =
+            uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeXtreamError.lift.bind(FfiConverterTypeXtreamError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_constructor_xtreamsectionreader_new(
+        FfiConverterString.lower(section, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(playlistId, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(categories, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(region, nativeModule().rustbuffer_alloc),
+        FfiConverterInt32.lower(localOffsetMinutes, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+        this[pointerLiteralSymbol] = pointer;
+        this[destructorGuardSymbol] = uniffiTypeXtreamSectionReaderObjectFactory.bless(pointer);
+    }
+
+    
+
+    
+/**
+ * The list is complete: checks its end, and returns how many entries are kept (one per id).
+ */
+    finish(): number /*throws*/ {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeXtreamError.lift.bind(FfiConverterTypeXtreamError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_finish(
+                uniffiTypeXtreamSectionReaderObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * The next bytes of the list, cut anywhere.
+ */
+    push(chunk: ArrayBuffer): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeXtreamError.lift.bind(FfiConverterTypeXtreamError),
+            /*caller:*/ (callStatus) => { nativeModule().ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_push(
+                uniffiTypeXtreamSectionReaderObjectFactory.clonePointer(this),
+        FfiConverterArrayBuffer.lower(chunk, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+
+    uniffiDestroy(): void {
+        const ptr = (this as any)[destructorGuardSymbol];
+        if (ptr !== undefined) {
+            const pointer = uniffiTypeXtreamSectionReaderObjectFactory.pointer(this);
+            uniffiTypeXtreamSectionReaderObjectFactory.freePointer(pointer);
+            uniffiTypeXtreamSectionReaderObjectFactory.unbless(ptr);
+            delete (this as any)[destructorGuardSymbol];
+        }
+    }
+
+    static instanceOf(obj_: any): obj_ is XtreamSectionReader {
+        return uniffiTypeXtreamSectionReaderObjectFactory.isConcreteType(obj_);
+    }
+
+    
+}
+
+const uniffiTypeXtreamSectionReaderObjectFactory: UniffiObjectFactory<XtreamSectionReaderLike> = (() => {
+    
+    return {
+    create(pointer: UniffiHandle): XtreamSectionReaderLike {
+        const instance = Object.create(XtreamSectionReader.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = "XtreamSectionReader";
+        return instance;
+    },
+
+    
+    bless(p: UniffiHandle): UniffiGcObject {
+        return uniffiCaller.rustCall(
+            /*caller:*/ (status) =>
+                nativeModule().ubrn_uniffi_internal_fn_method_xtreamsectionreader_ffi__bless_pointer(p, status),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    unbless(ptr_: UniffiGcObject) {
+        ptr_.markDestroyed();
+    },
+
+    pointer(obj_: XtreamSectionReaderLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+            throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+    },
+
+    clonePointer(obj_: XtreamSectionReaderLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().ubrn_uniffi_nexus_core_fn_clone_xtreamsectionreader(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().ubrn_uniffi_nexus_core_fn_free_xtreamsectionreader(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    isConcreteType(obj_: any): obj_ is XtreamSectionReaderLike {
+        return obj_[destructorGuardSymbol] && obj_[uniffiTypeNameSymbol] === "XtreamSectionReader";
+    },
+}})();
+const FfiConverterTypeXtreamSectionReader = new FfiConverterObject(uniffiTypeXtreamSectionReaderObjectFactory);
+
 /**
  * A connection to a database file, served by its own thread in the order calls arrive.
  */
@@ -535,6 +895,12 @@ export interface DatabaseLike {
  * Runs one statement to its end; `params` is a JSON list.
  */
     run(sql: string, params: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<RunResult>;
+/**
+ * Writes a finished Xtream section (`XtreamSectionReader`) on this connection, inside the transaction the
+ * app opened: its categories, the provider records, then its channels, movies or series. Returns how
+ * many entries the section has.
+ */
+    storeXtreamSection(reader: XtreamSectionReaderLike, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<number>;
 }
 /**
  * @deprecated Use `DatabaseLike` instead.
@@ -806,6 +1172,41 @@ private constructor(pointer: UniffiHandle) {
     }
     }
     
+/**
+ * Writes a finished Xtream section (`XtreamSectionReader`) on this connection, inside the transaction the
+ * app opened: its categories, the provider records, then its channels, movies or series. Returns how
+ * many entries the section has.
+ */
+    async storeXtreamSection(reader: XtreamSectionReaderLike, asyncOpts_?: { signal: AbortSignal }): Promise<number> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_store_xtream_section(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterTypeXtreamSectionReader.lower(reader, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_u32,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_u32,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_u32,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_u32,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            /*liftFunc:*/ FfiConverterUInt32.lift.bind(FfiConverterUInt32),
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
 
     uniffiDestroy(): void {
         const ptr = (this as any)[destructorGuardSymbol];
@@ -876,6 +1277,9 @@ const uniffiTypeDatabaseObjectFactory: UniffiObjectFactory<DatabaseLike> = (() =
 }})();
 const FfiConverterTypeDatabase = new FfiConverterObject(uniffiTypeDatabaseObjectFactory);
 
+// FfiConverter for string | undefined
+const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
+
 
 /**
  * This should be called before anything else.
@@ -928,6 +1332,18 @@ function uniffiEnsureInitialized() {
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_run() !== 11781) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_run");
     }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_store_xtream_section() !== 8730) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_store_xtream_section");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new() !== 10407) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_finish() !== 44859) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xtreamsectionreader_finish");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_push() !== 32664) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xtreamsectionreader_push");
+    }
 
     }
 
@@ -939,5 +1355,7 @@ export default Object.freeze({
     FfiConverterTypeDatabaseError,
     FfiConverterTypeNativeMemory,
     FfiConverterTypeRunResult,
+    FfiConverterTypeXtreamError,
+    FfiConverterTypeXtreamSectionReader,
   }
 });

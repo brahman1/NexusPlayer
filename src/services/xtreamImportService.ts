@@ -1,11 +1,12 @@
 import { withBackgroundWork } from './backgroundWork';
-import { finishXtreamStagedImport, storeXtreamLiveSource, storeXtreamSection } from '../repositories/XtreamImportRepository';
+import { finishXtreamStagedImport } from '../repositories/XtreamImportRepository';
+import { downloadXtreamSection } from './xtreamSectionDownload';
 import { seriesToReadAgain, syncXtreamCatalog } from '../repositories/XtreamSyncRepository';
 import { Platform } from 'react-native';
 import { deleteCredentials, loadCredentials, saveCredentials } from '../storage/credentialVault';
 import { getDatabase } from '../storage/database';
 import { createId, stableId, xtreamId } from '../utils/ids';
-import { fetchXtreamCatalog, fetchXtreamSection, fetchXtreamSeriesEpisodes, fetchXtreamVodInfo, normalizeXtreamServer, readXtreamAccount, readXtreamServerOffset, verifyXtreamAccount, XtreamAccountError, xtreamMediaUrl } from './xtreamClient';
+import { fetchXtreamCatalog, fetchXtreamSeriesEpisodes, fetchXtreamVodInfo, normalizeXtreamServer, readXtreamAccount, readXtreamServerOffset, verifyXtreamAccount, XtreamAccountError, xtreamMediaUrl } from './xtreamClient';
 import { subscriptions } from '../storage/subscriptions';
 import type { SubscriptionStatus } from './subscriptionStatus';
 import { preferences } from '../storage/preferences';
@@ -76,12 +77,12 @@ async function importXtreamNow(name: string, serverUrl: string, credentials: Xtr
   const account = await verifyXtreamAccount(endpoint, credentials);
   perfMark('account', startedAt);
   report('live');
-  const live = await fetchXtreamSection(endpoint, credentials, 'live');
+  const live = await downloadXtreamSection(playlistId, endpoint, credentials, 'live');
   perfMark('live-downloaded', startedAt);
   // Saving tens of thousands of channels takes a while: the viewer sees how many came.
-  counts.channels = live.items.length;
+  counts.channels = live.count;
   report('live-saving');
-  counts.channels = await storeXtreamLiveSource(playlistId, name, endpoint, stableId('xtream-source', `${endpoint}\0${credentials.username}`), live);
+  counts.channels = await live.save({ name, endpoint, fingerprint: stableId('xtream-source', `${endpoint}\0${credentials.username}`) });
   perfMark('live-ready', startedAt, { channels: counts.channels });
   subscriptions.set(playlistId, account);
   try { await saveCredentials(playlistId, credentials); cacheXtreamAccess(playlistId, endpoint, credentials); }
@@ -89,11 +90,13 @@ async function importXtreamNow(name: string, serverUrl: string, credentials: Xtr
   invalidateCatalogData();
   try {
     report('movies', playlistId);
-    counts.movies = await storeXtreamSection(playlistId, 'vod', await fetchXtreamSection(endpoint, credentials, 'vod'));
+    const movies = await downloadXtreamSection(playlistId, endpoint, credentials, 'vod');
+    perfMark('movies-downloaded', startedAt, { movies: movies.count });
+    counts.movies = await movies.save();
     perfMark('movies-ready', startedAt, { movies: counts.movies });
     invalidateCatalogData();
     report('series', playlistId);
-    counts.series = await storeXtreamSection(playlistId, 'series', await fetchXtreamSection(endpoint, credentials, 'series'));
+    counts.series = await (await downloadXtreamSection(playlistId, endpoint, credentials, 'series')).save();
   } catch (error) {
     const partial = new XtreamPartialImportError(playlistId, { ...counts }, error);
     // The source row keeps the error for the Sources screen; a failure here must not hide the original one.

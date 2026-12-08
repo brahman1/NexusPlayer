@@ -4,12 +4,17 @@
 uniffi::setup_scaffolding!();
 
 mod catalog;
+mod js;
 mod memory;
+mod presentation;
+mod presentation_tables;
+mod xtream;
 #[cfg(feature = "database")]
 mod database;
 
 pub use catalog::{count_catalog_entries, CatalogError};
 pub use memory::{native_memory, NativeMemory};
+pub use xtream::{XtreamError, XtreamSectionReader};
 #[cfg(feature = "database")]
 pub use database::{open_database, Database, DatabaseError, RunResult};
 

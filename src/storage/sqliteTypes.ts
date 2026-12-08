@@ -1,3 +1,5 @@
+import type { XtreamSectionReaderLike } from 'nexus-core';
+
 // The part of expo-sqlite's API the app uses. Android runs it on the Rust core (`sqliteDriver.android.ts`); iOS and
 // the web still run expo-sqlite (`sqliteDriver.ts`) until the core is built for them.
 export type SQLiteBindValue = string | number | boolean | null;
@@ -23,6 +25,8 @@ export interface SQLiteDatabase {
   /** The task runs in a transaction on a connection of its own, which nothing else uses meanwhile. */
   withExclusiveTransactionAsync(task: (connection: SQLiteDatabase) => Promise<void>): Promise<void>;
   closeAsync(): Promise<void>;
+  /** Android only: writes an Xtream section the Rust core read, on this connection; returns its entries. */
+  storeXtreamSection?(section: XtreamSectionReaderLike): Promise<number>;
 }
 
 /** Opens `name` in the app's database folder; `useNewConnection` gives a connection nothing else shares. */

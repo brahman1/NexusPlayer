@@ -18,6 +18,8 @@ use futures_channel::oneshot;
 use rusqlite::types::{Value, ValueRef};
 use rusqlite::{params_from_iter, CachedStatement, Connection, Statement};
 
+use crate::xtream::{Cell, Rows, Staged, XtreamSectionReader, CATEGORY_INSERT, PAYLOAD_INSERT};
+
 /// Short statements kept prepared per connection, the least recently used dropped first.
 const STATEMENT_CACHE: usize = 64;
 /// A statement longer than this (a chunked insert with thousands of parameters) is not kept after a one-off
@@ -133,8 +135,10 @@ fn open_connection(path: &str) -> Result<Connection, DatabaseError> {
     let connection = Connection::open(path)?;
     connection.set_prepared_statement_cache_capacity(STATEMENT_CACHE);
     // The bundled SQLite turns foreign keys on by default; expo-sqlite's connections start without
-    // them, and the app sets them on its write connections itself.
-    connection.execute_batch("PRAGMA foreign_keys = OFF")?;
+    // them, and the app sets them on its write connections itself. expo-sqlite also kept SQLite's
+    // temporary data (sorts, statement journals) in memory (`SQLITE_TEMP_STORE=2`); in files, each insert
+    // into a table with many indexes costs several times more.
+    connection.execute_batch("PRAGMA foreign_keys = OFF; PRAGMA temp_store = MEMORY")?;
     Ok(connection)
 }
 
@@ -224,6 +228,14 @@ impl Database {
         .await
     }
 
+    /// Writes a finished Xtream section (`XtreamSectionReader`) on this connection, inside the transaction the
+    /// app opened: its categories, the provider records, then its channels, movies or series. Returns how
+    /// many entries the section has.
+    pub async fn store_xtream_section(&self, reader: Arc<XtreamSectionReader>) -> Result<u32, DatabaseError> {
+        let staged = reader.take().map_err(|error| DatabaseError::Parameters(error.to_string()))?;
+        self.submit(move |session| store_section(&session.connection, staged)).await
+    }
+
     /// Closes the connection once the calls already sent have run.
     pub async fn close(&self) -> Result<(), DatabaseError> {
         let sender = self.jobs.lock().map_err(|_| DatabaseError::Closed)?.take().ok_or(DatabaseError::Closed)?;
@@ -231,6 +243,33 @@ impl Database {
         sender.send(Job::Close(reply)).map_err(|_| DatabaseError::Closed)?;
         closed.await.map_err(|_| DatabaseError::Closed)?
     }
+}
+
+fn store_section(connection: &Connection, staged: Staged) -> Result<u32, DatabaseError> {
+    let Staged { section, categories, payloads, entities } = staged;
+    insert_rows(connection, CATEGORY_INSERT, &categories, 7)?;
+    drop(categories);
+    insert_rows(connection, PAYLOAD_INSERT, &payloads, 4)?;
+    drop(payloads);
+    insert_rows(connection, section.entity_insert(), &entities, section.width())?;
+    Ok(entities.count as u32)
+}
+
+/// One statement prepared once and run for each row, without the JSON round trip of `run`.
+fn insert_rows(connection: &Connection, sql: &str, rows: &Rows, width: usize) -> Result<(), DatabaseError> {
+    let mut statement = connection.prepare(sql)?;
+    rows.each(width, |cells| {
+        for (index, cell) in cells.iter().enumerate() {
+            match cell {
+                Cell::Null => statement.raw_bind_parameter(index + 1, rusqlite::types::Null)?,
+                Cell::Integer(value) => statement.raw_bind_parameter(index + 1, value)?,
+                Cell::Real(value) => statement.raw_bind_parameter(index + 1, value)?,
+                Cell::Text(value) => statement.raw_bind_parameter(index + 1, value)?,
+            }
+        }
+        statement.raw_execute().map(|_| ())
+    })?;
+    Ok(())
 }
 
 fn parameters(json: &str) -> Result<Vec<Value>, DatabaseError> {
@@ -362,10 +401,11 @@ mod tests {
     }
 
     #[test]
-    fn foreign_keys_start_off_like_expo_sqlite() {
+    fn foreign_keys_and_temporary_files_start_like_expo_sqlite() {
         let dir = tempfile::tempdir().unwrap();
         let db = block_on(open_database(temp_path(&dir))).unwrap();
         assert_eq!(block_on(db.query_first("PRAGMA foreign_keys".into(), "[]".into())).unwrap(), r#"{"foreign_keys":0}"#);
+        assert_eq!(block_on(db.query_first("PRAGMA temp_store".into(), "[]".into())).unwrap(), r#"{"temp_store":2}"#);
     }
 
     #[test]

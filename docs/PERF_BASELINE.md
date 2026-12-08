@@ -661,3 +661,32 @@ L'accueil prêt perd 80 ms : une connexion traite ses requêtes l'une après l'a
 | App au repos (PSS) | 480 Mo | **424 Mo** |
 
 Le critère d'R1 est tenu sur l'import et la plupart des jalons du démarrage ; seul l'accueil prêt recule de 80 ms.
+
+## R2, premier incrément : listes Xtream lues et écrites par le cœur (2026-12-08)
+
+Sur Android, `src/services/xtreamSectionDownload.android.ts` envoie la liste Xtream au cœur par morceaux de 64 Ko pendant le téléchargement. Le JavaScript garde le réseau. Le cœur (`core/src/xtream.rs`) lit le JSON en flux, valide, dédoublonne et prépare les lignes dans des blocs compressés en LZ4. Il les écrit ensuite d'un coup, dans la transaction de l'import (`store_xtream_section`). Le verrou d'écriture n'est pas pris pendant le téléchargement. iOS, le web et les tests gardent le chemin JavaScript.
+
+**Équivalence.** `npm run verify:core-xtream` importe la même liste par les deux chemins et compare chaque colonne et l'ordre des lignes. Sur la vraie source, toutes les tables sont identiques : 44 920 chaînes, 132 625 films, 28 712 séries, 206 257 fiches et 1 182 catégories. Le contrôle automatique utilise un catalogue synthétique.
+
+**Fichiers temporaires de SQLite.** Le cœur ouvrait ses connexions avec `temp_store` en fichier, alors qu'expo-sqlite le met en mémoire. Les insertions dans les tables qui ont beaucoup d'index étaient 5 fois plus lentes. `open_connection` met désormais `temp_store = MEMORY`.
+
+**Sur PC, hors réseau** (`core/examples/xtream_import.rs`, lecture puis écriture) : Live 1,1 s + 1,2 s ; films 2,4 s + 4,7 s ; séries 0,8 s + 1,3 s.
+
+**Premier import, vraie source** (émulateur TV, même faux serveur, une mesure par colonne) :
+
+| Étape | R1 | R2, blocs bruts | R2, blocs LZ4 |
+|---|---|---|---|
+| Live regardable | 18,7 s | **7,8 s** | 13,4 s |
+| Films enregistrés | 97,9 s | **53,5 s** | 55,3 s |
+| Catalogue enregistré | 2 min 08 | **69,4 s** | 70,3 s |
+| Guide prêt | 122,6 s | 214,5 s | 192,2 s |
+| Classement terminé | 346 s | 348 s | **314,5 s** |
+| Recherche prête | 7 min 03 | 7 min 27 | **6 min 43** |
+| Tas JavaScript, jusqu'au catalogue | — | 144 Mo | **136 Mo** |
+| Pic du tas JavaScript | 304 Mo | 240 Mo | 244 Mo |
+| Mémoire Rust, au plus | ≈ 0 | 230 Mo | **48 Mo** |
+| App au repos (PSS) | 424 Mo | 445 Mo | 428 Mo |
+
+Le Live regardable varie de 7,8 s à 13,4 s : le téléchargement du Live finit à 11,2 s dans la seconde mesure. Une seule mesure ne suffit pas pour trancher.
+
+Le critère d'R2 n'est pas encore tenu. Le catalogue est enregistré en 70 s au lieu de 60 s, réseau compris. Le tas JavaScript reste sous 150 Mo jusqu'au catalogue, puis monte à 244 Mo avec le guide et le classement. Restent : l'actualisation par différence, le M3U, et le guide et le classement dans le cœur.

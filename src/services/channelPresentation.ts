@@ -260,7 +260,8 @@ function categoryPresentation(raw: string, kind: CategoryKind) {
 }
 
 export function categoryDisplayName(raw: string, kind: CategoryKind = 'live') { return categoryPresentation(raw, kind).label; }
-function viewerRegion() { return Intl.DateTimeFormat().resolvedOptions().locale.match(/[-_]([A-Z]{2})(?:[-_]|$)/i)?.[1]?.toUpperCase() ?? null; }
+/** The region of the device's locale (`FR` in `fr-FR`), null when it names none. */
+export function viewerRegion() { return Intl.DateTimeFormat().resolvedOptions().locale.match(/[-_]([A-Z]{2})(?:[-_]|$)/i)?.[1]?.toUpperCase() ?? null; }
 /** The country the device is set to, when it is one channels are sorted by; null otherwise. */
 export function deviceCountry() { const region = viewerRegion(); return region && COUNTRY_NAMES[region] ? region : null; }
 export function categorySortKey(raw: string, kind: CategoryKind = 'live', preferredRegion = viewerRegion()) {
