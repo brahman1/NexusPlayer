@@ -1,5 +1,6 @@
-// Requires the local Android/iOS development app on Metro 8082. Isolated test
-// database only; no source credentials, user rows or native stacks are printed.
+// Requires the local iOS development app on Metro 8082 (it loads expo-sqlite,
+// which Android no longer ships since R1). Isolated test database only; no
+// source credentials, user rows or native stacks are printed.
 const WebSocket = require('ws');
 (async () => {
   const targets = await fetch('http://127.0.0.1:8082/json/list').then(r=>r.json());

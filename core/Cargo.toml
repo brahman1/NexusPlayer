@@ -10,6 +10,8 @@ name = "nexus_core"
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
+futures-channel = { version = "0.3.34", optional = true }
+rusqlite = { version = "0.43.0", features = ["bundled"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uniffi = "=0.31"
@@ -23,3 +25,12 @@ lto = true
 codegen-units = 1
 opt-level = 3
 panic = "unwind"
+
+[features]
+default = ["database"]
+# SQLite owned by the core, one thread per connection. Off in the WebAssembly build until Samsung and LG (no threads).
+database = ["dep:rusqlite", "dep:futures-channel"]
+
+[dev-dependencies]
+futures-executor = "0.3.34"
+tempfile = "3.27.0"

@@ -628,3 +628,36 @@ La précédente mesure de référence donnait un classement de 245 s et une rech
 | Recherche prête | 10 min 12 | 8 min 46 |
 
 **Effet de bord.** Les films arrivent maintenant pendant le classement du Live, qui tournait seul jusque-là. Le catalogue change en cours de passage, et ce passage n'aboutit pas. Le classement complet reprend donc toutes les sources : 282 s au lieu de 247 s. C'est la prochaine piste : ne pas lancer de classement tant que l'import écrit, ou lui faire garder ses pages déjà classées.
+
+## R1 : la base SQLite servie par le cœur Rust sur Android (2026-12-08)
+
+Sur Android, `src/storage/sqliteDriver.android.ts` remplace expo-sqlite par le cœur Rust (`core/src/database.rs`, rusqlite avec SQLite 3.54.1 intégré). L'interface utilisée par l'app ne change pas. Chaque connexion a son propre fil d'exécution. Même fichier, même schéma, mêmes migrations. iOS et le web gardent expo-sqlite.
+
+**Fuite native trouvée et corrigée.** Au premier essai, le tas natif montait à 1,44 Go pendant l'import. Les compteurs ajoutés à `perf:app:memory` (`rustMb`, `sqliteMb`, `connections`) restaient bas : Rust ≈ 0 Mo, SQLite 46 Mo au plus, 3 connexions au plus. La fuite venait du C++ d'ubrn : `CMutableBuffer` n'a pas de destructeur, donc chaque chaîne envoyée de JavaScript à Rust (chaque requête et ses paramètres) restait en mémoire. `scripts/patch-ubrn.cjs` (lancé par `postinstall`) corrige ubrn avec un tampon qui libère sa copie. Après correctif : tas natif de 76 Mo après l'import.
+
+**Démarrage à froid, base déjà remplie** (émulateur TV, médianes de 6 lancements) :
+
+| Jalon | expo-sqlite | Cœur Rust |
+|---|---|---|
+| Base prête | 95 ms | **77 ms** |
+| Live affiché | 211 ms | **167 ms** |
+| Accueil prêt | **130 ms** | 210 ms |
+| Accueil utilisable | **354 ms** | 397 ms |
+| Titres de l'accueil | 457 ms | **314 ms** |
+| Sagas de l'accueil | 793 ms | **634 ms** |
+
+L'accueil prêt perd 80 ms : une connexion traite ses requêtes l'une après l'autre, alors qu'expo-sqlite laissait SQLite les entrelacer. Piste : une connexion dédiée aux lectures.
+
+**Premier import, vraie source** (émulateur TV, une mesure, même faux serveur que plus haut) :
+
+| Étape | Avant R1 (expo-sqlite) | R1 |
+|---|---|---|
+| Live regardable | 23 s | **18,7 s** |
+| Films enregistrés | 116 s | **97,9 s** |
+| Catalogue enregistré | 2 min 23 | **2 min 08** |
+| Classement | 282 s | **218 s** |
+| Recherche prête | 8 min 46 | **7 min 03** |
+| Pic du tas JavaScript | 384 Mo | **304 Mo** |
+| App au repos (PSS) | 480 Mo | **424 Mo** |
+
+Le critère d'R1 est tenu sur l'import et la plupart des jalons du démarrage ; seul l'accueil prêt recule de 80 ms.

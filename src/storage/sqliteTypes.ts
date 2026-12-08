@@ -1,0 +1,29 @@
+// The part of expo-sqlite's API the app uses. Android runs it on the Rust core (`sqliteDriver.android.ts`); iOS and
+// the web still run expo-sqlite (`sqliteDriver.ts`) until the core is built for them.
+export type SQLiteBindValue = string | number | boolean | null;
+/** Parameters one by one, or one list of them, as expo-sqlite accepts both. */
+export type SQLiteBindParams = SQLiteBindValue[] | [readonly SQLiteBindValue[]];
+
+export type SQLiteRunResult = { changes: number; lastInsertRowId: number };
+
+export interface SQLiteStatement {
+  executeAsync(...params: SQLiteBindParams): Promise<unknown>;
+  finalizeAsync(): Promise<void>;
+}
+
+export interface SQLiteDatabase {
+  /** One or more statements without parameters. */
+  execAsync(sql: string): Promise<void>;
+  runAsync(sql: string, ...params: SQLiteBindParams): Promise<SQLiteRunResult>;
+  getAllAsync<T>(sql: string, ...params: SQLiteBindParams): Promise<T[]>;
+  getFirstAsync<T>(sql: string, ...params: SQLiteBindParams): Promise<T | null>;
+  prepareAsync(sql: string): Promise<SQLiteStatement>;
+  /** `BEGIN`, the task, then `COMMIT`, or `ROLLBACK` if it failed. Other calls on the connection can interleave. */
+  withTransactionAsync(task: () => Promise<void>): Promise<void>;
+  /** The task runs in a transaction on a connection of its own, which nothing else uses meanwhile. */
+  withExclusiveTransactionAsync(task: (connection: SQLiteDatabase) => Promise<void>): Promise<void>;
+  closeAsync(): Promise<void>;
+}
+
+/** Opens `name` in the app's database folder; `useNewConnection` gives a connection nothing else shares. */
+export type OpenDatabase = (name: string, options?: { useNewConnection?: boolean }) => Promise<SQLiteDatabase>;

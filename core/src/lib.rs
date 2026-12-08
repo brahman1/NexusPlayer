@@ -4,8 +4,14 @@
 uniffi::setup_scaffolding!();
 
 mod catalog;
+mod memory;
+#[cfg(feature = "database")]
+mod database;
 
 pub use catalog::{count_catalog_entries, CatalogError};
+pub use memory::{native_memory, NativeMemory};
+#[cfg(feature = "database")]
+pub use database::{open_database, Database, DatabaseError, RunResult};
 
 /// Version of the core, used by the app to check that the native module is
 /// loaded and matches the JavaScript side.

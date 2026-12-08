@@ -6,7 +6,7 @@
 import nativeModule from "./nexus_core-ffi";
 import { type UniffiRustFutureContinuationCallback, type UniffiForeignFutureDroppedCallback, type UniffiForeignFutureDroppedCallbackStruct,
 } from "./nexus_core-ffi";
-import { type Cursor as UniffiCursor, type UniffiByteArray, AbstractFfiConverterByteArray, FfiConverterUInt32, FfiConverterUInt8, RustBuffer, UniffiError, UniffiInternalError, UniffiRustCaller, uniffiCreateFfiConverterString, uniffiTypeNameSymbol, variantOrdinalSymbol,
+import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, FfiConverterFloat64, FfiConverterObject, FfiConverterUInt32, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiRustCallAsync, uniffiTypeNameSymbol, variantOrdinalSymbol,
 } from "@ubjs/core";
 const uniffiCaller = new UniffiRustCaller(() => ({ code: 0 }));
 
@@ -53,6 +53,162 @@ export function countCatalogEntries(text: string): number /*throws*/ {
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     ));
     }
+
+export function nativeMemory(): NativeMemory {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_func_native_memory(
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeNativeMemory.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+
+/**
+ * Opens (or creates, with its folder) the database at `path`.
+ */
+export async function openDatabase(path: string, asyncOpts_?: { signal: AbortSignal }): Promise<DatabaseLike> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_func_open_database(FfiConverterString.lower(path, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_u64,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_u64,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_u64,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_u64,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            /*liftFunc:*/ FfiConverterTypeDatabase.lift.bind(FfiConverterTypeDatabase),
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+
+export type NativeMemory = {
+    /**
+     * Held by the core's Rust code (buffers, query results being built), in KB.
+     */
+    rustKb: number,
+    /**
+     * Held by SQLite (page caches, prepared statements), in KB, and its highest value since the start.
+     */
+    sqliteKb: number,
+    sqlitePeakKb: number,
+    /**
+     * Database connections open, each with its thread.
+     */
+    connections: number
+}
+
+/**
+ * Generated factory for {@link NativeMemory} record objects.
+ */
+export const NativeMemory = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<NativeMemory, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<NativeMemory>,
+    });
+})();
+
+const FfiConverterTypeNativeMemory = (() => {
+    type TypeName = NativeMemory;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                rustKb: FfiConverterUInt32.readFromCursor(c), 
+                sqliteKb: FfiConverterUInt32.readFromCursor(c), 
+                sqlitePeakKb: FfiConverterUInt32.readFromCursor(c), 
+                connections: FfiConverterUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.rustKb, c);
+            FfiConverterUInt32.writeIntoCursor(value.sqliteKb, c);
+            FfiConverterUInt32.writeIntoCursor(value.sqlitePeakKb, c);
+            FfiConverterUInt32.writeIntoCursor(value.connections, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.rustKb) +
+             FfiConverterUInt32.allocationSize(value.sqliteKb) +
+             FfiConverterUInt32.allocationSize(value.sqlitePeakKb) +
+             FfiConverterUInt32.allocationSize(value.connections);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * What a write did, as expo-sqlite's `runAsync` reports it.
+ */
+export type RunResult = {
+    changes: number,
+    /**
+     * A number on the JavaScript side (a row id stays far below 2^53).
+     */
+    lastInsertRowId: number
+}
+
+/**
+ * Generated factory for {@link RunResult} record objects.
+ */
+export const RunResult = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<RunResult, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<RunResult>,
+    });
+})();
+
+const FfiConverterTypeRunResult = (() => {
+    type TypeName = RunResult;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                changes: FfiConverterUInt32.readFromCursor(c), 
+                lastInsertRowId: FfiConverterFloat64.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.changes, c);
+            FfiConverterFloat64.writeIntoCursor(value.lastInsertRowId, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.changes) +
+             FfiConverterFloat64.allocationSize(value.lastInsertRowId);
+            
+        }
+    };
+    return new FFIConverter();
+})();
 
 // Hermes (React Native ≥ 0.74) ships TextEncoder and encodeInto, but not
 // TextDecoder. For single-string decode (bytesToString), we polyfill via the
@@ -208,6 +364,519 @@ const FfiConverterTypeCatalogError = (() => {
 })();
 
 
+// Flat error type: DatabaseError
+export enum DatabaseError_Tags {
+    Sqlite = "Sqlite",
+    Parameters = "Parameters",
+    Closed = "Closed"
+}
+export const DatabaseError = (() => {
+    /**
+     * SQLite refused the statement; the message is SQLite's (« database is locked », a constraint…).
+     */
+    class Sqlite extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "DatabaseError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 1;
+
+        readonly tag = DatabaseError_Tags.Sqlite;
+
+        constructor(message: string) {
+            super("DatabaseError", "Sqlite", message);
+        }
+
+        static instanceOf(e: any): e is Sqlite {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 1
+            );
+        }
+    }
+    /**
+     * The parameters are not a JSON list of nulls, booleans, numbers and texts.
+     */
+    class Parameters extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "DatabaseError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 2;
+
+        readonly tag = DatabaseError_Tags.Parameters;
+
+        constructor(message: string) {
+            super("DatabaseError", "Parameters", message);
+        }
+
+        static instanceOf(e: any): e is Parameters {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 2
+            );
+        }
+    }
+    /**
+     * The connection was closed, or its thread stopped.
+     */
+    class Closed extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "DatabaseError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 3;
+
+        readonly tag = DatabaseError_Tags.Closed;
+
+        constructor(message: string) {
+            super("DatabaseError", "Closed", message);
+        }
+
+        static instanceOf(e: any): e is Closed {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 3
+            );
+        }
+    }
+
+    // Utility function which does not rely on instanceof.
+    function instanceOf(e: any): e is DatabaseError {
+        return (e as any)[uniffiTypeNameSymbol] === "DatabaseError";
+    }
+    return {
+        Sqlite,
+        Parameters,
+        Closed,
+        instanceOf,
+    };
+})();
+
+// Union type for DatabaseError error type.
+export type DatabaseError = InstanceType<
+    typeof DatabaseError['Sqlite' | 'Parameters' | 'Closed']
+>;
+
+const FfiConverterTypeDatabaseError = (() => {
+    type TypeName = DatabaseError;
+    class FfiConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return new DatabaseError.Sqlite(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                case 2: return new DatabaseError.Parameters(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                case 3: return new DatabaseError.Closed(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            const obj = value as any;
+            const index = obj[variantOrdinalSymbol] as number;
+            c.writeI32(index);
+        }
+        allocationSize(value: TypeName): number {
+            return 4;
+        }
+    }
+    return new FfiConverter();
+})();
+
+/**
+ * A connection to a database file, served by its own thread in the order calls arrive.
+ */
+export interface DatabaseLike {
+    
+/**
+ * Closes the connection once the calls already sent have run.
+ */
+    close(asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<void>;
+/**
+ * Runs one or more statements without parameters (migrations, PRAGMAs, `BEGIN`/`COMMIT`).
+ */
+    exec(sql: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<void>;
+/**
+ * Releases a statement from `prepare` (`finalizeAsync`).
+ */
+    finalize(sql: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<void>;
+/**
+ * Prepares a statement the app will run many times (`prepareAsync`): it stays prepared until `finalize`.
+ */
+    prepare(sql: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<void>;
+/**
+ * Every row, as a JSON list of objects keyed by column name.
+ */
+    query(sql: string, params: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<string>;
+/**
+ * The first row as a JSON object, or `null`: the statement is not stepped further.
+ */
+    queryFirst(sql: string, params: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<string>;
+/**
+ * Runs one statement to its end; `params` is a JSON list.
+ */
+    run(sql: string, params: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<RunResult>;
+}
+/**
+ * @deprecated Use `DatabaseLike` instead.
+ */
+export type DatabaseInterface = DatabaseLike;
+
+
+/**
+ * A connection to a database file, served by its own thread in the order calls arrive.
+ */
+export class Database extends UniffiAbstractObject implements DatabaseLike {
+
+    readonly [uniffiTypeNameSymbol] = "Database";
+    readonly [destructorGuardSymbol]: UniffiGcObject;
+    readonly [pointerLiteralSymbol]: UniffiHandle;
+    // No primary constructor declared for this class.
+private constructor(pointer: UniffiHandle) {
+    super();
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] = uniffiTypeDatabaseObjectFactory.bless(pointer);
+}
+
+    
+
+    
+/**
+ * Closes the connection once the calls already sent have run.
+ */
+    async close(asyncOpts_?: { signal: AbortSignal }): Promise<void> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_close(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_void,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_void,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_void,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_void,
+            /*liftFunc:*/ (_v) => {},
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+/**
+ * Runs one or more statements without parameters (migrations, PRAGMAs, `BEGIN`/`COMMIT`).
+ */
+    async exec(sql: string, asyncOpts_?: { signal: AbortSignal }): Promise<void> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_exec(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterString.lower(sql, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_void,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_void,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_void,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_void,
+            /*liftFunc:*/ (_v) => {},
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+/**
+ * Releases a statement from `prepare` (`finalizeAsync`).
+ */
+    async finalize(sql: string, asyncOpts_?: { signal: AbortSignal }): Promise<void> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_finalize(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterString.lower(sql, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_void,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_void,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_void,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_void,
+            /*liftFunc:*/ (_v) => {},
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+/**
+ * Prepares a statement the app will run many times (`prepareAsync`): it stays prepared until `finalize`.
+ */
+    async prepare(sql: string, asyncOpts_?: { signal: AbortSignal }): Promise<void> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_prepare(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterString.lower(sql, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_void,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_void,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_void,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_void,
+            /*liftFunc:*/ (_v) => {},
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+/**
+ * Every row, as a JSON list of objects keyed by column name.
+ */
+    async query(sql: string, params: string, asyncOpts_?: { signal: AbortSignal }): Promise<string> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_query(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterString.lower(sql, nativeModule().rustbuffer_alloc),FfiConverterString.lower(params, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_rust_buffer,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_rust_buffer,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_rust_buffer,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_rust_buffer,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            // Borrowed view over foreign memory: the call site owns the free,
+            // as on the sync paths. Unconditional — a no-op where buffers are
+            // already JS-owned.
+            /*liftFunc:*/ (__rb) => {
+                try {
+                    return FfiConverterString.lift(__rb);
+                } finally {
+                    nativeModule().rustbuffer_free(__rb);
+                }
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+/**
+ * The first row as a JSON object, or `null`: the statement is not stepped further.
+ */
+    async queryFirst(sql: string, params: string, asyncOpts_?: { signal: AbortSignal }): Promise<string> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_query_first(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterString.lower(sql, nativeModule().rustbuffer_alloc),FfiConverterString.lower(params, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_rust_buffer,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_rust_buffer,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_rust_buffer,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_rust_buffer,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            // Borrowed view over foreign memory: the call site owns the free,
+            // as on the sync paths. Unconditional — a no-op where buffers are
+            // already JS-owned.
+            /*liftFunc:*/ (__rb) => {
+                try {
+                    return FfiConverterString.lift(__rb);
+                } finally {
+                    nativeModule().rustbuffer_free(__rb);
+                }
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+/**
+ * Runs one statement to its end; `params` is a JSON list.
+ */
+    async run(sql: string, params: string, asyncOpts_?: { signal: AbortSignal }): Promise<RunResult> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_run(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterString.lower(sql, nativeModule().rustbuffer_alloc),FfiConverterString.lower(params, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_rust_buffer,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_rust_buffer,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_rust_buffer,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_rust_buffer,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            // Borrowed view over foreign memory: the call site owns the free,
+            // as on the sync paths. Unconditional — a no-op where buffers are
+            // already JS-owned.
+            /*liftFunc:*/ (__rb) => {
+                try {
+                    return FfiConverterTypeRunResult.lift(__rb);
+                } finally {
+                    nativeModule().rustbuffer_free(__rb);
+                }
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+
+    uniffiDestroy(): void {
+        const ptr = (this as any)[destructorGuardSymbol];
+        if (ptr !== undefined) {
+            const pointer = uniffiTypeDatabaseObjectFactory.pointer(this);
+            uniffiTypeDatabaseObjectFactory.freePointer(pointer);
+            uniffiTypeDatabaseObjectFactory.unbless(ptr);
+            delete (this as any)[destructorGuardSymbol];
+        }
+    }
+
+    static instanceOf(obj_: any): obj_ is Database {
+        return uniffiTypeDatabaseObjectFactory.isConcreteType(obj_);
+    }
+
+    
+}
+
+const uniffiTypeDatabaseObjectFactory: UniffiObjectFactory<DatabaseLike> = (() => {
+    
+    return {
+    create(pointer: UniffiHandle): DatabaseLike {
+        const instance = Object.create(Database.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = "Database";
+        return instance;
+    },
+
+    
+    bless(p: UniffiHandle): UniffiGcObject {
+        return uniffiCaller.rustCall(
+            /*caller:*/ (status) =>
+                nativeModule().ubrn_uniffi_internal_fn_method_database_ffi__bless_pointer(p, status),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    unbless(ptr_: UniffiGcObject) {
+        ptr_.markDestroyed();
+    },
+
+    pointer(obj_: DatabaseLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+            throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+    },
+
+    clonePointer(obj_: DatabaseLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().ubrn_uniffi_nexus_core_fn_clone_database(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().ubrn_uniffi_nexus_core_fn_free_database(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    isConcreteType(obj_: any): obj_ is DatabaseLike {
+        return obj_[destructorGuardSymbol] && obj_[uniffiTypeNameSymbol] === "Database";
+    },
+}})();
+const FfiConverterTypeDatabase = new FfiConverterObject(uniffiTypeDatabaseObjectFactory);
+
+
 /**
  * This should be called before anything else.
  *
@@ -232,6 +901,33 @@ function uniffiEnsureInitialized() {
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_func_count_catalog_entries() !== 29591) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_func_count_catalog_entries");
     }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_func_native_memory() !== 23442) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_func_native_memory");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_func_open_database() !== 43022) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_func_open_database");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_close() !== 46829) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_close");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_exec() !== 28735) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_exec");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_finalize() !== 16799) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_finalize");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_prepare() !== 39186) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_prepare");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_query() !== 6909) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_query");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_query_first() !== 28482) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_query_first");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_run() !== 11781) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_run");
+    }
 
     }
 
@@ -239,5 +935,9 @@ export default Object.freeze({
   initialize: uniffiEnsureInitialized,
   converters: {
     FfiConverterTypeCatalogError,
+    FfiConverterTypeDatabase,
+    FfiConverterTypeDatabaseError,
+    FfiConverterTypeNativeMemory,
+    FfiConverterTypeRunResult,
   }
 });

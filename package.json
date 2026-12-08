@@ -64,6 +64,7 @@
     "uniffi-bindgen-react-native": "0.31.0-8"
   },
   "scripts": {
+    "postinstall": "node scripts/patch-ubrn.cjs",
     "start": "expo start --dev-client",
     "start:mobile": "cross-env EXPO_TV=0 expo start --dev-client",
     "start:tv": "cross-env EXPO_TV=1 expo start --dev-client",
@@ -91,6 +92,13 @@
     "doctor": "npx expo-doctor"
   },
   "expo": {
+    "autolinking": {
+      "android": {
+        "exclude": [
+          "expo-sqlite"
+        ]
+      }
+    },
     "install": {
       "exclude": [
         "react-native"

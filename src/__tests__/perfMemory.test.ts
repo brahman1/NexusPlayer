@@ -1,4 +1,4 @@
-import { memoryCounts, perfMark, watchMemory } from '../services/perfMarkers';
+import { memoryCounts, perfMark, setNativeMemoryProbe, watchMemory } from '../services/perfMarkers';
 
 const hermes = globalThis as { HermesInternal?: unknown };
 let heap = 300;
@@ -28,4 +28,24 @@ it('logs the heap when it moves by 16 MB, and nothing off Hermes', () => {
   expect(info.mock.calls.map(call => JSON.parse(String(call[0]).split(' ')[2]!).heapMb)).toEqual([300, 330]);
   delete hermes.HermesInternal;
   expect(memoryCounts()).toBeUndefined();
+});
+
+it('adds the core native memory, and logs when it alone grows by 16 MB', () => {
+  jest.useFakeTimers();
+  const info = jest.spyOn(console, 'info').mockImplementation(() => undefined);
+  let sqliteMb = 20;
+  setNativeMemoryProbe(() => ({ rustMb: 4, sqliteMb, connections: 2 }));
+  try {
+    const stop = watchMemory(1000);
+    sqliteMb = 30; jest.advanceTimersByTime(1000);
+    sqliteMb = 60; jest.advanceTimersByTime(1000);
+    stop();
+    expect(info.mock.calls.map(call => JSON.parse(String(call[0]).split(' ')[2]!).sqliteMb)).toEqual([20, 60]);
+    expect(info.mock.calls[0]![0]).toContain('"rustMb":4,"sqliteMb":20,"connections":2');
+    // A failing probe leaves the marks with the heap only.
+    setNativeMemoryProbe(() => { throw new Error('core gone'); });
+    expect(memoryCounts()).toEqual({ heapMb: 300, liveMb: 180, externalMb: 12 });
+  } finally {
+    setNativeMemoryProbe(undefined);
+  }
 });

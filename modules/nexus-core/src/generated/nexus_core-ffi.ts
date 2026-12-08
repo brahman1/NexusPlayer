@@ -67,11 +67,32 @@ interface NativeModuleInterface {
     ubrn_ffi_nexus_core_rust_future_cancel_void(handle: bigint): void;
     ubrn_ffi_nexus_core_rust_future_complete_void(handle: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     ubrn_ffi_nexus_core_rust_future_free_void(handle: bigint): void;
+    ubrn_uniffi_nexus_core_fn_clone_database(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
+    ubrn_uniffi_nexus_core_fn_free_database(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     ubrn_uniffi_nexus_core_fn_func_core_version(uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     ubrn_uniffi_nexus_core_fn_func_count_catalog_entries(text: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
+    ubrn_uniffi_nexus_core_fn_func_native_memory(uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    ubrn_uniffi_nexus_core_fn_func_open_database(path: Uint8Array): bigint;
+    ubrn_uniffi_nexus_core_fn_method_database_close(uniffiSelf: bigint): bigint;
+    ubrn_uniffi_nexus_core_fn_method_database_exec(uniffiSelf: bigint, sql: Uint8Array): bigint;
+    ubrn_uniffi_nexus_core_fn_method_database_finalize(uniffiSelf: bigint, sql: Uint8Array): bigint;
+    ubrn_uniffi_nexus_core_fn_method_database_prepare(uniffiSelf: bigint, sql: Uint8Array): bigint;
+    ubrn_uniffi_nexus_core_fn_method_database_query(uniffiSelf: bigint, sql: Uint8Array, params: Uint8Array): bigint;
+    ubrn_uniffi_nexus_core_fn_method_database_query_first(uniffiSelf: bigint, sql: Uint8Array, params: Uint8Array): bigint;
+    ubrn_uniffi_nexus_core_fn_method_database_run(uniffiSelf: bigint, sql: Uint8Array, params: Uint8Array): bigint;
     ubrn_ffi_nexus_core_uniffi_contract_version(): number;
     ubrn_uniffi_nexus_core_checksum_func_core_version(): number;
     ubrn_uniffi_nexus_core_checksum_func_count_catalog_entries(): number;
+    ubrn_uniffi_nexus_core_checksum_func_native_memory(): number;
+    ubrn_uniffi_nexus_core_checksum_func_open_database(): number;
+    ubrn_uniffi_nexus_core_checksum_method_database_close(): number;
+    ubrn_uniffi_nexus_core_checksum_method_database_exec(): number;
+    ubrn_uniffi_nexus_core_checksum_method_database_finalize(): number;
+    ubrn_uniffi_nexus_core_checksum_method_database_prepare(): number;
+    ubrn_uniffi_nexus_core_checksum_method_database_query(): number;
+    ubrn_uniffi_nexus_core_checksum_method_database_query_first(): number;
+    ubrn_uniffi_nexus_core_checksum_method_database_run(): number;
+    ubrn_uniffi_internal_fn_method_database_ffi__bless_pointer(pointer: bigint, uniffi_out_err: UniffiRustCallStatus): UniffiGcObject;
     // Codegen call sites use these via `nativeModule().rustbuffer_alloc(...)`
     // and `nativeModule().rustbuffer_free(...)`. The JSI host object exposes
     // them as properties; see `props["rustbuffer_alloc"]` / `props["rustbuffer_free"]`

@@ -1,4 +1,4 @@
-import type { SQLiteDatabase } from 'expo-sqlite';
+import type { SQLiteDatabase } from './sqliteTypes';
 
 // One writer for the application, including short UI updates. An exclusive
 // SQLite connection alone does not serialize it with other connections.

@@ -1,4 +1,4 @@
-import * as SQLite from 'expo-sqlite';
+import { openDatabaseAsync, type SQLiteDatabase } from './sqliteDriver';
 import { coordinateDatabaseWrites, enqueueDatabaseWrite, WRITE_CONNECTION_PRAGMAS } from './databaseWrites';
 
 import { categoryDisplayName, categorySortKey, channelDisplayName, episodeDisplayName, inferChannelMetadata, mediaDisplayName, naturalSortKey, type CategoryKind } from '../services/channelPresentation';
@@ -8,9 +8,9 @@ import { translate } from '../i18n';
 
 const DATABASE_NAME = 'nexusplayer.db';
 
-let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
+let databasePromise: Promise<SQLiteDatabase> | null = null;
 
-async function backfillPresentationNames(database: SQLite.SQLiteDatabase) {
+async function backfillPresentationNames(database: SQLiteDatabase) {
   const [categories, channels] = await Promise.all([
     database.getAllAsync<{ id: string; name: string; kind: CategoryKind }>('SELECT id, name, kind FROM categories'),
     database.getAllAsync<{ id: string; name: string; language: string | null; country: string | null; category_name: string | null }>(`SELECT ch.id, ch.name, ch.language, ch.country, c.name AS category_name FROM channels ch LEFT JOIN categories c ON c.id = ch.category_id`),
@@ -32,7 +32,7 @@ async function backfillPresentationNames(database: SQLite.SQLiteDatabase) {
   }
 }
 
-async function backfillMediaPresentationNames(database: SQLite.SQLiteDatabase) {
+async function backfillMediaPresentationNames(database: SQLiteDatabase) {
   const [movies, series, episodes] = await Promise.all([
     database.getAllAsync<{ id: string; name: string }>('SELECT id, name FROM movies'),
     database.getAllAsync<{ id: string; name: string }>('SELECT id, name FROM series'),
@@ -59,7 +59,7 @@ async function backfillMediaPresentationNames(database: SQLite.SQLiteDatabase) {
   }
 }
 
-async function migrate(database: SQLite.SQLiteDatabase) {
+async function migrate(database: SQLiteDatabase) {
   const row = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
   const currentVersion = row?.user_version ?? 0;
 
@@ -307,7 +307,7 @@ async function migrate(database: SQLite.SQLiteDatabase) {
 
 export async function getDatabase() {
   if (!databasePromise) {
-    databasePromise = SQLite.openDatabaseAsync(DATABASE_NAME)
+    databasePromise = openDatabaseAsync(DATABASE_NAME)
       .then(async (database) => {
         // journal_mode cannot be changed while a migration transaction is active.
         // WAL + synchronous=NORMAL stays crash-safe (only the last commits can be lost on power cut)
@@ -318,7 +318,7 @@ export async function getDatabase() {
         // no running imports yet; release abandoned locks without deleting data.
         await database.runAsync("UPDATE playlists SET sync_status = 'idle' WHERE sync_status = 'syncing'");
         // Exclusive transactions get their own connection, with the same settings as this one.
-        return coordinateDatabaseWrites(database, () => SQLite.openDatabaseAsync(DATABASE_NAME, { useNewConnection: true }));
+        return coordinateDatabaseWrites(database, () => openDatabaseAsync(DATABASE_NAME, { useNewConnection: true }));
       })
       .catch((error: unknown) => {
         databasePromise = null;
@@ -337,10 +337,10 @@ export async function getDatabase() {
  */
 export async function openBatchWriter() {
   await getDatabase();
-  const connection = await SQLite.openDatabaseAsync(DATABASE_NAME, { useNewConnection: true });
+  const connection = await openDatabaseAsync(DATABASE_NAME, { useNewConnection: true });
   await connection.execAsync(WRITE_CONNECTION_PRAGMAS);
   return {
-    transaction: (task: (database: SQLite.SQLiteDatabase) => Promise<void>) => enqueueDatabaseWrite(() => connection.withTransactionAsync(() => task(connection))),
+    transaction: (task: (database: SQLiteDatabase) => Promise<void>) => enqueueDatabaseWrite(() => connection.withTransactionAsync(() => task(connection))),
     close: () => connection.closeAsync(),
   };
 }

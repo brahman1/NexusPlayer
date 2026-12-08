@@ -15,6 +15,8 @@ Le plan est décrit dans `docs/ROADMAP.md` (étapes R0 à R5).
 | `modules/nexus-core/ubrn.config.yaml` | Où trouver le crate, les cibles Android, où écrire le code généré. |
 | `modules/nexus-core/src/generated`, `cpp/`, `android/` | Code généré par ubrn, suivi par git pour que le typecheck marche sans Rust. |
 | `modules/nexus-core/android/src/main/jniLibs/` | Bibliothèques compilées, non suivies : à produire avant chaque build Android. |
+| `core/src/database.rs` | SQLite du cœur (rusqlite, SQLite intégré) : une connexion = un fil d'exécution ; lignes rendues en un texte JSON par appel. |
+| `src/storage/sqliteDriver.android.ts` | Android : l'API d'expo-sqlite utilisée par l'app (`sqliteTypes.ts`), servie par le cœur sur le même fichier (`files/SQLite/nexusplayer.db`). iOS et le web gardent expo-sqlite (`sqliteDriver.ts`) ; expo-sqlite est exclu du build Android (`expo.autolinking.android.exclude`), pour ne jamais avoir deux SQLite sur un même fichier. |
 | `src/services/nativeCore.ts` | Point d'entrée de l'app. Renvoie `null` là où le cœur est absent (iOS, web pour l'instant), et l'appelant garde alors son chemin JavaScript. |
 
 ## Outils (Windows)
@@ -41,17 +43,19 @@ npm run core:android
 ```
 
 ```powershell
-cargo build --manifest-path core/Cargo.toml --release --target wasm32-unknown-unknown
+cargo build --manifest-path core/Cargo.toml --release --no-default-features --target wasm32-unknown-unknown
 ```
 
 - `npm run test:core` lance les tests Rust. Ils font aussi partie de `npm run validate` et de la CI.
 - `npm run core:android` compile le cœur pour les 4 ABI et régénère le module. Il faut le lancer avant `gradlew assembleRelease`.
   - Pour l'émulateur seul, ajouter `-- --targets i686-linux-android`.
-- La dernière commande vérifie que le cœur compile en WebAssembly. Sur `wasm32`, uniffi utilise la fonction `wasm-unstable-single-threaded`.
+- La dernière commande vérifie que le cœur compile en WebAssembly. Sur `wasm32`, uniffi utilise la fonction `wasm-unstable-single-threaded`, et la base (fonction `database`, qui demande des fils d'exécution) est retirée jusqu'à l'étape Samsung/LG.
 
 ## Règles
 
 - Une même version d'uniffi partout : `uniffi = "=0.31"` côté Rust, `uniffi-bindgen-react-native` et `@ubjs/core` en `0.31.0-8` exacts.
 - Après toute modification d'une fonction exportée, relancer `npm run core:android` et suivre dans git le code régénéré.
 - Les entiers renvoyés à JavaScript sont en `u32` ou plus petit. Un `u64` deviendrait un `bigint`.
+- La base suit expo-sqlite, qu'elle remplace : un nombre sans décimale est lié comme entier, un booléen comme 0 ou 1 ; les clés étrangères sont coupées à l'ouverture (le SQLite intégré les active par défaut) et l'app les active elle-même ; `run` va au bout d'une requête qui rend des lignes.
 - Le cœur ne journalise ni noms, ni URL, ni identifiants, comme `perfMarkers`.
+- `scripts/patch-ubrn.cjs` (lancé par `npm install`) corrige une fuite du C++ d'ubrn 0.31.0-8 : chaque chaîne envoyée à Rust n'était jamais libérée (1,4 Go pendant un import). Le script échoue si ubrn change ; il faut alors vérifier si la correction est toujours nécessaire, puis relancer `npm run core:android`.

@@ -1,4 +1,4 @@
-import type { SQLiteDatabase, SQLiteStatement } from 'expo-sqlite';
+import type { SQLiteDatabase, SQLiteStatement } from './sqliteTypes';
 
 /** Keep execution errors intact: sqlite3_finalize can repeat a failed step. */
 export async function withPreparedStatements<T>(database: SQLiteDatabase, queries: readonly string[], task: (statements: SQLiteStatement[]) => Promise<T>): Promise<T> {

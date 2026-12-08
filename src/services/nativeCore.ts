@@ -1,12 +1,22 @@
-import { perfMark } from './perfMarkers';
+import { perfMark, setNativeMemoryProbe } from './perfMarkers';
 import { loadNexusCore, type NexusCoreModule } from './nativeCoreModule';
 
 // The Rust core (`core/`, exposed by the local module `nexus-core`). Where it is absent (iOS, web, or a missing
 // native library), callers keep their JavaScript path.
 let loaded: NexusCoreModule | null | undefined;
 
+const KB_PER_MB = 1024;
+
 export function nativeCore(): NexusCoreModule | null {
-  if (loaded === undefined) loaded = loadNexusCore();
+  if (loaded !== undefined) return loaded;
+  const core = (loaded = loadNexusCore());
+  // The core's memory joins the JavaScript heap in the `perf` marks.
+  if (core) {
+    setNativeMemoryProbe(() => {
+      const memory = core.nativeMemory();
+      return { rustMb: Math.round(memory.rustKb / KB_PER_MB), sqliteMb: Math.round(memory.sqliteKb / KB_PER_MB), sqlitePeakMb: Math.round(memory.sqlitePeakKb / KB_PER_MB), connections: memory.connections };
+    });
+  }
   return loaded;
 }
 

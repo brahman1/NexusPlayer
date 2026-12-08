@@ -8,6 +8,20 @@ export const appStartedAt = Date.now();
 type HermesStats = { js_heapSize?: number; js_allocatedBytes?: number; js_externalBytes?: number };
 const MB = 1024 * 1024;
 
+let nativeMemory: (() => Record<string, number>) | undefined;
+/** Native memory to add to the marks (the Rust core's: `rustMb`, `sqliteMb`, `connections`). */
+export function setNativeMemoryProbe(probe: (() => Record<string, number>) | undefined) {
+  nativeMemory = probe;
+}
+
+function nativeCounts() {
+  try {
+    return nativeMemory?.();
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The JavaScript heap, in MB: reserved by Hermes (`heapMb`), holding objects, garbage included until the next
  * collection (`liveMb`), and outside it (`externalMb`: strings and buffers held by native memory). Absent off Hermes.
@@ -15,7 +29,7 @@ const MB = 1024 * 1024;
 export function memoryCounts(): Record<string, number> | undefined {
   const stats = (globalThis as { HermesInternal?: { getInstrumentedStats?: () => HermesStats } }).HermesInternal?.getInstrumentedStats?.();
   if (!stats?.js_heapSize) return undefined;
-  return { heapMb: Math.round(stats.js_heapSize / MB), liveMb: Math.round((stats.js_allocatedBytes ?? 0) / MB), externalMb: Math.round((stats.js_externalBytes ?? 0) / MB) };
+  return { heapMb: Math.round(stats.js_heapSize / MB), liveMb: Math.round((stats.js_allocatedBytes ?? 0) / MB), externalMb: Math.round((stats.js_externalBytes ?? 0) / MB), ...nativeCounts() };
 }
 
 export function perfMark(name: string, startedAt: number, counts?: Record<string, number>, area: PerfArea = 'import') {
@@ -33,15 +47,17 @@ export function startupMark(name: string) {
 }
 
 /**
- * `perf:app:memory` each time the heap grew or shrank by 16 MB or more since the last line, checked every 30 s:
- * what the app keeps after an import, a guide or a long session. Returns the stop function.
+ * `perf:app:memory` each time the JavaScript heap plus the core's native memory grew or shrank by 16 MB or more since
+ * the last line, checked every 30 s: what the app keeps after an import, a guide or a long session. Returns the stop
+ * function.
  */
 export function watchMemory(every = 30_000) {
   let logged = 0;
   const check = () => {
     const counts = memoryCounts();
-    if (!counts || Math.abs(counts.heapMb! - logged) < 16) return;
-    logged = counts.heapMb!;
+    const held = counts ? counts.heapMb! + (counts.rustMb ?? 0) + (counts.sqliteMb ?? 0) : 0;
+    if (!counts || Math.abs(held - logged) < 16) return;
+    logged = held;
     perfMark('memory', appStartedAt, counts, 'app');
   };
   check();
