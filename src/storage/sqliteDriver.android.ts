@@ -92,6 +92,18 @@ export class CoreDatabase implements SQLiteDatabase {
   replaceM3u(playlist: M3uReaderLike) {
     return this.connection.replaceM3u(playlist);
   }
+
+  startAggregation(options: string) {
+    return this.connection.startAggregation(options);
+  }
+
+  prepareAggregation(cursor: string) {
+    return this.connection.prepareAggregation(cursor);
+  }
+
+  aggregateBatch(cursor: string, epoch: number) {
+    return this.connection.aggregateBatch(cursor, epoch);
+  }
 }
 
 export const openDatabaseAsync: OpenDatabase = async (name) => {

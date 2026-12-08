@@ -137,6 +137,11 @@ extern "C" {
         /*handle*/ uint64_t handle, 
         RustCallStatus *uniffi_out_err
     );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_aggregate_batch(
+        /*handle*/ uint64_t ptr, 
+        RustBuffer cursor, 
+        double epoch
+    );
     /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_close(
         /*handle*/ uint64_t ptr
     );
@@ -151,6 +156,10 @@ extern "C" {
     /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_prepare(
         /*handle*/ uint64_t ptr, 
         RustBuffer sql
+    );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_prepare_aggregation(
+        /*handle*/ uint64_t ptr, 
+        RustBuffer cursor
     );
     /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_query(
         /*handle*/ uint64_t ptr, 
@@ -176,6 +185,10 @@ extern "C" {
         /*handle*/ uint64_t ptr, 
         RustBuffer sql, 
         RustBuffer params
+    );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_start_aggregation(
+        /*handle*/ uint64_t ptr, 
+        RustBuffer options
     );
     /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_store_m3u(
         /*handle*/ uint64_t ptr, 
@@ -466,6 +479,8 @@ extern "C" {
     );
     uint16_t uniffi_nexus_core_checksum_func_normalize_batch_off_thread(
     );
+    uint16_t uniffi_nexus_core_checksum_method_database_aggregate_batch(
+    );
     uint16_t uniffi_nexus_core_checksum_method_database_close(
     );
     uint16_t uniffi_nexus_core_checksum_method_database_exec(
@@ -473,6 +488,8 @@ extern "C" {
     uint16_t uniffi_nexus_core_checksum_method_database_finalize(
     );
     uint16_t uniffi_nexus_core_checksum_method_database_prepare(
+    );
+    uint16_t uniffi_nexus_core_checksum_method_database_prepare_aggregation(
     );
     uint16_t uniffi_nexus_core_checksum_method_database_query(
     );
@@ -483,6 +500,8 @@ extern "C" {
     uint16_t uniffi_nexus_core_checksum_method_database_replace_m3u(
     );
     uint16_t uniffi_nexus_core_checksum_method_database_run(
+    );
+    uint16_t uniffi_nexus_core_checksum_method_database_start_aggregation(
     );
     uint16_t uniffi_nexus_core_checksum_method_database_store_m3u(
     );
@@ -2020,6 +2039,14 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_fn_free_database(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_fn_method_database_aggregate_batch"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_database_aggregate_batch"),
+        3,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_method_database_aggregate_batch(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_nexus_core_fn_method_database_close"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_database_close"),
@@ -2050,6 +2077,14 @@ NativeNexusCore::NativeNexusCore(
         2,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_uniffi_nexus_core_fn_method_database_prepare(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_method_database_prepare_aggregation"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_database_prepare_aggregation"),
+        2,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_method_database_prepare_aggregation(rt, thisVal, args, count);
         }
     );
     props["ubrn_uniffi_nexus_core_fn_method_database_query"] = jsi::Function::createFromHostFunction(
@@ -2090,6 +2125,14 @@ NativeNexusCore::NativeNexusCore(
         3,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_uniffi_nexus_core_fn_method_database_run(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_method_database_start_aggregation"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_database_start_aggregation"),
+        2,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_method_database_start_aggregation(rt, thisVal, args, count);
         }
     );
     props["ubrn_uniffi_nexus_core_fn_method_database_store_m3u"] = jsi::Function::createFromHostFunction(
@@ -2676,6 +2719,14 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_checksum_func_normalize_batch_off_thread(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_checksum_method_database_aggregate_batch"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_database_aggregate_batch"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_method_database_aggregate_batch(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_nexus_core_checksum_method_database_close"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_database_close"),
@@ -2706,6 +2757,14 @@ NativeNexusCore::NativeNexusCore(
         0,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_uniffi_nexus_core_checksum_method_database_prepare(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_checksum_method_database_prepare_aggregation"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_database_prepare_aggregation"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_method_database_prepare_aggregation(rt, thisVal, args, count);
         }
     );
     props["ubrn_uniffi_nexus_core_checksum_method_database_query"] = jsi::Function::createFromHostFunction(
@@ -2746,6 +2805,14 @@ NativeNexusCore::NativeNexusCore(
         0,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_uniffi_nexus_core_checksum_method_database_run(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_checksum_method_database_start_aggregation"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_database_start_aggregation"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_method_database_start_aggregation(rt, thisVal, args, count);
         }
     );
     props["ubrn_uniffi_nexus_core_checksum_method_database_store_m3u"] = jsi::Function::createFromHostFunction(
@@ -3055,6 +3122,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_free_database(jsi::Runtime&
         
         return jsi::Value::undefined();
 }
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_aggregate_batch(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_fn_method_database_aggregate_batch(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), uniffi_jsi::Bridging<double>::fromJs(rt, callInvoker, args[2])
+        );
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_close(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_fn_method_database_close(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0])
         );
@@ -3078,6 +3152,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_finalize(js
 }
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_prepare(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_fn_method_database_prepare(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1])
+        );
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_prepare_aggregation(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_fn_method_database_prepare_aggregation(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1])
         );
 
         
@@ -3113,6 +3194,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_replace_m3u
 }
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_run(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_fn_method_database_run(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[2])
+        );
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_start_aggregation(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_fn_method_database_start_aggregation(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1])
         );
 
         
@@ -3708,6 +3796,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_func_normalize_batch_
         
         return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_aggregate_batch(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_method_database_aggregate_batch(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_close(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_checksum_method_database_close(
         );
@@ -3731,6 +3826,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_final
 }
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_prepare(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_checksum_method_database_prepare(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_prepare_aggregation(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_method_database_prepare_aggregation(
         );
 
         
@@ -3766,6 +3868,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_repla
 }
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_run(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_checksum_method_database_run(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_start_aggregation(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_method_database_start_aggregation(
         );
 
         

@@ -3,7 +3,7 @@ import { normalizeOffThread } from '../aggregation/worker';
 import { aggregationRules } from '../aggregation/rules';
 import { decideMatch } from '../aggregation/matching';
 import { processBatch } from '../aggregation/pipeline';
-import { CHANNEL_DIRECTORY_VERSION, lookupChannel, correctionKey } from '../services/channelDirectory';
+import { CHANNEL_DIRECTORY_VERSION, channelDirectoryEntries, lookupChannel, correctionKey } from '../services/channelDirectory';
 import type { CanonicalContent, MatchDecision, NormalizedContent, RawContent, UserOverride } from '../aggregation/models';
 import { invalidateCatalogData } from '../services/catalogInvalidation';
 import { backgroundTurn, foregroundWork } from '../services/foregroundWork';
@@ -167,7 +167,21 @@ function batchWriter(db: DB) {
       return db.withTransactionAsync(() => task(db));
     },
     async close() { if (opened) await opened.then(writer => writer.close(), () => undefined); },
+    /** The Rust core's classification pass on this connection, when it holds it (Android). */
+    async aggregation() {
+      if (typeof openBatchWriter !== 'function') return null;
+      opened ??= openBatchWriter();
+      return (await opened).aggregation ?? null;
+    },
   };
+}
+/** What `prepareAggregation` and `aggregateBatch` of the core report (`core/src/aggregate.rs`). */
+type CoreBatch = { rows: number; lastPageKey: string; skipped: boolean; processed: number; unchanged: number; created: number; merged: number;
+  proposed: number; unresolved: number; channels: boolean; channelsChanged: boolean; sourceIds: string[]; searchIds: string[]; stages: Record<string, number> };
+const CORE_COUNTS = ['processed', 'unchanged', 'created', 'merged', 'proposed', 'unresolved'] as const;
+function addCoreBatch(metrics: AggregationMetrics, batch: CoreBatch) {
+  for (const name of CORE_COUNTS) metrics[name] += batch[name];
+  for (const [stage, duration] of Object.entries(batch.stages)) metrics.stages[stage] = (metrics.stages[stage] ?? 0) + duration;
 }
 async function revision(db: DB) {
   return JSON.stringify([liveCatalogPreferences.revision(), await db.getFirstAsync(`SELECT c.value AS catalog, a.value AS payloads,
@@ -813,6 +827,75 @@ export class AggregationRepository {
     const searchDeferral = await deferredSearchIndex(db);
     const passGenres = new PassGenres();
     let searchMarked = false;
+    const core = await writer.aggregation();
+    // Android: the core reads, normalizes, identifies and writes each page (`core/src/aggregate.rs`, the
+    // port of the loop below, checked row for row by `scripts/verify-core-xtream.cjs`). The checks of the
+    // catalog revision, the word index, the clocks and the cursor stay here, in the same transaction.
+    if (core) {
+      await core.start(JSON.stringify({ rules: aggregationRules, directoryVersion: CHANNEL_DIRECTORY_VERSION, directory: channelDirectoryEntries(),
+        corrections: legacyCorrections, preferredLanguage, anyUnavailable, payloadFields: NORMALIZE_PAYLOAD_FIELDS, batch: AGGREGATION_BATCH, epoch: preferredCopies }));
+      while (true) {
+        const batchRevision = await revision(db);
+        if (batchRevision !== expectedRevision) throw new Error('Catalog changed during aggregation');
+        // Outside the write queue: a page of unchanged sources then waits behind no other write.
+        const prepared = JSON.parse(await core.prepare(cursor)) as CoreBatch;
+        for (const [stage, duration] of Object.entries(prepared.stages)) metrics.stages[stage] = (metrics.stages[stage] ?? 0) + duration;
+        if (!prepared.rows) break;
+        if (prepared.skipped) {
+          metrics.unchanged += prepared.unchanged;
+          if (searchDeferral && !searchMarked) {
+            await writer.transaction(async tx => {
+              if (await revision(tx) !== batchRevision) throw new Error('Catalog changed during aggregation');
+              await markSearchIndexStale(tx, searchDeferral === 'readable');
+            });
+            searchMarked = true;
+          }
+          cursor = prepared.lastPageKey;
+          const skippedAt = Date.now();
+          await pause();
+          metrics.stages.yield = (metrics.stages.yield ?? 0) + Date.now() - skippedAt;
+          continue;
+        }
+        let written: CoreBatch | null = null;
+        const indexAt = Date.now();
+        let bodyAt = 0, bodyDone = 0;
+        await writer.transaction(async tx => {
+          bodyAt = Date.now();
+          if (await revision(tx) !== batchRevision) {
+            await tx.runAsync("UPDATE aggregation_jobs SET cursor='',status='pending' WHERE id=1");
+            throw new Error('Catalog changed during aggregation');
+          }
+          // Presentation triggers are muted for this transaction; the clock moves once at the end.
+          await tx.runAsync('UPDATE aggregation_bulk SET active=1 WHERE id=1');
+          const batch = JSON.parse(await tx.aggregateBatch!(cursor, preferredCopies)) as CoreBatch;
+          const termsAt = Date.now();
+          if (searchDeferral) await markSearchIndexStale(tx, searchDeferral === 'readable');
+          else await refreshSearchTerms(tx, new Set(batch.searchIds));
+          metrics.stages.searchTerms = (metrics.stages.searchTerms ?? 0) + Date.now() - termsAt;
+          const closeAt = Date.now();
+          const restored = anyUnavailable && batch.sourceIds.length ? await tx.runAsync(`UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN(${batch.sourceIds.map(() => '?').join(',')})`, ...batch.sourceIds) : { changes: 0 };
+          await tx.runAsync('UPDATE aggregation_bulk SET active=0 WHERE id=1');
+          if (batch.processed > 0 || restored.changes > 0) await tx.runAsync('UPDATE aggregation_presentation_clock SET value=value+1');
+          if (batch.channelsChanged || (batch.channels && restored.changes > 0)) await tx.runAsync('UPDATE live_presentation_clock SET value=value+1 WHERE id=1');
+          await tx.runAsync('UPDATE aggregation_jobs SET cursor=? WHERE id=1', batch.lastPageKey);
+          expectedRevision = await revision(tx);
+          metrics.stages.batchClose = (metrics.stages.batchClose ?? 0) + Date.now() - closeAt;
+          written = batch;
+          bodyDone = Date.now();
+        });
+        const indexed = Date.now();
+        const batch = written as CoreBatch | null;
+        if (!batch) throw new Error('Classification batch not written');
+        addCoreBatch(metrics, batch);
+        metrics.stages.indexation = (metrics.stages.indexation ?? 0) + indexed - indexAt;
+        metrics.stages.queue = (metrics.stages.queue ?? 0) + bodyAt - indexAt;
+        metrics.stages.commit = (metrics.stages.commit ?? 0) + indexed - bodyDone;
+        cursor = batch.lastPageKey;
+        const yieldAt = Date.now();
+        await pause();
+        metrics.stages.yield = (metrics.stages.yield ?? 0) + Date.now() - yieldAt;
+      }
+    }
     // Reads, parsing and worker normalization of a page: pure with respect to the batch being
     // written, so the next page is prepared while the current one is persisted.
     const prepare = async (from: string) => {
@@ -850,8 +933,8 @@ export class AggregationRepository {
       for (const [stage, duration] of Object.entries(processed.stages)) metrics.stages[stage] = (metrics.stages[stage] ?? 0) + duration;
       return { batchRevision, rows, raws, rawJsons, fingerprints, previousById, unchanged, values };
     };
-    let next = prepare(cursor);
-    while (true) {
+    let next = core ? null : prepare(cursor);
+    while (next) {
       const waitAt = Date.now();
       let prepared = await next;
       // A page prepared during the previous write may predate it: prepare again if that write

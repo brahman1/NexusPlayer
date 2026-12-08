@@ -91,6 +91,70 @@ function load(file) {
   const reopened = new DatabaseSync(tsPath);
   Object.assign(db, { prepare: sql => reopened.prepare(sql), exec: sql => reopened.exec(sql) });
 
+  // Classification: before each TypeScript pass (`rebuild`, started by the imports and refreshes below), the
+  // database is copied; the core's pass (`aggregate_pass`) runs on the copy, and its rows are compared.
+  const aggregation = load('src/repositories/AggregationRepository.ts');
+  const directory = load('src/services/channelDirectory.ts');
+  const passSnapshot = path.join(work, 'aggregation.db'), passOptions = path.join(work, 'aggregation.json');
+  let passes = 0, aggregationFailed = false;
+  const rebuildInTypeScript = aggregation.AggregationRepository.prototype.rebuild;
+  aggregation.AggregationRepository.prototype.rebuild = async function rebuildBoth() {
+    reopened.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    fs.copyFileSync(tsPath, passSnapshot);
+    const anyUnavailable = Boolean(reopened.prepare('SELECT 1 AS found FROM aggregation_sources INDEXED BY aggregation_by_canonical WHERE available=0 LIMIT 1').get());
+    fs.writeFileSync(passOptions, JSON.stringify({ rules: load('src/aggregation/rules.ts').aggregationRules, directoryVersion: directory.CHANNEL_DIRECTORY_VERSION,
+      directory: directory.channelDirectoryEntries(), corrections: {}, preferredLanguage: 'fr', anyUnavailable,
+      payloadFields: load('src/aggregation/normalize.ts').NORMALIZE_PAYLOAD_FIELDS, batch: 1024, epoch: 0 }));
+    const startedAt = Date.now();
+    const metrics = await rebuildInTypeScript.call(this);
+    const typescriptMs = Date.now() - startedAt;
+    const rust = execFileSync('cargo', ['run', '--quiet', '--release', '--manifest-path', path.join(root, 'core/Cargo.toml'), '--example', 'aggregate_pass', '--', passSnapshot, passOptions], { encoding: 'utf8' }).trim();
+    console.log(`Classification pass ${++passes}: TypeScript ${metrics.processed} processed in ${typescriptMs} ms; Rust ${rust}`);
+    if (!compareAggregation(passSnapshot)) aggregationFailed = true;
+    return metrics;
+  };
+  // Rows of the TypeScript pass and of the core's, table by table. Only table, column and JSON key names are
+  // printed, never a title.
+  function compareAggregation(snapshotPath) {
+    const actual = new DatabaseSync(snapshotPath, { readOnly: true });
+    let same = true;
+    const tables = [['canonical_contents', 'id', ['created_at', 'updated_at']], ['aggregation_sources', 'id', []], ['canonical_assignments', 'canonical_id, category_id', []],
+      ['canonical_user_state', 'canonical_id', []], ['aggregation_materialized', 'kind, legacy_id', []], ['canonical_categories', 'id', []],
+      ['movies', 'id', []], ['series', 'id', []], ['episodes', 'id', []], ['watch_progress', 'media_kind, media_id', []]];
+    const keysDiffering = (a, b) => {
+      try {
+        const left = JSON.parse(a.slice(1, -1).replaceAll("''", "'")), right = JSON.parse(b.slice(1, -1).replaceAll("''", "'"));
+        const keys = [...new Set([...Object.keys(left ?? {}), ...Object.keys(right ?? {})])];
+        return keys.filter(key => JSON.stringify(left?.[key]) !== JSON.stringify(right?.[key])).map(key => key === 'metadata'
+          ? `metadata.{${[...new Set([...Object.keys(left?.metadata ?? {}), ...Object.keys(right?.metadata ?? {})])].filter(field => JSON.stringify(left?.metadata?.[field]) !== JSON.stringify(right?.metadata?.[field])).join(',')}}` : key)
+          .concat(JSON.stringify(Object.keys(left ?? {})) !== JSON.stringify(Object.keys(right ?? {})) ? ['(key order)'] : []).join(',');
+      } catch { return ''; }
+    };
+    for (const [table, order, skipped] of tables) {
+      const columns = reopened.prepare(`SELECT name FROM pragma_table_info('${table}')`).all().map(column => column.name).filter(column => !skipped.includes(column));
+      const sql = `SELECT ${columns.map(column => `quote("${column}") AS "${column}"`).join(', ')} FROM ${table} ORDER BY ${order}`;
+      const left = reopened.prepare(sql).all(), right = actual.prepare(sql).all();
+      let differing = 0;
+      const names = new Map();
+      for (let index = 0; index < Math.max(left.length, right.length); index++) {
+        const a = left[index] ?? {}, b = right[index] ?? {};
+        const cells = columns.filter(column => a[column] !== b[column]);
+        if (!cells.length) continue;
+        differing++;
+        for (const column of cells) if (!names.has(column)) names.set(column, column.endsWith('_json') && a[column] && b[column] ? keysDiffering(a[column], b[column]) : '');
+      }
+      let sameOrder = true;
+      try { sameOrder = JSON.stringify(reopened.prepare(`SELECT ${order} FROM ${table} ORDER BY rowid`).all()) === JSON.stringify(actual.prepare(`SELECT ${order} FROM ${table} ORDER BY rowid`).all()); } catch { /* WITHOUT ROWID */ }
+      if (differing || left.length !== right.length || !sameOrder) {
+        same = false;
+        console.log(`  ${table}: ${left.length} rows, ${right.length} from Rust, ${differing} differ${names.size ? ` (${[...names].map(([column, keys]) => keys ? `${column}: ${keys}` : column).join('; ')})` : ''}${sameOrder ? '' : ', order differs'}`);
+      }
+    }
+    actual.close();
+    if (same) console.log('  same rows in every table');
+    return same;
+  }
+
   const playlistId = 'playlist2_verify';
   // Each section's lists in files for the core, and served to TypeScript.
   const serve = (sections, step) => sections.flatMap(([section, categoryAction, categories, listAction, items]) => {
@@ -247,6 +311,8 @@ function load(file) {
   });
   console.log(`Classification: ${contents} contents in ${expectedBatches.length} batches, ${differing} differ from Rust`);
   if (differing || actualBatches.length !== expectedBatches.length) failed = true;
+  if (aggregationFailed) failed = true;
+  console.log(`Classification passes: ${passes}, ${aggregationFailed ? 'the core differs' : 'same rows as the core'}`);
   reopened.close();
   fs.rmSync(work, { recursive: true, force: true });
   if (failed) { console.error('The Rust import differs from the TypeScript one.'); process.exitCode = 1; }

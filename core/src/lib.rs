@@ -12,6 +12,8 @@ mod presentation;
 mod presentation_tables;
 mod xtream;
 #[cfg(feature = "database")]
+mod aggregate;
+#[cfg(feature = "database")]
 mod database;
 #[cfg(feature = "database")]
 mod m3u_store;
@@ -22,6 +24,9 @@ pub use catalog::{count_catalog_entries, CatalogError};
 pub use m3u::{M3uError, M3uReader, M3uSummary};
 pub use memory::{native_memory, NativeMemory};
 pub use normalize::{normalize_batch, NormalizeError};
+#[cfg(feature = "database")]
+#[doc(hidden)]
+pub use aggregate::aggregate_database_file;
 #[cfg(feature = "database")]
 pub use normalize::normalize_batch_off_thread;
 pub use xtream::{XtreamError, XtreamListedSeries, XtreamSectionReader};

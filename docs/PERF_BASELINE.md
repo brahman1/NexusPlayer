@@ -767,3 +767,25 @@ Sur Android, `src/aggregation/worker.native.ts` envoie chaque lot de 1 024 sourc
 | Tas JavaScript, fin du classement | 240 Mo | 232 Mo |
 
 Le classement complet ne gagne que 11 s. La préparation des lots tourne en parallèle des écritures, et ce sont les écritures qui fixent la durée : écriture des titres 43 s, des sources 26 s, des genres 20 s, préchargement 27 s, doublons 21 s, validation 48 s. L'étape suivante d'R3 porte la boucle d'écriture (`rebuildBatches`) dans le cœur.
+
+## R3, deuxième incrément : la boucle d'écriture du classement dans le cœur (2026-12-08)
+
+Sur Android, `rebuildBatches` confie chaque page au cœur (`core/src/aggregate.rs`). `prepareAggregation` lit la page, la compare aux sources déjà classées et normalise celles qui ont changé, hors transaction : une page inchangée n'entre donc pas dans la file d'écriture. `aggregateBatch` identifie, dédoublonne et écrit le reste dans la transaction ouverte par l'app. L'app garde la vérification de la révision du catalogue, l'index des mots, les horloges et le curseur. Sans le cœur, la boucle TypeScript reste.
+
+**Équivalence.** `npm run verify:core-xtream` classe chaque passe par les deux chemins, sur deux copies de la base, et compare toutes les tables du classement ligne par ligne, ordre d'insertion compris. Sur la vraie source : premier classement (254 807 sources) puis actualisation (29 569 sources changées), mêmes lignes dans toutes les tables.
+
+**Premier import, vraie source** (émulateur TV, faux serveur, une mesure) :
+
+| Étape du classement | Cœur, normalisation seule (R3, 1er incrément) | Cœur, boucle complète |
+|---|---|---|
+| Lecture des pages | 91,5 s | 38,8 s |
+| Préparation des entrées | 19,8 s | 16,0 s |
+| Normalisation | 27,5 s (+ 2,6 s d'aller-retour) | 6,5 s |
+| Préchargement des candidats | 26,7 s | 8,2 s |
+| Doublons | 20,8 s | 7,0 s |
+| Écriture des titres, sources et genres | 88,7 s | 25,4 s |
+| Validation des transactions | 48,0 s | 45,1 s |
+| **Classement complet** | **271,8 s** | **210,9 s** |
+| Tas JavaScript, fin du classement | 232 Mo | 148 Mo |
+
+La lecture des pages et la normalisation ne tournent plus en parallèle des écritures : le cœur n'a qu'un fil par connexion. Restent au-dessus du critère (60 s) : la validation des transactions, la lecture des pages et la préparation des entrées.

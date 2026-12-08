@@ -33,6 +33,12 @@ export interface SQLiteDatabase {
   storeM3u?(playlist: M3uReaderLike): Promise<number>;
   /** Android only: replaces a playlist's channels with those the core read, keeping favorites by address. */
   replaceM3u?(playlist: M3uReaderLike): Promise<M3uChanges>;
+  /** Android only: starts the core's classification pass on this connection (`core/src/aggregate.rs`). */
+  startAggregation?(options: string): Promise<void>;
+  /** Android only: reads and normalizes the page after `cursor` of that pass, outside a transaction; what it found, as JSON. */
+  prepareAggregation?(cursor: string): Promise<string>;
+  /** Android only: one batch of that pass, in the open transaction; what it did, as JSON. */
+  aggregateBatch?(cursor: string, epoch: number): Promise<string>;
 }
 
 /** Opens `name` in the app's database folder; `useNewConnection` gives a connection nothing else shares. */

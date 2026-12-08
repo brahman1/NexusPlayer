@@ -342,6 +342,12 @@ export async function openBatchWriter() {
   return {
     transaction: (task: (database: SQLiteDatabase) => Promise<void>) => enqueueDatabaseWrite(() => connection.withTransactionAsync(() => task(connection))),
     close: () => connection.closeAsync(),
+    /** Android: the Rust core holds this connection and runs the classification pass on it (`core/src/aggregate.rs`). */
+    aggregation: connection.startAggregation && connection.prepareAggregation && connection.aggregateBatch ? {
+      start: (options: string) => connection.startAggregation!(options),
+      /** Outside any transaction: reads and normalizes the page after `cursor`, which `aggregateBatch` then writes. */
+      prepare: (cursor: string) => connection.prepareAggregation!(cursor),
+    } : null,
   };
 }
 

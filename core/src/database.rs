@@ -18,6 +18,7 @@ use futures_channel::oneshot;
 use rusqlite::types::{Value, ValueRef};
 use rusqlite::{params_from_iter, CachedStatement, Connection, Statement};
 
+use crate::aggregate::{self, Pass};
 use crate::m3u::M3uReader;
 use crate::m3u_store::{self, M3uChanges};
 use crate::refresh::{refresh_catalog, XtreamCatalogChanges};
@@ -79,6 +80,8 @@ pub struct RunResult {
 struct Session {
     connection: Connection,
     held: HashMap<String, u32>,
+    /// The classification pass started on this connection (`start_aggregation`).
+    aggregation: Option<Pass>,
 }
 
 impl Session {
@@ -118,7 +121,7 @@ pub async fn open_database(path: String) -> Result<Arc<Database>, DatabaseError>
             Ok(connection) => {
                 CONNECTIONS.fetch_add(1, Ordering::Relaxed);
                 let _ = ready.send(Ok(()));
-                serve(Session { connection, held: HashMap::new() }, queue);
+                serve(Session { connection, held: HashMap::new(), aggregation: None }, queue);
                 CONNECTIONS.fetch_sub(1, Ordering::Relaxed);
             }
             Err(error) => {
@@ -261,6 +264,38 @@ impl Database {
         self.submit(move |session| m3u_store::replace(&session.connection, staged)).await
     }
 
+    /// Starts a classification pass on this connection (`aggregate.rs`): `options` holds the rules, the channel
+    /// directory, the viewer's channel corrections and what the app knows of the catalog.
+    pub async fn start_aggregation(&self, options: String) -> Result<(), DatabaseError> {
+        self.submit(move |session| {
+            session.aggregation = Some(Pass::parse(&options)?);
+            Ok(())
+        })
+        .await
+    }
+
+    /// Reads and normalizes the page after `cursor` of the pass started on this connection, outside any
+    /// transaction, for the `aggregate_batch` of the same cursor. Returns the outcome so far as JSON;
+    /// `skipped` when every source is unchanged and nothing needs writing.
+    pub async fn prepare_aggregation(&self, cursor: String) -> Result<String, DatabaseError> {
+        self.submit(move |session| {
+            let pass = session.aggregation.as_mut().ok_or_else(|| DatabaseError::Parameters("no classification pass started".into()))?;
+            aggregate::prepare_batch(&session.connection, pass, &cursor)
+        })
+        .await
+    }
+
+    /// One batch of the pass started on this connection, inside the transaction the app opened: the page
+    /// after `cursor` (the one `prepare_aggregation` read, else read now) is normalized and written. `epoch`
+    /// is the app's count of copies preferred by hand. Returns what the batch did, as JSON.
+    pub async fn aggregate_batch(&self, cursor: String, epoch: f64) -> Result<String, DatabaseError> {
+        self.submit(move |session| {
+            let pass = session.aggregation.as_mut().ok_or_else(|| DatabaseError::Parameters("no classification pass started".into()))?;
+            aggregate::aggregate_batch(&session.connection, pass, &cursor, epoch)
+        })
+        .await
+    }
+
     /// Closes the connection once the calls already sent have run.
     pub async fn close(&self) -> Result<(), DatabaseError> {
         let sender = self.jobs.lock().map_err(|_| DatabaseError::Closed)?.take().ok_or(DatabaseError::Closed)?;
@@ -305,22 +340,25 @@ pub(crate) fn bind_cells(statement: &mut Statement<'_>, cells: &[Cell<'_>]) -> r
 fn parameters(json: &str) -> Result<Vec<Value>, DatabaseError> {
     let list: Vec<serde_json::Value> =
         serde_json::from_str(if json.is_empty() { "[]" } else { json }).map_err(|error| DatabaseError::Parameters(error.to_string()))?;
-    list.into_iter()
-        .map(|value| match value {
-            serde_json::Value::Null => Ok(Value::Null),
-            serde_json::Value::Bool(flag) => Ok(Value::Integer(flag.into())),
-            serde_json::Value::Number(number) => Ok(match number.as_i64() {
-                Some(integer) => Value::Integer(integer),
-                None => {
-                    let real = number.as_f64().unwrap_or(f64::NAN);
-                    // Like expo-sqlite: a JavaScript number with no fractional part is an integer.
-                    if real.fract() == 0.0 && real.abs() < 9.2e18 { Value::Integer(real as i64) } else { Value::Real(real) }
-                }
-            }),
-            serde_json::Value::String(text) => Ok(Value::Text(text)),
-            other => Err(DatabaseError::Parameters(format!("unsupported value {other}"))),
-        })
-        .collect()
+    list.into_iter().map(|value| sql_value(&value).ok_or_else(|| DatabaseError::Parameters(format!("unsupported value {value}")))).collect()
+}
+
+/// A JavaScript value bound as expo-sqlite binds it; `None` for a list or an object.
+pub(crate) fn sql_value(value: &serde_json::Value) -> Option<Value> {
+    Some(match value {
+        serde_json::Value::Null => Value::Null,
+        serde_json::Value::Bool(flag) => Value::Integer((*flag).into()),
+        serde_json::Value::Number(number) => match number.as_i64() {
+            Some(integer) => Value::Integer(integer),
+            None => {
+                let real = number.as_f64().unwrap_or(f64::NAN);
+                // Like expo-sqlite: a JavaScript number with no fractional part is an integer.
+                if real.fract() == 0.0 && real.abs() < 9.2e18 { Value::Integer(real as i64) } else { Value::Real(real) }
+            }
+        },
+        serde_json::Value::String(text) => Value::Text(text.clone()),
+        _ => return None,
+    })
 }
 
 fn run(session: &mut Session, sql: &str, params: &str) -> Result<RunResult, DatabaseError> {

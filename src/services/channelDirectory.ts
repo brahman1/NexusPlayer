@@ -69,6 +69,10 @@ const entries: Entry[] = [
 ];
 const directory = new Map(entries.flatMap(entry => [entry.name, ...entry.aliases].map(alias => [key(alias), entry] as const)));
 export function lookupChannel(name: string) { return directory.get(key(name)) ?? null; }
+/** The directory by lookup key, for the Rust core's classification pass (`core/src/aggregate.rs`). */
+export function channelDirectoryEntries() {
+  return [...directory].map(([lookup, entry]) => [lookup, { id: entry.id, name: entry.name, theme: entry.theme, country: entry.country }] as const);
+}
 
 export type ChannelCorrection = { name?: string; theme?: ContentThemeId; language?: string | null; country?: string | null; separate?: boolean };
 export type ChannelCorrections = Record<string, ChannelCorrection>;

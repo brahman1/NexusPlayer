@@ -122,7 +122,7 @@ fn classify_key(value: &str) -> String {
 
 /// `.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ')` (`+` kept with `plus`): the runs of
 /// letters and digits, one space between them.
-fn words(text: &str, plus: bool) -> String {
+pub(crate) fn words(text: &str, plus: bool) -> String {
     let mut out = String::with_capacity(text.len());
     let mut gap = false;
     for c in text.chars() {
@@ -152,7 +152,7 @@ fn first_present<'a>(values: &[Option<&'a Value>]) -> Option<&'a Value> {
     values.iter().copied().flatten().find(|value| !value.is_null())
 }
 
-fn truthy(value: Option<&Value>) -> bool {
+pub(crate) fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => false,
         Some(Value::Bool(flag)) => *flag,
@@ -168,7 +168,7 @@ fn bounded(value: Option<&Value>, min: f64, max: f64) -> Option<f64> {
     (number.fract() == 0.0 && number >= min && number <= max).then_some(number)
 }
 
-fn number_value(value: f64) -> Value {
+pub(crate) fn number_value(value: f64) -> Value {
     serde_json::Number::from_f64(value).map_or(Value::Null, Value::Number)
 }
 
@@ -1133,6 +1133,63 @@ pub fn normalize_batch_json(records_json: &str, config_json: &str) -> Result<Str
     }
     out.push(']');
     Ok(out)
+}
+
+#[cfg(feature = "database")]
+impl Content {
+    /// The content as the JavaScript object `normalizeBatch` builds: same keys, in the same order.
+    fn into_object(self) -> Map<String, Value> {
+        let text = |value: Option<String>| value.map_or(Value::Null, Value::String);
+        let number = |value: Option<f64>| value.map_or(Value::Null, number_value);
+        let mut metadata = Map::new();
+        for (key, entry) in self.metadata.0 {
+            let mut field = Map::new();
+            if let Some(value) = entry.value {
+                field.insert("value".into(), value);
+            }
+            field.insert("origin".into(), Value::String(entry.origin.into()));
+            field.insert("confidence".into(), Value::from(entry.confidence));
+            field.insert("verified".into(), Value::Bool(false));
+            metadata.insert(key.into(), Value::Object(field));
+        }
+        let trace = self
+            .trace
+            .into_iter()
+            .map(|rule| {
+                let mut step = Map::new();
+                step.insert("rule".into(), Value::String(rule));
+                Value::Object(step)
+            })
+            .collect();
+        let mut out = Map::new();
+        out.insert("kind".into(), Value::String(self.kind));
+        out.insert("title".into(), Value::String(self.title));
+        out.insert("key".into(), Value::String(self.key));
+        out.insert("original".into(), Value::String(self.original));
+        out.insert("year".into(), number(self.year));
+        out.insert("season".into(), number(self.season));
+        out.insert("episode".into(), number(self.episode));
+        out.insert("episodeEnd".into(), number(self.episode_end));
+        out.insert("seriesTitle".into(), text(self.series_title));
+        out.insert("language".into(), text(self.language));
+        out.insert("country".into(), text(self.country));
+        out.insert("quality".into(), text(self.quality));
+        out.insert("edition".into(), Value::String(self.edition));
+        out.insert("genres".into(), Value::Array(self.genres.into_iter().map(Value::String).collect()));
+        out.insert("adult".into(), Value::Bool(self.adult));
+        out.insert("tmdbHint".into(), text(self.tmdb_hint));
+        out.insert("metadata".into(), Value::Object(metadata));
+        out.insert("trace".into(), Value::Array(trace));
+        out
+    }
+}
+
+/// `processBatch(records, config).contents` as objects, for the classification pass of the core.
+#[cfg(feature = "database")]
+pub(crate) fn normalize_objects(records: &[Map<String, Value>], config: &Config) -> Vec<Map<String, Value>> {
+    let mut caches = Caches::default();
+    let mut found: [HashMap<String, Found>; 4] = Default::default();
+    records.iter().map(|raw| classify(raw, normalize(raw, config, &mut caches), config, &mut found).into_object()).collect()
 }
 
 /// `processBatchJson` for the app: the contents of a batch as JSON (`ProcessedBatch['contents']`).

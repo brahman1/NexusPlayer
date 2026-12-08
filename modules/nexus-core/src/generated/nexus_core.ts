@@ -1627,6 +1627,12 @@ const FfiConverterTypeM3uReader = new FfiConverterObject(uniffiTypeM3uReaderObje
 export interface DatabaseLike {
     
 /**
+ * One batch of the pass started on this connection, inside the transaction the app opened: the page
+ * after `cursor` (the one `prepare_aggregation` read, else read now) is normalized and written. `epoch` is the app's count of copies preferred by hand.
+ * Returns what the batch did, as JSON.
+ */
+    aggregateBatch(cursor: string, epoch: number, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<string>;
+/**
  * Closes the connection once the calls already sent have run.
  */
     close(asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<void>;
@@ -1642,6 +1648,12 @@ export interface DatabaseLike {
  * Prepares a statement the app will run many times (`prepareAsync`): it stays prepared until `finalize`.
  */
     prepare(sql: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<void>;
+/**
+ * Reads and normalizes the page after `cursor` of the pass started on this connection, outside any
+ * transaction, for the `aggregate_batch` of the same cursor. Returns the outcome so far as JSON;
+ * `skipped` when every source is unchanged and nothing needs writing.
+ */
+    prepareAggregation(cursor: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<string>;
 /**
  * Every row, as a JSON list of objects keyed by column name.
  */
@@ -1664,6 +1676,11 @@ export interface DatabaseLike {
  * Runs one statement to its end; `params` is a JSON list.
  */
     run(sql: string, params: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<RunResult>;
+/**
+ * Starts a classification pass on this connection (`aggregate.rs`): `options` holds the rules, the channel
+ * directory, the viewer's channel corrections and what the app knows of the catalog.
+ */
+    startAggregation(options: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<void>;
 /**
  * Writes an M3U playlist the core read, at its first import, on this connection (inside the app's
  * transaction, after the source row); returns the channels written.
@@ -1699,6 +1716,50 @@ private constructor(pointer: UniffiHandle) {
 
     
 
+    
+/**
+ * One batch of the pass started on this connection, inside the transaction the app opened: the page
+ * after `cursor` (the one `prepare_aggregation` read, else read now) is normalized and written. `epoch` is the app's count of copies preferred by hand.
+ * Returns what the batch did, as JSON.
+ */
+    async aggregateBatch(cursor: string, epoch: number, asyncOpts_?: { signal: AbortSignal }): Promise<string> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_aggregate_batch(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterString.lower(cursor, nativeModule().rustbuffer_alloc),FfiConverterFloat64.lower(epoch, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_rust_buffer,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_rust_buffer,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_rust_buffer,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_rust_buffer,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            // Borrowed view over foreign memory: the call site owns the free,
+            // as on the sync paths. Unconditional — a no-op where buffers are
+            // already JS-owned.
+            /*liftFunc:*/ (__rb) => {
+                try {
+                    return FfiConverterString.lift(__rb);
+                } finally {
+                    nativeModule().rustbuffer_free(__rb);
+                }
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
     
 /**
  * Closes the connection once the calls already sent have run.
@@ -1808,6 +1869,50 @@ private constructor(pointer: UniffiHandle) {
             /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_void,
             /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_void,
             /*liftFunc:*/ (_v) => {},
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+/**
+ * Reads and normalizes the page after `cursor` of the pass started on this connection, outside any
+ * transaction, for the `aggregate_batch` of the same cursor. Returns the outcome so far as JSON;
+ * `skipped` when every source is unchanged and nothing needs writing.
+ */
+    async prepareAggregation(cursor: string, asyncOpts_?: { signal: AbortSignal }): Promise<string> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_prepare_aggregation(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterString.lower(cursor, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_rust_buffer,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_rust_buffer,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_rust_buffer,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_rust_buffer,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            // Borrowed view over foreign memory: the call site owns the free,
+            // as on the sync paths. Unconditional — a no-op where buffers are
+            // already JS-owned.
+            /*liftFunc:*/ (__rb) => {
+                try {
+                    return FfiConverterString.lift(__rb);
+                } finally {
+                    nativeModule().rustbuffer_free(__rb);
+                }
+            },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
             /*asyncOpts:*/ asyncOpts_,
             /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
@@ -2033,6 +2138,37 @@ private constructor(pointer: UniffiHandle) {
     }
     
 /**
+ * Starts a classification pass on this connection (`aggregate.rs`): `options` holds the rules, the channel
+ * directory, the viewer's channel corrections and what the app knows of the catalog.
+ */
+    async startAggregation(options: string, asyncOpts_?: { signal: AbortSignal }): Promise<void> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_start_aggregation(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterString.lower(options, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_void,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_void,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_void,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_void,
+            /*liftFunc:*/ (_v) => {},
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+/**
  * Writes an M3U playlist the core read, at its first import, on this connection (inside the app's
  * transaction, after the source row); returns the channels written.
  */
@@ -2217,6 +2353,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_func_open_database() !== 43022) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_func_open_database");
     }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_aggregate_batch() !== 46016) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_aggregate_batch");
+    }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_close() !== 46829) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_close");
     }
@@ -2228,6 +2367,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_prepare() !== 39186) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_prepare");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_prepare_aggregation() !== 31019) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_prepare_aggregation");
     }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_query() !== 6909) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_query");
@@ -2243,6 +2385,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_run() !== 11781) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_run");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_start_aggregation() !== 28189) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_start_aggregation");
     }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_store_m3u() !== 18527) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_store_m3u");

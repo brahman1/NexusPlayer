@@ -46,3 +46,7 @@ required-features = ["database"]
 [[example]]
 name = "m3u_import"
 required-features = ["database"]
+
+[[example]]
+name = "aggregate_pass"
+required-features = ["database"]
