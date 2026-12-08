@@ -209,6 +209,13 @@ function rawContent(row: Row): RawContent {
     year: row.year, genre: row.genre, season: row.season, episode: row.episode,
     duration: row.duration, parentId: row.parent_id, payload: { ...payload, parentName: row.parent_name } };
 }
+/** A source as classification reads it: its own fields and, from the provider payload, only the fields listed in
+ * NORMALIZE_PAYLOAD_FIELDS plus parentName (the series title an episode without a parent id is grouped under). */
+export function normalizationInput(raw: RawContent): RawContent {
+  const payload: Record<string, unknown> = {};
+  for (const field of [...NORMALIZE_PAYLOAD_FIELDS, 'parentName']) if (raw.payload[field] !== undefined) payload[field] = raw.payload[field];
+  return { ...raw, payload };
+}
 const titleRank = (language: string | null, preferred: string) => language === preferred ? 3 : language === 'en' ? 2 : language ? 0 : 1;
 /**
  * Value written to a movie or series identity that already has copies: its title stays in the
@@ -815,10 +822,12 @@ export class AggregationRepository {
       metrics.stages.ingestion = (metrics.stages.ingestion ?? 0) + Date.now() - readAt;
       const parseAt = Date.now();
       const raws = rows.map(rawContent);
-      // A source is unchanged when its rules, directory, correction and raw JSON are unchanged. The raw
-      // part is not repeated in the fingerprint: it is compared with the stored raw_json instead.
-      // Rows written before this format keep matching their full fingerprint, so no rebuild is forced.
-      const rawJsons=raws.map(raw=>JSON.stringify(raw));
+      // What normalization reads: the source's own fields and, from the provider's record, only the
+      // payload fields it uses. The same object goes to the worker and, as JSON, into raw_json, so a
+      // source is unchanged exactly when its normalization input is (plus rules, directory, correction).
+      // The rest of the provider's record (artwork, trailers, ids) stays in aggregation_payloads only.
+      const inputs = raws.map(normalizationInput);
+      const rawJsons=inputs.map(input=>JSON.stringify(input));
       const versions=`${JSON.stringify(aggregationRules.version)},${JSON.stringify(CHANNEL_DIRECTORY_VERSION)}`;
       const corrections=raws.map(raw=>JSON.stringify(raw.legacyKind==='channel'?legacyCorrections[correctionKey(raw.playlistId,raw.legacyId)]??null:null));
       const fingerprints=corrections.map(correction=>`[${versions},${correction}]`);
@@ -826,14 +835,16 @@ export class AggregationRepository {
       const previousById=new Map(previousRows.map(row=>[row.id,row]));
       const unchanged=raws.map((raw,i)=>{
         const previous=previousById.get(raw.sourceId);
-        return previous ? sameSource(previous, raw.legacyKind, rawJsons[i]!, corrections[i]!, aggregationRules.version, CHANNEL_DIRECTORY_VERSION) : false;
+        if (!previous) return false;
+        if (sameSource(previous, raw.legacyKind, rawJsons[i]!, corrections[i]!, aggregationRules.version, CHANNEL_DIRECTORY_VERSION)) return true;
+        // Written before raw_json was trimmed: it held the provider's whole record. Compared whole, once,
+        // so an update does not send every source back through classification.
+        return previous.raw_json.length > rawJsons[i]!.length && sameSource(previous, raw.legacyKind, JSON.stringify(raw), corrections[i]!, aggregationRules.version, CHANNEL_DIRECTORY_VERSION);
       });
-      const changed=raws.filter((_,i)=>!unchanged[i]);
+      const changed=inputs.filter((_,i)=>!unchanged[i]);
       metrics.stages.parsing = (metrics.stages.parsing ?? 0) + Date.now() - parseAt;
       const normalizationAt = Date.now();
-      // The worker gets only the payload fields normalization reads: far smaller thread copies.
-      const workerInput = changed.map(raw => ({ ...raw, payload: Object.fromEntries(NORMALIZE_PAYLOAD_FIELDS.flatMap(field => raw.payload[field] === undefined ? [] : [[field, raw.payload[field]]])) }));
-      const processed = changed.length?await normalizeOffThread(workerInput, aggregationRules):{contents:[],stages:{normalization:0,classification:0}};
+      const processed = changed.length?await normalizeOffThread(changed, aggregationRules):{contents:[],stages:{normalization:0,classification:0}};
       const values = new Map(changed.map((raw,i)=>[raw.sourceId,processed.contents[i]!]));
       metrics.stages.workerRoundTrip = (metrics.stages.workerRoundTrip ?? 0) + Date.now() - normalizationAt;
       for (const [stage, duration] of Object.entries(processed.stages)) metrics.stages[stage] = (metrics.stages[stage] ?? 0) + duration;

@@ -1,5 +1,6 @@
 // Import benchmark on a deterministic synthetic Xtream catalog (no network, in-memory DB).
-// Usage: node scripts/bench-import.cjs [scale=1] [--json out.json] [--max-ms N] [--max-calls N] [--max-refresh-calls N]
+// Usage: node scripts/bench-import.cjs [scale=1] [--json out.json] [--max-ms N] [--max-calls N] [--max-refresh-calls N] [--catalog saved-catalog.json]
+// --catalog file.json replaces the synthetic catalog with a saved one (same shape as fake-xtream-server's), whole, without scale.
 // --max-calls is the CI gate: SQLite call counts are deterministic, wall time is not.
 // The refresh stage replays the same list the next day (a few renamed, removed and new titles):
 // --max-refresh-calls gates its SQLite calls apart from the import's.
@@ -14,7 +15,7 @@ const ts = require('typescript');
 
 const args = process.argv.slice(2);
 const option = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null;
-const optionValues = new Set(['--json', '--max-ms', '--max-calls', '--max-refresh-calls', '--max-db-mb'].map(option).filter(Boolean));
+const optionValues = new Set(['--json', '--max-ms', '--max-calls', '--max-refresh-calls', '--max-db-mb', '--catalog'].map(option).filter(Boolean));
 const scale = Number(args.find(a => /^[\d.]+$/.test(a) && !optionValues.has(a)) ?? 1);
 const jsonOut = option('--json');
 const maxMs = option('--max-ms') ? Number(option('--max-ms')) : null;
@@ -70,7 +71,10 @@ const { catalog } = require('./synthetic-xtream-catalog.cjs');
   for (let v = 1; v <= migrations.DATABASE_VERSION; v++) db.exec(migrations[`migrationV${v}`]);
   db.exec('PRAGMA foreign_keys=ON');
   const t0 = performance.now();
-  const data = catalog(scale);
+  // A saved catalog is served as fake-xtream-server serves it: without the provider's original record kept beside each item.
+  const data = option('--catalog') ? load('src/services/xtreamClient.ts').deduplicateXtreamCatalog(JSON.parse(fs.readFileSync(option('--catalog'), 'utf8'), (key, value) => (key === 'rawPayload' ? undefined : value))) : catalog(scale);
+  // A real-sized catalog needs the lossless ids new sources get; 32-bit legacy hashes collide past ~100k titles.
+  const playlistId = option('--catalog') ? 'playlist2_bench' : 'bench';
   const stages = { generateMs: Math.round(performance.now() - t0) };
   const snapshot = () => ({ ...calls });
   const diff = (a, b) => ({ prepared: b.prepared - a.prepared, run: b.run - a.run, read: b.read - a.read });
@@ -78,11 +82,11 @@ const { catalog } = require('./synthetic-xtream-catalog.cjs');
   // Same staged writes as the app: Live commits first, then movies, then series.
   const { storeXtreamLiveSource, storeXtreamSection, finishXtreamStagedImport } = load('src/repositories/XtreamImportRepository.ts');
   let before = snapshot(); let t = performance.now();
-  const result = { channels: await storeXtreamLiveSource('bench', 'Bench source', 'https://bench.example.test', 'bench-fingerprint', { categories: data.liveCategories, items: data.liveStreams }) };
+  const result = { channels: await storeXtreamLiveSource(playlistId, 'Bench source', 'https://bench.example.test', 'bench-fingerprint', { categories: data.liveCategories, items: data.liveStreams }) };
   stages.liveReadyMs = Math.round(performance.now() - t);
-  result.movies = await storeXtreamSection('bench', 'vod', { categories: data.vodCategories, items: data.vodStreams });
-  result.series = await storeXtreamSection('bench', 'series', { categories: data.seriesCategories, items: data.series });
-  await finishXtreamStagedImport('bench', null);
+  result.movies = await storeXtreamSection(playlistId, 'vod', { categories: data.vodCategories, items: data.vodStreams });
+  result.series = await storeXtreamSection(playlistId, 'series', { categories: data.seriesCategories, items: data.series });
+  await finishXtreamStagedImport(playlistId, null);
   stages.importMs = Math.round(performance.now() - t); stages.importCalls = diff(before, snapshot());
 
   let aggregation = null;
@@ -101,7 +105,7 @@ const { catalog } = require('./synthetic-xtream-catalog.cjs');
   next.vodStreams.push(...next.vodStreams.slice(0, 12).map((item, index) => ({ ...item, stream_id: 990000 + index })));
   const { syncXtreamCatalog } = load('src/repositories/XtreamSyncRepository.ts');
   before = snapshot(); t = performance.now();
-  const refresh = await syncXtreamCatalog('bench', next, new Map());
+  const refresh = await syncXtreamCatalog(playlistId, next, new Map());
   stages.refreshMs = Math.round(performance.now() - t); stages.refreshCalls = diff(before, snapshot());
   const refreshCalls = stages.refreshCalls.prepared + stages.refreshCalls.run + stages.refreshCalls.read;
 

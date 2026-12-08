@@ -559,3 +559,24 @@ Avec une grosse source (34 037 chaînes regroupées), le catalogue Live enregist
 **Essai écarté :** lire 4 fichiers à la fois ne gagne que 0,15 s (1,77 à 1,88 s au lieu de 2,03 s). Le coût vient du volume lu, pas de l'enchaînement des fichiers. Comme Android garde en mémoire environ trois fois chaque fichier pendant sa lecture, on reste à un fichier à la fois.
 
 **Piste suivante :** un format plus compact. Chaque variante répète le nom de la source, celui du dossier, son nom affiché et son texte de recherche. Une table de chaînes partagées et des textes de recherche recalculés à la demande réduiraient à la fois la lecture et le décodage.
+
+### Sources classées sans le JSON du fournisseur (2026-12-08)
+
+`aggregation_sources.raw_json` gardait une copie entière de chaque source, avec tout l'enregistrement du fournisseur (affiches, bande-annonce, identifiants) : environ 730 octets par chaîne, 800 par film et 2 000 par série. Cet enregistrement est déjà rangé une fois dans `aggregation_payloads`. `raw_json` ne garde plus que ce que le classement lit : les champs de la source, les champs du fournisseur listés dans `NORMALIZE_PAYLOAD_FIELDS` et le nom de la série parente. C'est le même objet que celui envoyé au worker.
+
+**Banc sur le vrai catalogue** (`node --max-old-space-size=8192 scripts/bench-import.cjs --catalog .tmp-tests/real-catalog.json`, 206 257 sources, sur PC) :
+
+| | Avant | Après |
+|---|---|---|
+| Base classée | 1 620,5 Mo | **1 371,4 Mo (−15 %)** |
+| Classement | 34,1 s | 33,3 s |
+| Index de recherche | 7,5 s | 7,4 s |
+
+Le temps ne bouge pas sur PC : la sérialisation porte sur un objet plus petit, sans calcul supplémentaire. Sur un boîtier, ce sont environ 250 Mo de moins à écrire dans la base et dans son journal.
+
+**Effets de bord :**
+- **Affiche ou bande-annonce changées seules :** la source n'est plus reclassée à l'actualisation.
+- **Bases déjà installées :** une ligne écrite à l'ancien format est encore reconnue (comparaison du JSON complet), donc la mise à jour ne reclasse rien (`npm run verify:aggregation` : 3 756 sources inchangées). Elle passe au nouveau format à sa prochaine modification.
+- **Banc à l'échelle 0,25 :** il ne bouge pas (295,6 Mo), car ses sources synthétiques n'ont presque pas de champs fournisseur.
+
+Le banc accepte désormais `--catalog` pour rejouer un catalogue enregistré par `fake-xtream-server`. Il utilise alors des identifiants `playlist2_`, sans perte. Les anciens hachages de 32 bits se télescopent au-delà d'environ 100 000 titres.
