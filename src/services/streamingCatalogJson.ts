@@ -77,8 +77,8 @@ export async function readCatalogJson(response:Response,maxBytes=XTREAM_CATALOG_
  * The bytes of a catalog list as they arrive, 64 KB at a time, to `push` (Android: the Rust core reads them),
  * with the same size limit as `readCatalogJson`. Nothing of the list stays in JavaScript.
  */
-export async function pumpCatalogBytes(response:Response,push:(bytes:Uint8Array)=>void,maxBytes=XTREAM_CATALOG_MAX_BYTES,onProgress:()=>void=()=>{}):Promise<void> {
-  if(Number(response.headers.get('content-length')??0)>maxBytes)throw catalogTooLarge();
+export async function pumpCatalogBytes(response:Response,push:(bytes:Uint8Array)=>void,maxBytes=XTREAM_CATALOG_MAX_BYTES,onProgress:()=>void=()=>{},tooLarge:()=>Error=catalogTooLarge):Promise<void> {
+  if(Number(response.headers.get('content-length')??0)>maxBytes)throw tooLarge();
   const reader=response.body?.getReader();
   let bytes=0,sliceStarted=Date.now();
   const deliver=async(chunk:Uint8Array)=>{
@@ -89,9 +89,9 @@ export async function pumpCatalogBytes(response:Response,push:(bytes:Uint8Array)
   };
   try{
     if(reader){
-      while(true){const chunk=await reader.read();if(chunk.done)break;onProgress();bytes+=chunk.value.byteLength;if(bytes>maxBytes)throw catalogTooLarge();await deliver(chunk.value);}
+      while(true){const chunk=await reader.read();if(chunk.done)break;onProgress();bytes+=chunk.value.byteLength;if(bytes>maxBytes)throw tooLarge();await deliver(chunk.value);}
     }else{
-      const body=new Uint8Array(await response.arrayBuffer());onProgress();if(body.byteLength>maxBytes)throw catalogTooLarge();await deliver(body);
+      const body=new Uint8Array(await response.arrayBuffer());onProgress();if(body.byteLength>maxBytes)throw tooLarge();await deliver(body);
     }
   }catch(error){if(reader)await reader.cancel().catch(()=>undefined);throw error;}
   finally{reader?.releaseLock();}

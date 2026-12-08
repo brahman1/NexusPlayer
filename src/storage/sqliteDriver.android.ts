@@ -1,5 +1,5 @@
 import { Paths } from 'expo-file-system';
-import { openDatabase, type DatabaseLike, type XtreamSectionReaderLike } from 'nexus-core';
+import { openDatabase, type DatabaseLike, type M3uReaderLike, type XtreamSectionReaderLike } from 'nexus-core';
 import type { OpenDatabase, SQLiteBindParams, SQLiteDatabase, SQLiteRunResult, SQLiteStatement } from './sqliteTypes';
 
 export type { SQLiteDatabase, SQLiteStatement } from './sqliteTypes';
@@ -83,6 +83,14 @@ export class CoreDatabase implements SQLiteDatabase {
 
   refreshXtreamCatalog(live: XtreamSectionReaderLike, movies: XtreamSectionReaderLike, series: XtreamSectionReaderLike) {
     return this.connection.refreshXtreamCatalog(live, movies, series);
+  }
+
+  storeM3u(playlist: M3uReaderLike) {
+    return this.connection.storeM3u(playlist);
+  }
+
+  replaceM3u(playlist: M3uReaderLike) {
+    return this.connection.replaceM3u(playlist);
   }
 }
 

@@ -440,6 +440,34 @@ pub fn channel_country_and_language(name: &str, category: &str) -> (Option<&'sta
     (country, language)
 }
 
+/// `inferChannelMetadata` with the country and language a playlist may give (`tvg-country`,
+/// `tvg-language`), which come first when they name one.
+pub fn channel_country_and_language_given(name: &str, category: &str, language: Option<&str>, country: Option<&str>) -> (Option<String>, Option<String>) {
+    let (inferred_country, inferred_language) = channel_country_and_language(name, category);
+    let country = normalize_country(country).or_else(|| inferred_country.map(str::to_string));
+    let language = normalize_language(language).or_else(|| inferred_language.map(str::to_string));
+    (country, language)
+}
+
+/// `normalizeLanguage`: a language alias, else a code of two or three letters, in lower case.
+fn normalize_language(value: Option<&str>) -> Option<String> {
+    let value = value.filter(|value| !value.is_empty())?;
+    let token = normalized_token(value);
+    let token = token.split('_').next().unwrap_or_default();
+    LANGUAGE_ALIAS.get(token).map(|code| code.to_string()).or_else(|| {
+        (matches!(token.len(), 2 | 3) && token.bytes().all(|b| b.is_ascii_uppercase())).then(|| token.to_ascii_lowercase())
+    })
+}
+
+/// `normalizeCountry`: a country name or alias, else two letters, in upper case.
+fn normalize_country(value: Option<&str>) -> Option<String> {
+    let value = value.filter(|value| !value.is_empty())?;
+    country_code_from_token(value).map(str::to_string).or_else(|| {
+        let trimmed = js::trim(value);
+        (trimmed.len() == 2 && trimmed.bytes().all(|b| b.is_ascii_alphabetic())).then(|| trimmed.to_ascii_uppercase())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

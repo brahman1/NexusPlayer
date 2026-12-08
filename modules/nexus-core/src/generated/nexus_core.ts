@@ -101,6 +101,173 @@ export async function openDatabase(path: string, asyncOpts_?: { signal: AbortSig
     }
     }
 
+/**
+ * What a refresh found: `createPlaylistSyncReport`.
+ */
+export type M3uChanges = {
+    added: number,
+    modified: number,
+    removed: number,
+    unchanged: number
+}
+
+/**
+ * Generated factory for {@link M3uChanges} record objects.
+ */
+export const M3uChanges = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<M3uChanges, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<M3uChanges>,
+    });
+})();
+
+const FfiConverterTypeM3uChanges = (() => {
+    type TypeName = M3uChanges;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                added: FfiConverterUInt32.readFromCursor(c), 
+                modified: FfiConverterUInt32.readFromCursor(c), 
+                removed: FfiConverterUInt32.readFromCursor(c), 
+                unchanged: FfiConverterUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.added, c);
+            FfiConverterUInt32.writeIntoCursor(value.modified, c);
+            FfiConverterUInt32.writeIntoCursor(value.removed, c);
+            FfiConverterUInt32.writeIntoCursor(value.unchanged, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.added) +
+             FfiConverterUInt32.allocationSize(value.modified) +
+             FfiConverterUInt32.allocationSize(value.removed) +
+             FfiConverterUInt32.allocationSize(value.unchanged);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+// Hermes (React Native ≥ 0.74) ships TextEncoder and encodeInto, but not
+// TextDecoder. For single-string decode (bytesToString), we polyfill via the
+// C++ string_from_buffer helper using a duck-typed object matching the
+// standard TextDecoder.decode signature. Once Hermes ships a real
+// TextDecoder, the `typeof` check will pick it up automatically.
+//
+// For array-of-strings decode (readStringFromBuffer), we keep a dedicated C++
+// helper: the polyfill path (new Uint8Array view + decode) measured ~40%
+// slower on getStringArray benchmarks than a direct (buf, offset, length)
+// call, due to the per-read view allocation and extra property lookups in
+// string_from_buffer.
+const stringConverter = (() => {
+    const encoder = new TextEncoder();
+    const decoder: { decode(input: UniffiByteArray): string } =
+        typeof TextDecoder !== "undefined"
+            ? new TextDecoder()
+            : {
+                  decode: (bytes: UniffiByteArray) =>
+                      nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_from_buffer(
+                          bytes,
+                          undefined as any,
+                      ) as string,
+              };
+    return {
+        // Single-string lower() uses the C++ helper — TextEncoder.encode
+        // measured ~43% slower on takeString benchmarks.
+        stringToBytes: (s: string) =>
+            nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_to_buffer(s, undefined as any),
+        bytesToString: (ab: UniffiByteArray) => decoder.decode(ab),
+        // Direct C++ call — bypasses uniffiCaller.rustCall() overhead.
+        // Matters for N-element arrays.
+        stringByteLength: (s: string) =>
+            nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_to_byte_length(s, undefined as any) as number,
+        // Encode directly into the RustBuffer backing store via
+        // TextEncoder.encodeInto — zero intermediate allocation. Replaces
+        // the old C++ write_string_into_buffer helper.
+        writeStringIntoBuffer: (s: string, buf: any, offset: number): number => {
+            const view = new Uint8Array(
+                buf.arrayBuffer,
+                offset,
+                buf.arrayBuffer.byteLength - offset,
+            );
+            return encoder.encodeInto(s, view).written;
+        },
+        // Dedicated C++ helper — avoids per-read Uint8Array allocation and
+        // the double property-lookup in string_from_buffer.
+        readStringFromBuffer: (buf: any, offset: number, length: number): string =>
+            nativeModule().ubrn_uniffi_internal_fn_func_ffi__read_string_from_buffer(buf, offset, length) as string,
+    };
+})();
+const FfiConverterString = uniffiCreateFfiConverterString(stringConverter);
+
+/**
+ * What a playlist held, for the app's report and the source row.
+ */
+export type M3uSummary = {
+    channels: number,
+    duplicates: number,
+    ignored: number,
+    epgUrls: Array<string>,
+    /**
+     * `stableId('source', content)`: a local file's identity.
+     */
+    fingerprint: string
+}
+
+/**
+ * Generated factory for {@link M3uSummary} record objects.
+ */
+export const M3uSummary = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<M3uSummary, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<M3uSummary>,
+    });
+})();
+
+const FfiConverterTypeM3uSummary = (() => {
+    type TypeName = M3uSummary;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                channels: FfiConverterUInt32.readFromCursor(c), 
+                duplicates: FfiConverterUInt32.readFromCursor(c), 
+                ignored: FfiConverterUInt32.readFromCursor(c), 
+                epgUrls: FfiConverterSequenceString.readFromCursor(c), 
+                fingerprint: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.channels, c);
+            FfiConverterUInt32.writeIntoCursor(value.duplicates, c);
+            FfiConverterUInt32.writeIntoCursor(value.ignored, c);
+            FfiConverterSequenceString.writeIntoCursor(value.epgUrls, c);
+            FfiConverterString.writeIntoCursor(value.fingerprint, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.channels) +
+             FfiConverterUInt32.allocationSize(value.duplicates) +
+             FfiConverterUInt32.allocationSize(value.ignored) +
+             FfiConverterSequenceString.allocationSize(value.epgUrls) +
+             FfiConverterString.allocationSize(value.fingerprint);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
 export type NativeMemory = {
     /**
      * Held by the core's Rust code (buffers, query results being built), in KB.
@@ -317,58 +484,6 @@ const FfiConverterTypeXtreamCatalogChanges = (() => {
     };
     return new FFIConverter();
 })();
-
-// Hermes (React Native ≥ 0.74) ships TextEncoder and encodeInto, but not
-// TextDecoder. For single-string decode (bytesToString), we polyfill via the
-// C++ string_from_buffer helper using a duck-typed object matching the
-// standard TextDecoder.decode signature. Once Hermes ships a real
-// TextDecoder, the `typeof` check will pick it up automatically.
-//
-// For array-of-strings decode (readStringFromBuffer), we keep a dedicated C++
-// helper: the polyfill path (new Uint8Array view + decode) measured ~40%
-// slower on getStringArray benchmarks than a direct (buf, offset, length)
-// call, due to the per-read view allocation and extra property lookups in
-// string_from_buffer.
-const stringConverter = (() => {
-    const encoder = new TextEncoder();
-    const decoder: { decode(input: UniffiByteArray): string } =
-        typeof TextDecoder !== "undefined"
-            ? new TextDecoder()
-            : {
-                  decode: (bytes: UniffiByteArray) =>
-                      nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_from_buffer(
-                          bytes,
-                          undefined as any,
-                      ) as string,
-              };
-    return {
-        // Single-string lower() uses the C++ helper — TextEncoder.encode
-        // measured ~43% slower on takeString benchmarks.
-        stringToBytes: (s: string) =>
-            nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_to_buffer(s, undefined as any),
-        bytesToString: (ab: UniffiByteArray) => decoder.decode(ab),
-        // Direct C++ call — bypasses uniffiCaller.rustCall() overhead.
-        // Matters for N-element arrays.
-        stringByteLength: (s: string) =>
-            nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_to_byte_length(s, undefined as any) as number,
-        // Encode directly into the RustBuffer backing store via
-        // TextEncoder.encodeInto — zero intermediate allocation. Replaces
-        // the old C++ write_string_into_buffer helper.
-        writeStringIntoBuffer: (s: string, buf: any, offset: number): number => {
-            const view = new Uint8Array(
-                buf.arrayBuffer,
-                offset,
-                buf.arrayBuffer.byteLength - offset,
-            );
-            return encoder.encodeInto(s, view).written;
-        },
-        // Dedicated C++ helper — avoids per-read Uint8Array allocation and
-        // the double property-lookup in string_from_buffer.
-        readStringFromBuffer: (buf: any, offset: number, length: number): string =>
-            nativeModule().ubrn_uniffi_internal_fn_func_ffi__read_string_from_buffer(buf, offset, length) as string,
-    };
-})();
-const FfiConverterString = uniffiCreateFfiConverterString(stringConverter);
 
 /**
  * A series of a list, for `XtreamSectionReader::listed_series`.
@@ -638,6 +753,175 @@ const FfiConverterTypeDatabaseError = (() => {
                 );
             
                 case 3: return new DatabaseError.Closed(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            const obj = value as any;
+            const index = obj[variantOrdinalSymbol] as number;
+            c.writeI32(index);
+        }
+        allocationSize(value: TypeName): number {
+            return 4;
+        }
+    }
+    return new FfiConverter();
+})();
+
+
+// Flat error type: M3uError
+export enum M3uError_Tags {
+    Unreadable = "Unreadable",
+    TooLarge = "TooLarge",
+    RecordTooLarge = "RecordTooLarge",
+    Usage = "Usage"
+}
+export const M3uError = (() => {
+    /**
+     * Not text in the playlist's encoding, or an encoding the app does not read.
+     */
+    class Unreadable extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "M3uError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 1;
+
+        readonly tag = M3uError_Tags.Unreadable;
+
+        constructor(message: string) {
+            super("M3uError", "Unreadable", message);
+        }
+
+        static instanceOf(e: any): e is Unreadable {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 1
+            );
+        }
+    }
+    /**
+     * More than 25 MB.
+     */
+    class TooLarge extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "M3uError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 2;
+
+        readonly tag = M3uError_Tags.TooLarge;
+
+        constructor(message: string) {
+            super("M3uError", "TooLarge", message);
+        }
+
+        static instanceOf(e: any): e is TooLarge {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 2
+            );
+        }
+    }
+    /**
+     * A channel's record longer than the app keeps.
+     */
+    class RecordTooLarge extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "M3uError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 3;
+
+        readonly tag = M3uError_Tags.RecordTooLarge;
+
+        constructor(message: string) {
+            super("M3uError", "RecordTooLarge", message);
+        }
+
+        static instanceOf(e: any): e is RecordTooLarge {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 3
+            );
+        }
+    }
+    class Usage extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "M3uError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 4;
+
+        readonly tag = M3uError_Tags.Usage;
+
+        constructor(message: string) {
+            super("M3uError", "Usage", message);
+        }
+
+        static instanceOf(e: any): e is Usage {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 4
+            );
+        }
+    }
+
+    // Utility function which does not rely on instanceof.
+    function instanceOf(e: any): e is M3uError {
+        return (e as any)[uniffiTypeNameSymbol] === "M3uError";
+    }
+    return {
+        Unreadable,
+        TooLarge,
+        RecordTooLarge,
+        Usage,
+        instanceOf,
+    };
+})();
+
+// Union type for M3uError error type.
+export type M3uError = InstanceType<
+    typeof M3uError['Unreadable' | 'TooLarge' | 'RecordTooLarge' | 'Usage']
+>;
+
+const FfiConverterTypeM3uError = (() => {
+    type TypeName = M3uError;
+    class FfiConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return new M3uError.Unreadable(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                case 2: return new M3uError.TooLarge(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                case 3: return new M3uError.RecordTooLarge(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                case 4: return new M3uError.Usage(
                     FfiConverterString.readFromCursor(c)
                 );
             
@@ -1043,6 +1327,163 @@ const uniffiTypeXtreamSectionReaderObjectFactory: UniffiObjectFactory<XtreamSect
 const FfiConverterTypeXtreamSectionReader = new FfiConverterObject(uniffiTypeXtreamSectionReaderObjectFactory);
 
 /**
+ * Reads an M3U playlist from its bytes.
+ */
+export interface M3uReaderLike {
+    
+/**
+ * The playlist is complete: what it held.
+ */
+    finish() /*throws*/: M3uSummary;
+/**
+ * The next bytes of the playlist, cut anywhere.
+ */
+    push(chunk: ArrayBuffer) /*throws*/: void;
+}
+/**
+ * @deprecated Use `M3uReaderLike` instead.
+ */
+export type M3uReaderInterface = M3uReaderLike;
+
+
+/**
+ * Reads an M3U playlist from its bytes.
+ */
+export class M3uReader extends UniffiAbstractObject implements M3uReaderLike {
+
+    readonly [uniffiTypeNameSymbol] = "M3uReader";
+    readonly [destructorGuardSymbol]: UniffiGcObject;
+    readonly [pointerLiteralSymbol]: UniffiHandle;
+/**
+ * `charset` from the response's `Content-Type` (a byte order mark wins); `region` the device's
+ * (`viewerRegion`), which sorts its country's categories first.
+ */
+    constructor(playlistId: string, charset: string | undefined, region: string | undefined) /*throws*/ {
+        super();
+        const pointer =
+            uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeM3uError.lift.bind(FfiConverterTypeM3uError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_constructor_m3ureader_new(
+        FfiConverterString.lower(playlistId, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(charset, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(region, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+        this[pointerLiteralSymbol] = pointer;
+        this[destructorGuardSymbol] = uniffiTypeM3uReaderObjectFactory.bless(pointer);
+    }
+
+    
+
+    
+/**
+ * The playlist is complete: what it held.
+ */
+    finish(): M3uSummary /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeM3uError.lift.bind(FfiConverterTypeM3uError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_m3ureader_finish(
+                uniffiTypeM3uReaderObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeM3uSummary.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The next bytes of the playlist, cut anywhere.
+ */
+    push(chunk: ArrayBuffer): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeM3uError.lift.bind(FfiConverterTypeM3uError),
+            /*caller:*/ (callStatus) => { nativeModule().ubrn_uniffi_nexus_core_fn_method_m3ureader_push(
+                uniffiTypeM3uReaderObjectFactory.clonePointer(this),
+        FfiConverterArrayBuffer.lower(chunk, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+
+    uniffiDestroy(): void {
+        const ptr = (this as any)[destructorGuardSymbol];
+        if (ptr !== undefined) {
+            const pointer = uniffiTypeM3uReaderObjectFactory.pointer(this);
+            uniffiTypeM3uReaderObjectFactory.freePointer(pointer);
+            uniffiTypeM3uReaderObjectFactory.unbless(ptr);
+            delete (this as any)[destructorGuardSymbol];
+        }
+    }
+
+    static instanceOf(obj_: any): obj_ is M3uReader {
+        return uniffiTypeM3uReaderObjectFactory.isConcreteType(obj_);
+    }
+
+    
+}
+
+const uniffiTypeM3uReaderObjectFactory: UniffiObjectFactory<M3uReaderLike> = (() => {
+    
+    return {
+    create(pointer: UniffiHandle): M3uReaderLike {
+        const instance = Object.create(M3uReader.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = "M3uReader";
+        return instance;
+    },
+
+    
+    bless(p: UniffiHandle): UniffiGcObject {
+        return uniffiCaller.rustCall(
+            /*caller:*/ (status) =>
+                nativeModule().ubrn_uniffi_internal_fn_method_m3ureader_ffi__bless_pointer(p, status),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    unbless(ptr_: UniffiGcObject) {
+        ptr_.markDestroyed();
+    },
+
+    pointer(obj_: M3uReaderLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+            throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+    },
+
+    clonePointer(obj_: M3uReaderLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().ubrn_uniffi_nexus_core_fn_clone_m3ureader(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().ubrn_uniffi_nexus_core_fn_free_m3ureader(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    isConcreteType(obj_: any): obj_ is M3uReaderLike {
+        return obj_[destructorGuardSymbol] && obj_[uniffiTypeNameSymbol] === "M3uReader";
+    },
+}})();
+const FfiConverterTypeM3uReader = new FfiConverterObject(uniffiTypeM3uReaderObjectFactory);
+
+/**
  * A connection to a database file, served by its own thread in the order calls arrive.
  */
 export interface DatabaseLike {
@@ -1077,9 +1518,19 @@ export interface DatabaseLike {
  */
     refreshXtreamCatalog(live: XtreamSectionReaderLike, movies: XtreamSectionReaderLike, series: XtreamSectionReaderLike, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<XtreamCatalogChanges>;
 /**
+ * Replaces an M3U playlist's channels with those the core read, keeping favorites and last viewings
+ * by address; returns what changed.
+ */
+    replaceM3u(reader: M3uReaderLike, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<M3uChanges>;
+/**
  * Runs one statement to its end; `params` is a JSON list.
  */
     run(sql: string, params: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<RunResult>;
+/**
+ * Writes an M3U playlist the core read, at its first import, on this connection (inside the app's
+ * transaction, after the source row); returns the channels written.
+ */
+    storeM3u(reader: M3uReaderLike, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<number>;
 /**
  * Writes a finished Xtream section (`XtreamSectionReader`) on this connection, inside the transaction the
  * app opened: its categories, the provider records, then its channels, movies or series. Returns how
@@ -1359,6 +1810,49 @@ private constructor(pointer: UniffiHandle) {
     }
     
 /**
+ * Replaces an M3U playlist's channels with those the core read, keeping favorites and last viewings
+ * by address; returns what changed.
+ */
+    async replaceM3u(reader: M3uReaderLike, asyncOpts_?: { signal: AbortSignal }): Promise<M3uChanges> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_replace_m3u(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterTypeM3uReader.lower(reader, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_rust_buffer,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_rust_buffer,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_rust_buffer,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_rust_buffer,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            // Borrowed view over foreign memory: the call site owns the free,
+            // as on the sync paths. Unconditional — a no-op where buffers are
+            // already JS-owned.
+            /*liftFunc:*/ (__rb) => {
+                try {
+                    return FfiConverterTypeM3uChanges.lift(__rb);
+                } finally {
+                    nativeModule().rustbuffer_free(__rb);
+                }
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+/**
  * Runs one statement to its end; `params` is a JSON list.
  */
     async run(sql: string, params: string, asyncOpts_?: { signal: AbortSignal }): Promise<RunResult> /*throws*/ {
@@ -1388,6 +1882,40 @@ private constructor(pointer: UniffiHandle) {
                     nativeModule().rustbuffer_free(__rb);
                 }
             },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+/**
+ * Writes an M3U playlist the core read, at its first import, on this connection (inside the app's
+ * transaction, after the source row); returns the channels written.
+ */
+    async storeM3u(reader: M3uReaderLike, asyncOpts_?: { signal: AbortSignal }): Promise<number> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_store_m3u(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterTypeM3uReader.lower(reader, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_u32,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_u32,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_u32,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_u32,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            /*liftFunc:*/ FfiConverterUInt32.lift.bind(FfiConverterUInt32),
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
             /*asyncOpts:*/ asyncOpts_,
             /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
@@ -1505,6 +2033,9 @@ const uniffiTypeDatabaseObjectFactory: UniffiObjectFactory<DatabaseLike> = (() =
 }})();
 const FfiConverterTypeDatabase = new FfiConverterObject(uniffiTypeDatabaseObjectFactory);
 
+// FfiConverter for Array<string>
+const FfiConverterSequenceString = new FfiConverterArray(FfiConverterString);
+
 // FfiConverter for string | undefined
 const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
 
@@ -1563,11 +2094,26 @@ function uniffiEnsureInitialized() {
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_refresh_xtream_catalog() !== 46266) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_refresh_xtream_catalog");
     }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_replace_m3u() !== 9123) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_replace_m3u");
+    }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_run() !== 11781) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_run");
     }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_store_m3u() !== 18527) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_store_m3u");
+    }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_store_xtream_section() !== 8730) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_store_xtream_section");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_constructor_m3ureader_new() !== 5671) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_constructor_m3ureader_new");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_m3ureader_finish() !== 43219) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_m3ureader_finish");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_m3ureader_push() !== 11718) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_m3ureader_push");
     }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new() !== 10407) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new");
@@ -1590,6 +2136,10 @@ export default Object.freeze({
     FfiConverterTypeCatalogError,
     FfiConverterTypeDatabase,
     FfiConverterTypeDatabaseError,
+    FfiConverterTypeM3uChanges,
+    FfiConverterTypeM3uError,
+    FfiConverterTypeM3uReader,
+    FfiConverterTypeM3uSummary,
     FfiConverterTypeNativeMemory,
     FfiConverterTypeRunResult,
     FfiConverterTypeXtreamCatalogChanges,

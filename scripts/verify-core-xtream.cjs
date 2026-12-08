@@ -4,6 +4,10 @@
 // row written must be the same, cell for cell and type for type. Then a refresh with lists changed
 // (entries gone, renamed, added; categories renamed; details read since) goes through
 // `syncXtreamCatalog` and the core's `refresh_xtream_catalog`: same rows again, and the same report.
+// Last, an M3U playlist made from the Live list, with the oddities providers write (quotes, commas in
+// titles, repeated and invalid addresses, lines without #EXTINF), goes through `parseM3uBytes` +
+// `M3uImportRepository` and through the core's `M3uReader`: imported in UTF-8, refreshed in UTF-16 with
+// favorites to keep, and a small one in Windows-1252.
 // Usage: node scripts/verify-core-xtream.cjs [catalog.json] (default: the synthetic catalog, scale 0.05)
 // A saved catalog has the shape fake-xtream-server serves. Nothing is printed of the rows but the first
 // differing cells of at most 5 rows per table.
@@ -141,6 +145,72 @@ function load(file) {
     if (!same) failed = true;
   }
   if (!compare('refresh')) failed = true;
+
+  // M3U playlists.
+  const { parseM3uBytes } = load('src/aggregation/parse.ts');
+  const m3uRepository = load('src/repositories/M3uImportRepository.ts');
+  const m3uLines = (streams, categories, step) => {
+    const groups = new Map(categories.map(item => [String(item.category_id), item.category_name]));
+    const lines = ['\uFEFF#EXTM3U x-tvg-url="http://epg.verify.test/guide.xml,http://epg.verify.test/guide.xml, nope" url-tvg="http://other.verify.test/x.xml"'];
+    streams.forEach((item, index) => {
+      const url = `http://srv.verify.test:8080/live/u/p/${item.stream_id}.ts`;
+      const group = groups.get(String(item.category_id)) ?? '';
+      const name = step === 'refresh' && index % 29 === 3 ? `${item.name} (2)` : item.name;
+      const end = index % 7 === 0 ? '\r' : '';
+      switch (index % 11) {
+        case 0: lines.push(url); break;
+        case 1: lines.push(`#EXTINF:-1 tvg-id='${item.epg_channel_id ?? ''}' tvg-name=${String(name).split(' ')[0]} group-title="${group}",${name}${end}`, url); break;
+        case 2: lines.push(`#EXTINF:-1 tvg-language="French" tvg-country="fr" 1="un" original="o" TVG-LOGO="${item.stream_icon ?? ''}" group-title="${group}","${name}, live" HD${end}`, url); break;
+        case 3: lines.push(`#EXTINF:-1 language="Arabic" country="Deutschland" group-title="${group}",${name}`, `${url}?token=${index}#x`); break;
+        case 4: lines.push(`#EXTINF:-1 group-title="${group}",${name}`, url, `#EXTINF:-1 group-title="${group}",${name}`, url); break;
+        case 5: lines.push(`#EXTINF:-1 tvg-name="${name}" group-title="${group}",`, url, `#EXTINF:-1 group-title="Autre",${name} bis`, url); break;
+        case 6: lines.push('#EXTINF:-1,Sans adresse', '#EXTVLCOPT:http-user-agent=x', `#EXTINF:-1 tvg-id="${item.epg_channel_id ?? ''}",${name}`, ''); lines.push(url); break;
+        case 7: lines.push(`http://srv.verify.test/caf%C3%A9%20${index}.ts`, `http://srv.verify.test/bad%E0%A4%A${index}.ts`); break;
+        case 8: lines.push(`#EXTINF:-1 group-title="${group}",${name}`, 'ftp://srv.verify.test/x.ts', `http://srv.verify.test:99999/${index}`, 'http://srv.verify.test/a b'); break;
+        case 9: if (step === 'refresh' && index % 3 === 0) break; lines.push(`  #EXTINF:-1 tvg-logo="${item.stream_icon ?? ''}" group-title="${group} ",  ${name}  `, `  ${url}  `); break;
+        default: lines.push(`#EXTINF:-1 tvg-id="${item.epg_channel_id ?? ''}" tvg-logo="${item.stream_icon ?? ''}" group-title="${group}",${name}${end}`, url);
+      }
+    });
+    if (step === 'refresh') lines.push('#EXTINF:-1 group-title="FR| NOUVEAU",Nouvelle chaîne', 'http://srv.verify.test/new.ts');
+    lines.push('#EXTINF:-1,Orpheline');
+    return lines.join('\n');
+  };
+  const utf16 = text => { const bytes = Buffer.alloc(2 + text.length * 2); bytes[0] = 0xff; bytes[1] = 0xfe; for (let i = 0; i < text.length; i++) bytes.writeUInt16LE(text.charCodeAt(i), 2 + i * 2); return bytes; };
+  const windows1252 = text => Buffer.from([...text].map(c => (c === '€' ? 0x80 : c.charCodeAt(0) < 256 ? c.charCodeAt(0) : 0x3f)));
+  const m3uSteps = [
+    ['playlist_m3u_verify', 'import', Buffer.from(m3uLines(catalog.liveStreams, catalog.liveCategories, 'import'), 'utf8'), null],
+    ['playlist_m3u_verify', 'refresh', utf16(m3uLines(catalog.liveStreams.filter((_, index) => index % 53 !== 7), catalog.liveCategories, 'refresh')), null],
+    ['playlist_m3u_1252', 'import', windows1252('#EXTM3U\n#EXTINF:-1 group-title="Fran\u00e7ais",Caf\u00e9 \u20ac TV\nhttp://srv.verify.test/1252.ts\n'), 'Windows-1252'],
+  ];
+  for (const [id, step, bytes, charset] of m3uSteps) {
+    const file = path.join(work, `${id}-${step}.m3u`);
+    fs.writeFileSync(file, bytes);
+    if (step === 'refresh') {
+      // Favorites and last viewings the refresh must keep, the same in both databases.
+      for (const target of [reopened, new DatabaseSync(rustPath)]) {
+        target.exec(`UPDATE channels SET is_favorite = 1, last_watched_at = '2026-12-01T10:00:00.000Z' WHERE playlist_id = '${id}' AND rowid % 37 = 0`);
+        if (target !== reopened) target.close();
+      }
+    }
+    const parsed = parseM3uBytes(new Uint8Array(bytes), charset);
+    let expectedChanges;
+    if (step === 'import') {
+      await m3uRepository.storeM3uImport({ playlistId: id, name: id, sourceKind: 'm3u-url', endpoint: `https://verify.example.test/${id}.m3u`, sourceFingerprint: id, channels: parsed.channels });
+      const row = reopened.prepare('SELECT * FROM playlists WHERE id = ?').get(id);
+      const target = new DatabaseSync(rustPath);
+      target.prepare(`INSERT INTO playlists (${Object.keys(row).join(',')}) VALUES (${Object.keys(row).map(() => '?').join(',')})`).run(...Object.values(row));
+      target.close();
+    } else {
+      expectedChanges = await m3uRepository.replaceM3uContent(id, parsed.channels);
+    }
+    const output = JSON.parse(execFileSync('cargo', ['run', '--quiet', '--release', '--manifest-path', path.join(root, 'core/Cargo.toml'), '--example', 'm3u_import', '--', rustPath, id, region, file, charset ?? '-', ...(step === 'refresh' ? ['--refresh'] : [])], { stdio: ['ignore', 'pipe', 'inherit'] }).toString());
+    const expected = { channels: parsed.channels.length, duplicates: parsed.duplicateCount, ignored: parsed.ignoredCount, epgUrls: parsed.epgUrls, fingerprint: parsed.fingerprint, ...(expectedChanges ? { changes: expectedChanges } : {}) };
+    const same = JSON.stringify(expected) === JSON.stringify(output);
+    console.log(`M3U ${id} ${step}: ${JSON.stringify(expected)}${same ? '' : ` ≠ ${JSON.stringify(output)} from Rust`}`);
+    if (!same) failed = true;
+    if (step === 'refresh') console.log(`  favorites kept: ${reopened.prepare('SELECT COUNT(*) AS n FROM channels WHERE playlist_id = ? AND is_favorite = 1').get(id).n}`);
+    if (!compare(`M3U ${id} ${step}`)) failed = true;
+  }
   reopened.close();
   fs.rmSync(work, { recursive: true, force: true });
   if (failed) { console.error('The Rust import differs from the TypeScript one.'); process.exitCode = 1; }
@@ -153,7 +223,10 @@ function load(file) {
   for (const [table, order] of [['categories', 'id'], ['channels', 'id'], ['movies', 'id'], ['series', 'id'], ['aggregation_payloads', 'kind, legacy_id']]) {
     const columns = expected.prepare(`SELECT name FROM pragma_table_info('${table}')`).all().map(column => column.name);
     // quote() keeps the type: 8 and 8.0 and '8' differ.
-    const sql = `SELECT ${columns.map(column => `quote("${column}") AS "${column}"`).join(', ')} FROM ${table} ORDER BY ${order}`;
+    // Rows `m3u-movie:` and `m3u-series:` come from the classification `replaceM3uContent` starts first
+    // (`aggregationRepository.ensure()`), which runs after either path in the app and not on the Rust side here.
+    const where = table === 'movies' || table === 'series' ? ` WHERE id NOT LIKE 'm3u-%'` : '';
+    const sql = `SELECT ${columns.map(column => `quote("${column}") AS "${column}"`).join(', ')} FROM ${table}${where} ORDER BY ${order}`;
     const left = expected.prepare(sql).all();
     const right = actual.prepare(sql).all();
     let differing = 0;
@@ -164,7 +237,7 @@ function load(file) {
       if (++differing <= 5) console.log(`  ${table} row ${index}: ${cells.map(column => `${column}: ${String(a[column]).slice(0, 90)} ≠ ${String(b[column]).slice(0, 90)}`).join(' | ')}`);
     }
     // The insertion order: the app lists some rows in it.
-    const rowids = table === 'aggregation_payloads' ? true : JSON.stringify(expected.prepare(`SELECT id FROM ${table} ORDER BY rowid`).all()) === JSON.stringify(actual.prepare(`SELECT id FROM ${table} ORDER BY rowid`).all());
+    const rowids = table === 'aggregation_payloads' ? true : JSON.stringify(expected.prepare(`SELECT id FROM ${table}${where} ORDER BY rowid`).all()) === JSON.stringify(actual.prepare(`SELECT id FROM ${table}${where} ORDER BY rowid`).all());
     console.log(`  ${table}: ${left.length} rows, ${right.length} from Rust, ${differing} differ${rowids ? '' : ', order differs'}`);
     if (differing || left.length !== right.length || !rowids) same = false;
   }

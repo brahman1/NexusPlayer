@@ -15,6 +15,8 @@
 //   /__test/stats   media connections opened, the most open at once, movie details asked and the
 //                   shortest gap between two of them                         /__test/reset
 // Movie details (`get_vod_info`) are made up from the movie list: test data, not the provider's.
+// /bench.m3u: the Live list as an M3U playlist, written as providers write theirs (tvg-id, tvg-name, tvg-logo,
+// group-title, url-tvg to this server's guide), to measure the M3U import and refresh.
 const http = require('node:http');
 const { catalog } = require('./synthetic-xtream-catalog.cjs');
 const [scale = '1', port = '8099'] = process.argv.slice(2);
@@ -167,6 +169,18 @@ function control(response, url) {
   }
   response.writeHead(404); response.end();
 }
+let playlist;
+function benchPlaylist() {
+  if (playlist) return playlist;
+  const groups = new Map(data.liveCategories.map((item) => [String(item.category_id), item.category_name]));
+  const quoted = (value) => String(value ?? '').replace(/"/g, "'");
+  const lines = [`#EXTM3U url-tvg="http://10.0.2.2:${port}/xmltv.php?username=bench&password=bench-local"`];
+  for (const item of data.liveStreams) {
+    lines.push(`#EXTINF:-1 tvg-id="${quoted(item.epg_channel_id)}" tvg-name="${quoted(item.name)}" tvg-logo="${quoted(item.stream_icon)}" group-title="${quoted(groups.get(String(item.category_id)))}",${item.name}`);
+    lines.push(`http://10.0.2.2:${port}/live/bench/bench-local/${item.stream_id}.ts`);
+  }
+  return (playlist = Buffer.from(`${lines.join('\n')}\n`));
+}
 http.createServer((request, response) => {
   const url = new URL(request.url, 'http://local');
   if (cors) {
@@ -178,6 +192,12 @@ http.createServer((request, response) => {
   const send = (status, body) => { response.writeHead(status, { 'content-type': 'application/json', 'content-length': body.length }); response.end(body); };
   if (url.pathname.startsWith('/__test/')) return control(response, url);
   if (serveMedia(request, response, url)) return;
+  if (url.pathname === '/bench.m3u') {
+    console.log(`${new Date().toISOString()} m3u`);
+    const body = benchPlaylist();
+    response.writeHead(200, { 'content-type': 'audio/x-mpegurl; charset=utf-8', 'content-length': body.length });
+    return void response.end(body);
+  }
   if (url.pathname === '/xmltv.php' && url.searchParams.get('username') === 'bench' && url.searchParams.get('password') === 'bench-local') {
     console.log(`${new Date().toISOString()} xmltv`);
     return void sendGuide(response);

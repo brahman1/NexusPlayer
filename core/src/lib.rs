@@ -5,6 +5,7 @@ uniffi::setup_scaffolding!();
 
 mod catalog;
 mod js;
+mod m3u;
 mod memory;
 mod presentation;
 mod presentation_tables;
@@ -12,13 +13,18 @@ mod xtream;
 #[cfg(feature = "database")]
 mod database;
 #[cfg(feature = "database")]
+mod m3u_store;
+#[cfg(feature = "database")]
 mod refresh;
 
 pub use catalog::{count_catalog_entries, CatalogError};
+pub use m3u::{M3uError, M3uReader, M3uSummary};
 pub use memory::{native_memory, NativeMemory};
 pub use xtream::{XtreamError, XtreamListedSeries, XtreamSectionReader};
 #[cfg(feature = "database")]
 pub use database::{open_database, Database, DatabaseError, RunResult};
+#[cfg(feature = "database")]
+pub use m3u_store::M3uChanges;
 #[cfg(feature = "database")]
 pub use refresh::{XtreamCatalogChanges, XtreamChanges};
 

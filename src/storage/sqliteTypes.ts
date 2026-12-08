@@ -1,4 +1,4 @@
-import type { XtreamCatalogChanges, XtreamSectionReaderLike } from 'nexus-core';
+import type { M3uChanges, M3uReaderLike, XtreamCatalogChanges, XtreamSectionReaderLike } from 'nexus-core';
 
 // The part of expo-sqlite's API the app uses. Android runs it on the Rust core (`sqliteDriver.android.ts`); iOS and
 // the web still run expo-sqlite (`sqliteDriver.ts`) until the core is built for them.
@@ -29,6 +29,10 @@ export interface SQLiteDatabase {
   storeXtreamSection?(section: XtreamSectionReaderLike): Promise<number>;
   /** Android only: refreshes an Xtream source from the three lists the core read, writing only what changed. */
   refreshXtreamCatalog?(live: XtreamSectionReaderLike, movies: XtreamSectionReaderLike, series: XtreamSectionReaderLike): Promise<XtreamCatalogChanges>;
+  /** Android only: writes an M3U playlist the core read, after its source row; returns its channels. */
+  storeM3u?(playlist: M3uReaderLike): Promise<number>;
+  /** Android only: replaces a playlist's channels with those the core read, keeping favorites by address. */
+  replaceM3u?(playlist: M3uReaderLike): Promise<M3uChanges>;
 }
 
 /** Opens `name` in the app's database folder; `useNewConnection` gives a connection nothing else shares. */

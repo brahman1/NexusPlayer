@@ -37,3 +37,12 @@ database = ["dep:rusqlite", "dep:futures-channel"]
 [dev-dependencies]
 futures-executor = "0.3.34"
 tempfile = "3.27.0"
+
+# The examples write SQLite databases: they need the `database` feature.
+[[example]]
+name = "xtream_import"
+required-features = ["database"]
+
+[[example]]
+name = "m3u_import"
+required-features = ["database"]

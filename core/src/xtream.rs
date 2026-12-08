@@ -103,22 +103,22 @@ pub(crate) struct Rows {
 const BLOCK: usize = 4 * 1024 * 1024;
 
 impl Rows {
-    fn null(&mut self) {
+    pub(crate) fn null(&mut self) {
         self.row.push(0);
     }
-    fn text(&mut self, value: &str) {
+    pub(crate) fn text(&mut self, value: &str) {
         self.row.push(3);
         self.row.extend_from_slice(&(value.len() as u32).to_le_bytes());
         self.row.extend_from_slice(value.as_bytes());
     }
-    fn optional(&mut self, value: Option<&str>) {
+    pub(crate) fn optional(&mut self, value: Option<&str>) {
         match value {
             Some(value) => self.text(value),
             None => self.null(),
         }
     }
     /// A JavaScript number: an integer when it has no fractional part.
-    fn number(&mut self, value: f64) {
+    pub(crate) fn number(&mut self, value: f64) {
         if value.fract() == 0.0 && value.abs() < 9.2e18 {
             self.row.push(1);
             self.row.extend_from_slice(&(value as i64).to_le_bytes());
@@ -127,13 +127,13 @@ impl Rows {
             self.row.extend_from_slice(&value.to_le_bytes());
         }
     }
-    fn optional_number(&mut self, value: Option<f64>) {
+    pub(crate) fn optional_number(&mut self, value: Option<f64>) {
         match value {
             Some(value) => self.number(value),
             None => self.null(),
         }
     }
-    fn end_row(&mut self) {
+    pub(crate) fn end_row(&mut self) {
         if !self.open.is_empty() && self.open.len() + self.row.len() > BLOCK {
             self.sealed.push(lz4_flex::compress_prepend_size(&self.open));
             self.open.clear();

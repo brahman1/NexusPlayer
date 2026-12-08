@@ -18,6 +18,8 @@ use futures_channel::oneshot;
 use rusqlite::types::{Value, ValueRef};
 use rusqlite::{params_from_iter, CachedStatement, Connection, Statement};
 
+use crate::m3u::M3uReader;
+use crate::m3u_store::{self, M3uChanges};
 use crate::refresh::{refresh_catalog, XtreamCatalogChanges};
 use crate::xtream::{Cell, Rows, Staged, XtreamSectionReader, CATEGORY_INSERT, PAYLOAD_INSERT};
 
@@ -243,6 +245,20 @@ impl Database {
         let take = |reader: &XtreamSectionReader| reader.take().map_err(|error| DatabaseError::Parameters(error.to_string()));
         let sections = [take(&live)?, take(&movies)?, take(&series)?];
         self.submit(move |session| refresh_catalog(&session.connection, sections)).await
+    }
+
+    /// Writes an M3U playlist the core read, at its first import, on this connection (inside the app's
+    /// transaction, after the source row); returns the channels written.
+    pub async fn store_m3u(&self, reader: Arc<M3uReader>) -> Result<u32, DatabaseError> {
+        let staged = reader.take().map_err(|error| DatabaseError::Parameters(error.to_string()))?;
+        self.submit(move |session| m3u_store::store(&session.connection, staged)).await
+    }
+
+    /// Replaces an M3U playlist's channels with those the core read, keeping favorites and last viewings
+    /// by address; returns what changed.
+    pub async fn replace_m3u(&self, reader: Arc<M3uReader>) -> Result<M3uChanges, DatabaseError> {
+        let staged = reader.take().map_err(|error| DatabaseError::Parameters(error.to_string()))?;
+        self.submit(move |session| m3u_store::replace(&session.connection, staged)).await
     }
 
     /// Closes the connection once the calls already sent have run.

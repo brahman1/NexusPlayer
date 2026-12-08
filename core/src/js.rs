@@ -29,6 +29,11 @@ pub fn stable_id(prefix: &str, value: &str) -> String {
         hash ^= u32::from(unit);
         hash = hash.wrapping_mul(16_777_619);
     }
+    stable_id_of_hash(prefix, hash)
+}
+
+/// `stableId` from a hash computed as `stable_id` does, over text read piece by piece.
+pub fn stable_id_of_hash(prefix: &str, hash: u32) -> String {
     format!("{prefix}_{}", base36(hash))
 }
 

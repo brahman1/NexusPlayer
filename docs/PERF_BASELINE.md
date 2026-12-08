@@ -714,3 +714,23 @@ Une première tentative en TypeScript, pendant une compilation sur le PC, avait 
 
 Les trois listes attendent ensemble dans le cœur jusqu'à l'écriture, d'où les 111 Mo. Il reste 21 s d'enregistrement pour une liste inchangée : la relecture des lignes en base et la comparaison des 206 000 entrées fournisseur par SQLite.
 
+## R2, troisième incrément : listes M3U lues et écrites par le cœur (2026-12-08)
+
+Sur Android, la playlist M3U téléchargée (ou le fichier choisi) passe au cœur 64 Ko par 64 Ko (`src/services/m3uRead.android.ts`). `M3uReader` (`core/src/m3u.rs`) la décode et la lit au fil de l'eau ; les lignes à écrire restent dans le cœur, le JavaScript ne reçoit que les comptes. `Database.storeM3u` écrit le premier import, `Database.replaceM3u` l'actualisation (`core/src/m3u_store.rs`), dans la transaction de l'app.
+
+**Équivalence.** `npm run verify:core-xtream` importe aussi une playlist tirée de la liste Live, avec les cas difficiles des fournisseurs (guillemets et virgules dans les titres, attributs sans guillemets, doublons, adresses répétées, mal encodées ou au mauvais port, lignes sans `#EXTINF`, CRLF, BOM), en UTF-8 ; puis l'actualise en UTF-16 avec des favoris et des dernières lectures à garder ; puis importe une playlist en Windows-1252. Sur la vraie source (49 004 chaînes à l'import, 46 744 à l'actualisation, 908 favoris gardés), les lignes, l'ordre d'insertion, les comptes, l'empreinte et le rapport sont identiques à ceux de `parseM3uBytes` et `M3uImportRepository.ts`.
+
+**Émulateur TV, faux serveur, Live de la vraie source en M3U** (`/bench.m3u`, 12,6 Mo, 44 897 entrées ; `measure-first-import.py --m3u`, puis `measure-refresh.py` sur la liste inchangée ; 2 mesures de chaque côté, la même app avec ou sans `m3uRead.android.ts`) :
+
+| Étape | TypeScript | Cœur Rust |
+|---|---|---|
+| Playlist téléchargée et lue | 17,6 à 18,1 s | **6,6 à 7,1 s** |
+| Chaînes enregistrées (depuis le début) | 35,2 à 36,2 s | **8,6 à 9,3 s** |
+| Tas JavaScript, chaînes enregistrées | 96 Mo | **16 à 20 Mo** |
+| Mémoire Rust, au plus pendant la lecture | — | 42 Mo |
+| Classement qui suit (inchangé) | 92,5 à 93,4 s | 93,0 à 93,9 s |
+| Actualisation : playlist lue | 16,8 à 17,2 s | **6,8 à 7,5 s** |
+| Actualisation : enregistrement | 54,3 à 57,2 s | **27,4 à 39,9 s** |
+| Actualisation complète | 71,1 à 74,4 s | **34,3 à 47,4 s** |
+
+L'actualisation remplace toutes les chaînes de la playlist, comme le chemin TypeScript : il reste 27 à 40 s d'écriture pour une liste inchangée. Le rapport d'une liste inchangée compte 34 391 chaînes « modifiées » dans les deux chemins : il compare la langue et le pays bruts de la playlist reçue à ceux déduits du nom et enregistrés en base.

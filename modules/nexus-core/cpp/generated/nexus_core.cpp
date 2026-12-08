@@ -168,14 +168,45 @@ extern "C" {
         /*handle*/ uint64_t movies, 
         /*handle*/ uint64_t series
     );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_replace_m3u(
+        /*handle*/ uint64_t ptr, 
+        /*handle*/ uint64_t reader
+    );
     /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_run(
         /*handle*/ uint64_t ptr, 
         RustBuffer sql, 
         RustBuffer params
     );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_store_m3u(
+        /*handle*/ uint64_t ptr, 
+        /*handle*/ uint64_t reader
+    );
     /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_store_xtream_section(
         /*handle*/ uint64_t ptr, 
         /*handle*/ uint64_t reader
+    );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_clone_m3ureader(
+        /*handle*/ uint64_t handle, 
+        RustCallStatus *uniffi_out_err
+    );
+    void uniffi_nexus_core_fn_free_m3ureader(
+        /*handle*/ uint64_t handle, 
+        RustCallStatus *uniffi_out_err
+    );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_constructor_m3ureader_new(
+        RustBuffer playlist_id, 
+        RustBuffer charset, 
+        RustBuffer region, 
+        RustCallStatus *uniffi_out_err
+    );
+    RustBuffer uniffi_nexus_core_fn_method_m3ureader_finish(
+        /*handle*/ uint64_t ptr, 
+        RustCallStatus *uniffi_out_err
+    );
+    void uniffi_nexus_core_fn_method_m3ureader_push(
+        /*handle*/ uint64_t ptr, 
+        RustBuffer chunk, 
+        RustCallStatus *uniffi_out_err
     );
     /*handle*/ uint64_t uniffi_nexus_core_fn_clone_xtreamsectionreader(
         /*handle*/ uint64_t handle, 
@@ -436,15 +467,25 @@ extern "C" {
     );
     uint16_t uniffi_nexus_core_checksum_method_database_refresh_xtream_catalog(
     );
+    uint16_t uniffi_nexus_core_checksum_method_database_replace_m3u(
+    );
     uint16_t uniffi_nexus_core_checksum_method_database_run(
     );
+    uint16_t uniffi_nexus_core_checksum_method_database_store_m3u(
+    );
     uint16_t uniffi_nexus_core_checksum_method_database_store_xtream_section(
+    );
+    uint16_t uniffi_nexus_core_checksum_method_m3ureader_finish(
+    );
+    uint16_t uniffi_nexus_core_checksum_method_m3ureader_push(
     );
     uint16_t uniffi_nexus_core_checksum_method_xtreamsectionreader_finish(
     );
     uint16_t uniffi_nexus_core_checksum_method_xtreamsectionreader_listed_series(
     );
     uint16_t uniffi_nexus_core_checksum_method_xtreamsectionreader_push(
+    );
+    uint16_t uniffi_nexus_core_checksum_constructor_m3ureader_new(
     );
     uint16_t uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new(
     );
@@ -2022,6 +2063,14 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_fn_method_database_refresh_xtream_catalog(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_fn_method_database_replace_m3u"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_database_replace_m3u"),
+        2,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_method_database_replace_m3u(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_nexus_core_fn_method_database_run"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_database_run"),
@@ -2030,12 +2079,60 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_fn_method_database_run(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_fn_method_database_store_m3u"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_database_store_m3u"),
+        2,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_method_database_store_m3u(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_nexus_core_fn_method_database_store_xtream_section"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_database_store_xtream_section"),
         2,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_uniffi_nexus_core_fn_method_database_store_xtream_section(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_clone_m3ureader"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_clone_m3ureader"),
+        1,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_clone_m3ureader(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_free_m3ureader"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_free_m3ureader"),
+        1,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_free_m3ureader(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_constructor_m3ureader_new"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_constructor_m3ureader_new"),
+        3,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_constructor_m3ureader_new(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_method_m3ureader_finish"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_m3ureader_finish"),
+        1,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_method_m3ureader_finish(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_method_m3ureader_push"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_m3ureader_push"),
+        2,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_method_m3ureader_push(rt, thisVal, args, count);
         }
     );
     props["ubrn_uniffi_nexus_core_fn_clone_xtreamsectionreader"] = jsi::Function::createFromHostFunction(
@@ -2590,6 +2687,14 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_checksum_method_database_refresh_xtream_catalog(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_checksum_method_database_replace_m3u"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_database_replace_m3u"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_method_database_replace_m3u(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_nexus_core_checksum_method_database_run"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_database_run"),
@@ -2598,12 +2703,36 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_checksum_method_database_run(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_checksum_method_database_store_m3u"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_database_store_m3u"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_method_database_store_m3u(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_nexus_core_checksum_method_database_store_xtream_section"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_database_store_xtream_section"),
         0,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_uniffi_nexus_core_checksum_method_database_store_xtream_section(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_checksum_method_m3ureader_finish"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_m3ureader_finish"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_method_m3ureader_finish(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_checksum_method_m3ureader_push"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_m3ureader_push"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_method_m3ureader_push(rt, thisVal, args, count);
         }
     );
     props["ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_finish"] = jsi::Function::createFromHostFunction(
@@ -2630,6 +2759,14 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_push(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_checksum_constructor_m3ureader_new"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_constructor_m3ureader_new"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_constructor_m3ureader_new(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new"),
@@ -2652,6 +2789,14 @@ NativeNexusCore::NativeNexusCore(
         1,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_uniffi_internal_fn_method_database_ffi__bless_pointer(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_internal_fn_method_m3ureader_ffi__bless_pointer"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_internal_fn_method_m3ureader_ffi__bless_pointer"),
+        1,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_internal_fn_method_m3ureader_ffi__bless_pointer(rt, thisVal, args, count);
         }
     );
     props["ubrn_uniffi_internal_fn_method_xtreamsectionreader_ffi__bless_pointer"] = jsi::Function::createFromHostFunction(
@@ -2824,6 +2969,15 @@ jsi::Value NativeNexusCore::cpp_uniffi_internal_fn_func_ffi__read_string_from_bu
     auto ptrObj = std::make_shared<uniffi_jsi::DestructibleObject>(pointer, destructor);
     auto obj = jsi::Object::createFromHostObject(rt, ptrObj);
     return jsi::Value(rt, obj);
+}jsi::Value NativeNexusCore::cpp_uniffi_internal_fn_method_m3ureader_ffi__bless_pointer(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+    auto pointer = uniffi_jsi::Bridging<uint64_t>::fromJs(rt, callInvoker, args[0]);
+    auto static destructor = [](uint64_t p) {
+        RustCallStatus status = {0};
+        uniffi_nexus_core_fn_free_m3ureader(p, &status);
+    };
+    auto ptrObj = std::make_shared<uniffi_jsi::DestructibleObject>(pointer, destructor);
+    auto obj = jsi::Object::createFromHostObject(rt, ptrObj);
+    return jsi::Value(rt, obj);
 }jsi::Value NativeNexusCore::cpp_uniffi_internal_fn_method_xtreamsectionreader_ffi__bless_pointer(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
     auto pointer = uniffi_jsi::Bridging<uint64_t>::fromJs(rt, callInvoker, args[0]);
     auto static destructor = [](uint64_t p) {
@@ -2905,8 +3059,22 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_refresh_xtr
         
         return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_replace_m3u(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_fn_method_database_replace_m3u(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[1])
+        );
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_run(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_fn_method_database_run(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[2])
+        );
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_store_m3u(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_fn_method_database_store_m3u(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[1])
         );
 
         
@@ -2918,6 +3086,56 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_store_xtrea
 
         
         return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_clone_m3ureader(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
+        auto value = uniffi_nexus_core_fn_clone_m3ureader(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), 
+            &status
+        );
+        uniffi::nexus_core::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_free_m3ureader(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
+        uniffi_nexus_core_fn_free_m3ureader(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), 
+            &status
+        );
+        uniffi::nexus_core::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return jsi::Value::undefined();
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_constructor_m3ureader_new(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
+        auto value = uniffi_nexus_core_fn_constructor_m3ureader_new(uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[2]), 
+            &status
+        );
+        uniffi::nexus_core::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_m3ureader_finish(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
+        auto value = uniffi_nexus_core_fn_method_m3ureader_finish(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), 
+            &status
+        );
+        uniffi::nexus_core::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return uniffi::nexus_core::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_m3ureader_push(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
+        uniffi_nexus_core_fn_method_m3ureader_push(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), 
+            &status
+        );
+        uniffi::nexus_core::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return jsi::Value::undefined();
 }
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_clone_xtreamsectionreader(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
@@ -3463,6 +3681,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_refre
         
         return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_replace_m3u(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_method_database_replace_m3u(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_run(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_checksum_method_database_run(
         );
@@ -3470,8 +3695,29 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_run(j
         
         return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_store_m3u(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_method_database_store_m3u(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_store_xtream_section(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_checksum_method_database_store_xtream_section(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_m3ureader_finish(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_method_m3ureader_finish(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_m3ureader_push(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_method_m3ureader_push(
         );
 
         
@@ -3493,6 +3739,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_xtreamsectionr
 }
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_push(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_checksum_method_xtreamsectionreader_push(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_constructor_m3ureader_new(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_constructor_m3ureader_new(
         );
 
         

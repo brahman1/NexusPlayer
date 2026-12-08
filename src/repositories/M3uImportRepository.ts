@@ -1,3 +1,4 @@
+import type { M3uReaderLike } from 'nexus-core';
 import { getDatabase } from '../storage/database';
 import { translate } from '../i18n';
 import type { SourceKind } from '../types/domain';
@@ -112,7 +113,23 @@ function mapExisting(row: ExistingChannelRow): ExistingChannelSnapshot {
   };
 }
 
+/** The source row of an M3U playlist, with its channel count. */
+export type M3uSourceRow = Omit<StoreM3uImportInput, 'channels'> & { channelCount: number };
+
 export async function storeM3uImport(input: StoreM3uImportInput) {
+  const { channels, ...source } = input;
+  await storeM3uSource({ ...source, channelCount: channels.length }, (database) => insertChannels(input.playlistId, channels, undefined, database));
+}
+
+/** Android: the channels the Rust core read as it downloaded, written by the core after the source row. */
+export async function storeM3uImportFromCore(input: M3uSourceRow, playlist: M3uReaderLike) {
+  await storeM3uSource(input, async (database) => {
+    if (!database.storeM3u) throw new Error('The Rust core does not hold this database.');
+    await database.storeM3u(playlist);
+  });
+}
+
+async function storeM3uSource(input: M3uSourceRow, writeChannels: (database: Awaited<ReturnType<typeof getDatabase>>) => Promise<void>) {
   const duplicate = await findDuplicate(input.sourceFingerprint, input.sourceKind, input.endpoint);
   if (duplicate) {
     if (!duplicate.source_fingerprint) {
@@ -142,11 +159,11 @@ export async function storeM3uImport(input: StoreM3uImportInput) {
       now,
       now,
       now,
-      input.channels.length,
+      input.channelCount,
       input.httpValidators?.etag ?? null,
       input.httpValidators?.lastModified ?? null,
     );
-    await insertChannels(input.playlistId, input.channels, undefined, database);
+    await writeChannels(database);
   });
   invalidateCatalogData();
 }
@@ -192,20 +209,42 @@ export async function replaceM3uContent(
     await database.runAsync('DELETE FROM channels WHERE playlist_id = ?', playlistId);
     await database.runAsync('DELETE FROM categories WHERE playlist_id = ?', playlistId);
     await insertChannels(playlistId, channels, preserved, database);
-    await database.runAsync(
-      `UPDATE playlists SET channel_count = ?, sync_status = 'ready', last_error = NULL,
-       last_synced_at = ?, updated_at = ?, http_etag = ?, http_last_modified = ? WHERE id = ?`,
-      channels.length,
-      now,
-      now,
-      httpValidators?.etag ?? null,
-      httpValidators?.lastModified ?? null,
-      playlistId,
-    );
+    await markReplaced(database, playlistId, channels.length, now, httpValidators);
   });
 
   invalidateCatalogData();
   return report;
+}
+
+/**
+ * Android: a refresh from the playlist the Rust core read. The core compares it with the stored channels,
+ * then replaces them, each keeping its favorite mark and last viewing by address.
+ */
+export async function replaceM3uContentFromCore(playlistId: string, playlist: M3uReaderLike, channelCount: number, httpValidators?: HttpValidators): Promise<PlaylistSyncReport> {
+  await aggregationRepository.ensure();
+  const database = await getDatabase();
+  const now = new Date().toISOString();
+  let report: PlaylistSyncReport | undefined;
+  await database.withExclusiveTransactionAsync(async (database) => {
+    if (!database.replaceM3u) throw new Error('The Rust core does not hold this database.');
+    report = await database.replaceM3u(playlist);
+    await markReplaced(database, playlistId, channelCount, now, httpValidators);
+  });
+  invalidateCatalogData();
+  return report!;
+}
+
+async function markReplaced(database: Awaited<ReturnType<typeof getDatabase>>, playlistId: string, channelCount: number, now: string, httpValidators?: HttpValidators) {
+  await database.runAsync(
+    `UPDATE playlists SET channel_count = ?, sync_status = 'ready', last_error = NULL,
+     last_synced_at = ?, updated_at = ?, http_etag = ?, http_last_modified = ? WHERE id = ?`,
+    channelCount,
+    now,
+    now,
+    httpValidators?.etag ?? null,
+    httpValidators?.lastModified ?? null,
+    playlistId,
+  );
 }
 
 export async function markPlaylistUnchanged(

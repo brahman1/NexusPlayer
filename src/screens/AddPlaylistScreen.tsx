@@ -92,7 +92,7 @@ export function AddPlaylistScreen() {
 
   async function runImport(
     initialStatus: string,
-    action: () => Promise<{ channels: unknown[]; duplicateCount: number; ignoredCount: number }>,
+    action: () => Promise<{ channelCount: number; duplicateCount: number; ignoredCount: number }>,
   ) {
     if (submissionRef.current) return;
     submissionRef.current = true;
@@ -102,7 +102,7 @@ export function AddPlaylistScreen() {
 
     try {
       const report = await action();
-      setStatus(tx(`${report.channels.length} chaînes importées, ${report.duplicateCount} doublons et ${report.ignoredCount} lignes ignorées.`, `${report.channels.length} channels imported, ${report.duplicateCount} duplicates and ${report.ignoredCount} lines ignored.`));
+      setStatus(tx(`${report.channelCount} chaînes importées, ${report.duplicateCount} doublons et ${report.ignoredCount} lignes ignorées.`, `${report.channelCount} channels imported, ${report.duplicateCount} duplicates and ${report.ignoredCount} lines ignored.`));
       finish();
     } catch (caughtError) {
       setStatus(null);
