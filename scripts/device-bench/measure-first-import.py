@@ -15,7 +15,10 @@ from datetime import datetime, timedelta
 ADB = os.path.expandvars(r'$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe') if os.name == 'nt' else 'adb'
 APP = 'com.nexusplayer.app'
 BENCH_URL = 'http://10.0.2.2:8099/get.php?username=bench&password=bench-local&type=m3u_plus'
-MARKS = ['live-ready', 'movies-ready', 'catalog-ready', 'aggregation', 'searchIndex', 'guide']
+MARKS = ['live-ready', 'live-aggregation', 'movies-ready', 'catalog-ready', 'aggregation', 'searchIndex', 'guide']
+# Classified twice: Live alone while movies download, then the whole catalog once it is saved. The first pass is
+# reported as live-aggregation; aggregation and searchIndex are the passes that end after catalog-ready.
+AFTER_CATALOG = {'aggregation', 'searchIndex'}
 KEYS = {'C': 'DPAD_CENTER', 'D': 'DPAD_DOWN', 'B': 'BACK'}
 
 
@@ -46,8 +49,13 @@ def read_marks(lines):
         if not match: continue
         name, ms = match.group(1), int(match.group(2))
         if name == 'account' and start is None: start = stamp(line) - timedelta(milliseconds=ms)
-        if name in MARKS and start is not None and name not in found:
-            found[name] = {'at': round((stamp(line) - start).total_seconds(), 1), 'took': round(ms / 1000, 1)}
+        if start is None or name not in MARKS: continue
+        mark = {'at': round((stamp(line) - start).total_seconds(), 1), 'took': round(ms / 1000, 1)}
+        if name in AFTER_CATALOG:
+            if name == 'aggregation' and 'live-aggregation' not in found and 'catalog-ready' not in found: found['live-aggregation'] = mark
+            # A pass with nothing new logs again in a few milliseconds: not the one measured.
+            if 'catalog-ready' in found and ms >= 1000: found[name] = mark
+        elif name not in found: found[name] = mark
     return found
 
 
@@ -60,7 +68,10 @@ def run_once(timeout_min):
         time.sleep(15)
         lines = adb('logcat', '-d', '-v', 'time', 'ReactNativeJS:V', '*:S').stdout.decode('utf-8', 'ignore').splitlines()
         marks = read_marks(lines)
-        if 'searchIndex' in marks and 'guide' in marks: return marks
+        if 'searchIndex' in marks and 'guide' in marks:
+            # Another pass may follow the one that just ended (series saved during it): read once more.
+            time.sleep(45)
+            return read_marks(adb('logcat', '-d', '-v', 'time', 'ReactNativeJS:V', '*:S').stdout.decode('utf-8', 'ignore').splitlines())
     return read_marks(lines)
 
 

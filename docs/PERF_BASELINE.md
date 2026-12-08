@@ -580,3 +580,28 @@ Le temps ne bouge pas sur PC : la sérialisation porte sur un objet plus petit, 
 - **Banc à l'échelle 0,25 :** il ne bouge pas (295,6 Mo), car ses sources synthétiques n'ont presque pas de champs fournisseur.
 
 Le banc accepte désormais `--catalog` pour rejouer un catalogue enregistré par `fake-xtream-server`. Il utilise alors des identifiants `playlist2_`, sans perte. Les anciens hachages de 32 bits se télescopent au-delà d'environ 100 000 titres.
+
+### Premier import sur l'émulateur après `ddbc5fb` (2026-12-08)
+
+Même banc : émulateur Android TV `NexusPlayer_TV_Bench` neuf, catalogue réel servi par `fake-xtream-server`, une mesure par colonne.
+
+`measure-first-import.py` gardait le premier jalon de chaque nom : il lisait donc le classement du Live seul, qui tourne pendant le téléchargement des films. Il distingue maintenant `live-aggregation` du classement complet qui suit « catalogue enregistré », et `searchIndex` est la reconstruction qui le suit.
+
+| Étape (depuis « Continuer ») | `ddbc5fb` | + champs extraits par SQLite | + connexion de lecture dédiée |
+|---|---|---|---|
+| Live regardable | 25 s | 29 s | 28 s |
+| Classement du Live | 65 s | 67 s | 77 s |
+| Catalogue enregistré | 2 min 45 | 3 min 08 | 3 min 54 |
+| Classement complet | 188 s, fini à 5 min 54 | 175 s, fini à 6 min 04 | 272 s, fini à 8 min 26 |
+| dont lecture des pages | 44 s | 45 s | 68 s |
+| Recherche prête | **7 min 03** | 7 min 12 | 10 min 34 |
+
+La précédente mesure de référence donnait un classement de 245 s et une recherche prête à 8 min 41.
+
+**Deux essais écartés :**
+- **Champs du fournisseur extraits par SQLite** (`json_each`, seuls les champs lus par le classement) : la lecture des pages ne baisse pas. Ce n'est donc pas la taille des fiches qui la ralentit.
+- **Pages lues sur une connexion à part** : aucun gain visible. Cette mesure est plus lente sur toutes les étapes, y compris celles qui n'ont pas changé (guide 152 s au lieu de 98 à 102 s).
+
+**Le banc est limité par la mémoire.** L'émulateur a 2 Go, comme un Fire TV Stick 4K Max. Après l'import, 1,7 Go sont occupés et 642 Mo sont en swap compressé. L'app pèse 512 Mo au repos (PSS), dont environ 350 Mo de tas JavaScript (275 Mo en mémoire, 73 Mo en swap). La base de 1,4 Go ne tient donc pas dans le cache, et le swap coûte du processeur. Une mesure isolée peut varier de 40 %.
+
+**Prochaine piste :** réduire ce que l'app garde en mémoire après l'import (objectif P2 : 250 Mo ou moins sur un Fire TV Stick Lite).
