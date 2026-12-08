@@ -196,7 +196,7 @@ Plan adopté le 7 décembre 2026, après un test sur une vraie source Xtream
 - Catalogue des chaînes reconstruit par différence.
 - Préconnexion des chaînes voisines.
 
-**Décision — cœur Rust :** on le lance si, sur Fire TV Stick Lite, le premier import dépasse 10 min ou le classement 3 min.
+**Décision — cœur Rust :** prise le 8 décembre 2026, voir « Plan révisé ». Le critère (classement de plus de 3 min) est dépassé dès l'émulateur.
 
 **P3 — Téléphones Android et diffusion**
 - Import en arrière-plan (WorkManager et service au premier plan).
@@ -221,25 +221,55 @@ Plan adopté le 7 décembre 2026, après un test sur une vraie source Xtream
 
 **P7 — Ordinateur, en option :** Tauri.
 
-### Ordre de réalisation (8 décembre 2026)
+### Plan révisé : le cœur Rust d'abord (8 décembre 2026)
 
-**Appareils de test :** 2 iPhone, une TV Samsung et les émulateurs. Aucun appareil n'est acheté : les
-boîtiers de référence de P0 sont remplacés par un émulateur TV bridé (1 Go de mémoire, 2 cœurs), et
-la TV Samsung passe avant l'iPhone, car son mode développeur est gratuit.
+**Décision prise le 8 décembre 2026 :** le cœur Rust est lancé tout de suite, sans attendre la fin de P1 et P2. Tout le travail lourd sortira du JavaScript. On n'optimise donc plus ce travail en TypeScript : seules les corrections de bugs y restent.
 
-À la fin, il ne reste que l'abonnement et la licence (`docs/ACCOUNT_SUBSCRIPTION_ARCHITECTURE.md`).
+**Ce qui ne change pas de langage :** l'interface, le lecteur et les écrans restent en React Native et TypeScript. Le travail fait dessus n'est pas perdu.
+
+**Ce qui passe en Rust :** la lecture des listes Xtream et M3U et du guide XMLTV, l'enregistrement, l'actualisation, le classement, l'index de recherche et le catalogue Live.
+
+**Pourquoi maintenant :**
+- **Critère atteint :** il était fixé à « classement de plus de 3 min sur un Fire TV Stick Lite ». On mesure déjà 3 à 4,5 min sur un émulateur plus rapide qu'une TV.
+- **Code interprété :** sur boîtier, Hermes n'a pas de JIT. En mode interprété, nos boucles de texte sont 4 à 10 fois plus lentes qu'avec JIT.
+- **Mémoire :** le tas JavaScript monte à 384 Mo pendant un import et Hermes le rend mal au système.
+- **Code partagé :** le même code Rust tourne en WebAssembly dans l'app Samsung et LG.
+
+**Principe d'architecture :** la base appartient au cœur Rust.
+- **Le risque :** deux copies de SQLite dans un même processus (expo-sqlite et celle du cœur) peuvent corrompre la base, car leurs verrous de fichier s'ignorent.
+- **La solution :** le cœur ouvre la base, et l'app lui passe toutes ses requêtes par un adaptateur qui garde l'interface actuelle (`getAllAsync`, `runAsync`, transactions). Les 25 fichiers qui lisent la base ne changent pas tout de suite.
+
+**Outils :** `uniffi-bindgen-react-native` (Mozilla). Il génère, à partir d'une seule crate, un module natif React Native (Turbo Module, JSI) et une version WebAssembly.
+
+**Points vérifiés le 8 décembre 2026 :**
+- **tvOS :** cible `aarch64-apple-tvos` en tier 2, avec la bibliothèque standard fournie par rustup.
+- **Vega OS (nouveaux Fire TV) :** il accepte des Turbo Modules en C++. Le cœur Rust y passerait par une interface C, à essayer.
+
+| Étape | Contenu | Fin d'étape (émulateur TV, vraie source) | Taille |
+|---|---|---|---|
+| R0 — Fondations | Outils Rust sur le PC (rustup, chaîne GNU, cibles Android, cargo-ndk). Crate `core/` (`nexus-core`) et module React Native généré, intégré à Expo par un plugin. Premier appel Rust depuis l'app. Compilation WebAssembly d'essai. Tests Rust dans `npm run validate`. | un appel Rust mesuré dans l'app | Moyen |
+| R1 — La base au cœur | Adaptateur SQLite fourni par le cœur (une connexion d'écriture, des connexions de lecture, WAL). Retrait d'expo-sqlite. Même fichier, même schéma, migrations conservées. | tous les tests passent ; démarrage et écrans aussi rapides qu'avant | Moyen |
+| R2 — Import et actualisation | Téléchargement et lecture en flux des listes Xtream et M3U dans le cœur, écritures en lot, bascule d'un coup, actualisation par différence. | catalogue enregistré en 60 s ou moins, hors réseau ; tas JavaScript sous 150 Mo pendant l'import | Gros |
+| R3 — Classement | Normalisation, règles, annuaire des chaînes, identification, doublons et écritures, sur plusieurs cœurs. D'abord exécuté en parallèle de la version TypeScript, jusqu'à un résultat identique (`verify:aggregation`, vraie source). Une écriture d'import ne relance plus tout le classement. | classement en 60 s ou moins | Gros |
+| R4 — Recherche, guide, Live | Index de recherche (FTS5 si plus rapide), lecture du guide XMLTV, catalogue Live dans un format compact. | recherche prête en 4 min ou moins après « Continuer » ; démarrage du Live en moins de 1 s | Moyen |
+| R5 — Nettoyage | Suppression du code TypeScript remplacé ; les tests suivent. | une seule implémentation | Petit |
+
+**Ensuite, dans l'ordre :**
 
 | Étape | Contenu | Taille |
 |---|---|---|
-| A | Favoris visibles ; indicateur du chargement en fond et Live direct ; pays préférés ; recherche de programmes sans accents ; guide vérifié pendant un import | Petit |
-| B | Mesures répétées (médiane de 3), émulateur bridé, contrôles avant commit, jalons de l'actualisation | Petit |
-| C | P1 : op-sqlite, écritures en lot, bascule d'un coup, catalogue allégé (préféré à la lecture du classement), FTS5 | Gros |
-| D | P2, puis décision sur le cœur Rust | Moyen |
-| E | P6 : cœur isolé, application web pour TV Samsung, testée sur la vraie TV ; LG sur émulateur | Gros |
-| F | P5 : AirPlay, test sur les iPhone (compte Apple ou Mac emprunté) | Moyen |
-| G | P3 : téléphones Android et Chromecast, sur émulateur | Moyen |
-| H | Replay des chaînes (fait le 8 décembre pour Xtream : « Revoir ce programme » dans le guide), contrôle parental par code, sous-titres, profils, transfert par QR code, diagnostic, langues dont l'arabe de droite à gauche | Gros |
-| I | Finition, captures, fiches et test fermé Google Play | Moyen |
+| S — Samsung et LG | App web TV (télécommande, AVPlay chez Samsung, vidéo HTML5 chez LG) avec le cœur en WebAssembly et SQLite en WebAssembly. Testée sur la vraie TV Samsung ; LG sur émulateur. À vérifier tôt : la mémoire des TV d'entrée de gamme et le stockage durable (IndexedDB ou OPFS). | Gros |
+| L — Lecteur | Passer l'introduction, épisode suivant automatique, style des sous-titres, qualité et format d'image, préconnexion des chaînes voisines. | Moyen |
+| P — Confort | Profils, contrôle parental par code (vérifier l'existant), import et export des réglages (fichier ou QR code), diagnostic de source sans données sensibles. | Moyen |
+| T — Téléphones Android | Import qui continue en arrière-plan (WorkManager), guide en Wi-Fi par défaut, tests sur émulateur téléphone. | Moyen |
+| A — Apple | Builds iPhone, iPad et Apple TV avec le cœur, AirPlay. Demande un Mac et un compte Apple. | Moyen |
+| F — Finition | Feuille de route à jour, captures, fiches des stores, test fermé Google Play. | Moyen |
+
+**Remplacé par ce plan :** op-sqlite (P1) est remplacé par R1. Le catalogue allégé et le classement des seuls changements (P1, P2) sont intégrés à R2–R4. P4 devient R0–R5. L'ancien ordre A–I s'arrête là : A, B et la partie Chromecast de G sont faits.
+
+**À ton accord le moment venu :**
+- **R0 :** télécharger et installer les outils Rust (environ 1 à 2 Go). Sous Windows, la chaîne GNU évite les outils de compilation de Visual Studio.
+- **A :** un Mac et un compte Apple.
 
 ### Stores
 
@@ -255,7 +285,7 @@ la TV Samsung passe avant l'iPhone, car son mode développeur est gratuit.
 
 ### Décisions en attente
 
-1. Cœur Rust, après P1 et P2.
+1. ~~Cœur Rust~~ : lancé le 8 décembre 2026 (plan révisé ci-dessus).
 2. iPhone : compte Apple Developer (99 $ par an, installation par TestFlight) ou Mac emprunté (réinstallation tous les 7 jours).
 3. Comptes des stores : Google Play (25 $, à ouvrir tôt pour le test de 14 jours) ; Samsung, LG et Amazon gratuits, à vérifier.
 4. Synchronisation sans serveur.
