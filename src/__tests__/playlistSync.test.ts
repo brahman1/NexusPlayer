@@ -16,4 +16,12 @@ describe('rapport de synchronisation', () => {
 
     expect(createPlaylistSyncReport(existing, incoming)).toEqual({ added: 1, modified: 1, removed: 1, unchanged: 1 });
   });
+
+  it('compte inchangée une chaîne dont la langue et le pays sont déduits du nom', () => {
+    const received = channel('FR| TF1 HD', 'https://test/1');
+    const stored: ExistingChannelSnapshot = { ...received, language: 'fr', country: 'FR', isFavorite: false, lastWatchedAt: null };
+
+    expect(createPlaylistSyncReport([stored], [received])).toEqual({ added: 0, modified: 0, removed: 0, unchanged: 1 });
+    expect(createPlaylistSyncReport([{ ...stored, language: 'ar' }], [received])).toEqual({ added: 0, modified: 1, removed: 0, unchanged: 0 });
+  });
 });

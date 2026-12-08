@@ -733,4 +733,4 @@ Sur Android, la playlist M3U téléchargée (ou le fichier choisi) passe au cœu
 | Actualisation : enregistrement | 54,3 à 57,2 s | **27,4 à 39,9 s** |
 | Actualisation complète | 71,1 à 74,4 s | **34,3 à 47,4 s** |
 
-L'actualisation remplace toutes les chaînes de la playlist, comme le chemin TypeScript : il reste 27 à 40 s d'écriture pour une liste inchangée. Le rapport d'une liste inchangée compte 34 391 chaînes « modifiées » dans les deux chemins : il compare la langue et le pays bruts de la playlist reçue à ceux déduits du nom et enregistrés en base.
+L'actualisation remplace toutes les chaînes de la playlist, comme le chemin TypeScript : il reste 27 à 40 s d'écriture pour une liste inchangée. Le rapport d'une liste inchangée comptait 34 391 chaînes « modifiées » dans les deux chemins : il comparait la langue et le pays bruts de la playlist reçue à ceux déduits du nom et enregistrés en base. Corrigé ensuite des deux côtés (`asStored` dans `playlistSync.ts`) : 44 920 inchangées et 0 modifiée sur l'émulateur.

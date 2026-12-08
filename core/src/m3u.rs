@@ -612,8 +612,9 @@ impl State {
             channel.tvg_id.as_deref(),
             channel.tvg_name.as_deref(),
             channel.logo.as_deref(),
-            channel.language.as_deref(),
-            channel.country.as_deref(),
+            // As the row holds them: given by the playlist, else inferred (`asStored` in playlistSync.ts).
+            language.as_deref(),
+            country.as_deref(),
         ]));
         compared.end_row();
         Ok(())
