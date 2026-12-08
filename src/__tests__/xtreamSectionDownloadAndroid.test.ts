@@ -1,9 +1,11 @@
 import { storeXtreamSectionFromCore } from '../repositories/XtreamImportRepository';
+import { syncXtreamCatalogFromCore } from '../repositories/XtreamSyncRepository';
 
 // The Android import of an Xtream section: the list goes to the Rust core as it downloads (here a stand-in
 // that records what it is handed), and the core's refusals read as the JavaScript reader's.
 const mockReaders: { args: unknown[]; bytes: number[]; destroyed: boolean; fail?: string }[] = [];
 let mockFailWith: string | undefined;
+let mockFailSection: string | undefined;
 
 jest.mock('nexus-core', () => {
   return {
@@ -17,9 +19,10 @@ jest.mock('nexus-core', () => {
       }
       push(chunk: ArrayBuffer) { this.record.bytes.push(...new Uint8Array(chunk)); }
       finish() {
-        if (mockFailWith) throw Object.assign(new Error(mockFailWith), { tag: mockFailWith });
+        if (mockFailWith && (!mockFailSection || this.record.args[0] === mockFailSection)) throw Object.assign(new Error(mockFailWith), { tag: mockFailWith });
         return 2;
       }
+      listedSeries() { return [{ id: 'series_a', addedAt: '2026-12-01T00:00:00.000Z' }, { id: 'series_b', addedAt: undefined }]; }
       uniffiDestroy() { this.record.destroyed = true; }
     },
   };
@@ -32,10 +35,11 @@ jest.mock('../services/httpRequest', () => ({
     consume(new Response(mockBodies.get(new URL(url).searchParams.get('action') ?? '')), () => undefined),
 }));
 jest.mock('../repositories/XtreamImportRepository', () => ({ storeXtreamSectionFromCore: jest.fn(async () => 2) }));
+jest.mock('../repositories/XtreamSyncRepository', () => ({ syncXtreamCatalogFromCore: jest.fn(async () => ({ channels: { added: 1, modified: 0, removed: 0, unchanged: 1 } })) }));
 
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { downloadXtreamSection } = require('../services/xtreamSectionDownload.android') as typeof import('../services/xtreamSectionDownload.android');
+const { downloadXtreamCatalog, downloadXtreamSection } = require('../services/xtreamSectionDownload.android') as typeof import('../services/xtreamSectionDownload.android');
 
 const credentials = { username: 'bench', password: 'bench-local' };
 const list = JSON.stringify(Array.from({ length: 3000 }, (_, index) => ({ stream_id: index, name: `Chaîne ${index}` })));
@@ -44,8 +48,12 @@ describe('xtreamSectionDownload.android', () => {
   beforeEach(() => {
     mockReaders.length = 0;
     mockFailWith = undefined;
+    mockFailSection = undefined;
     mockBodies.set('get_live_categories', '[{"category_id":"1","category_name":"FR| SPORTS"}]');
     mockBodies.set('get_live_streams', list);
+    mockBodies.set('', JSON.stringify({ user_info: { auth: 1, status: 'Active' } }));
+    for (const action of ['get_vod_categories', 'get_series_categories']) mockBodies.set(action, '[]');
+    for (const action of ['get_vod_streams', 'get_series']) mockBodies.set(action, '[]');
   });
 
   it('hands the list over byte for byte and lets the core write it with the source row', async () => {
@@ -67,5 +75,25 @@ describe('xtreamSectionDownload.android', () => {
     await expect(downloadXtreamSection('playlist2_a', 'http://127.0.0.1:8099', credentials, 'live')).rejects.toThrow(/catalogue Xtream invalide/);
     mockFailWith = 'TooManyEntries';
     await expect(downloadXtreamSection('playlist2_a', 'http://127.0.0.1:8099', credentials, 'live')).rejects.toThrow(/250 000/);
+  });
+
+  it('refreshes from the three lists the core read, after the account, and frees them once written', async () => {
+    const onAccount = jest.fn();
+    const catalog = await downloadXtreamCatalog('playlist2_a', 'http://127.0.0.1:8099', credentials, onAccount);
+    expect(onAccount).toHaveBeenCalledWith(expect.objectContaining({ state: 'active' }));
+    expect(mockReaders.map((reader) => reader.args[0])).toEqual(['live', 'vod', 'series']);
+    expect(catalog.counts).toEqual({ channels: 2, movies: 2, series: 2 });
+    expect([...catalog.listedSeries]).toEqual([['series_a', '2026-12-01T00:00:00.000Z'], ['series_b', null]]);
+    const episodes = new Map([['series_a', []]]);
+    await catalog.save(episodes);
+    expect(syncXtreamCatalogFromCore).toHaveBeenCalledWith('playlist2_a', expect.objectContaining({ live: expect.anything(), movies: expect.anything(), series: expect.anything() }), 2, new Set(['series_a', 'series_b']), episodes);
+    expect(mockReaders.every((reader) => reader.destroyed)).toBe(true);
+  });
+
+  it('frees the lists already read when a later one is refused', async () => {
+    mockFailWith = 'Malformed';
+    mockFailSection = 'vod';
+    await expect(downloadXtreamCatalog('playlist2_a', 'http://127.0.0.1:8099', credentials)).rejects.toThrow(/incomplet ou invalide/);
+    expect(mockReaders.map((reader) => [reader.args[0], reader.destroyed])).toEqual([['live', true], ['vod', true]]);
   });
 });

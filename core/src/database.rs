@@ -18,6 +18,7 @@ use futures_channel::oneshot;
 use rusqlite::types::{Value, ValueRef};
 use rusqlite::{params_from_iter, CachedStatement, Connection, Statement};
 
+use crate::refresh::{refresh_catalog, XtreamCatalogChanges};
 use crate::xtream::{Cell, Rows, Staged, XtreamSectionReader, CATEGORY_INSERT, PAYLOAD_INSERT};
 
 /// Short statements kept prepared per connection, the least recently used dropped first.
@@ -236,6 +237,14 @@ impl Database {
         self.submit(move |session| store_section(&session.connection, staged)).await
     }
 
+    /// A refresh of an Xtream source from its three finished lists, on this connection (inside the app's
+    /// transaction): only new and changed rows are written, and rows gone from the lists are deleted.
+    pub async fn refresh_xtream_catalog(&self, live: Arc<XtreamSectionReader>, movies: Arc<XtreamSectionReader>, series: Arc<XtreamSectionReader>) -> Result<XtreamCatalogChanges, DatabaseError> {
+        let take = |reader: &XtreamSectionReader| reader.take().map_err(|error| DatabaseError::Parameters(error.to_string()));
+        let sections = [take(&live)?, take(&movies)?, take(&series)?];
+        self.submit(move |session| refresh_catalog(&session.connection, sections)).await
+    }
+
     /// Closes the connection once the calls already sent have run.
     pub async fn close(&self) -> Result<(), DatabaseError> {
         let sender = self.jobs.lock().map_err(|_| DatabaseError::Closed)?.take().ok_or(DatabaseError::Closed)?;
@@ -246,7 +255,7 @@ impl Database {
 }
 
 fn store_section(connection: &Connection, staged: Staged) -> Result<u32, DatabaseError> {
-    let Staged { section, categories, payloads, entities } = staged;
+    let Staged { section, categories, payloads, entities, .. } = staged;
     insert_rows(connection, CATEGORY_INSERT, &categories, 7)?;
     drop(categories);
     insert_rows(connection, PAYLOAD_INSERT, &payloads, 4)?;
@@ -256,19 +265,24 @@ fn store_section(connection: &Connection, staged: Staged) -> Result<u32, Databas
 }
 
 /// One statement prepared once and run for each row, without the JSON round trip of `run`.
-fn insert_rows(connection: &Connection, sql: &str, rows: &Rows, width: usize) -> Result<(), DatabaseError> {
+pub(crate) fn insert_rows(connection: &Connection, sql: &str, rows: &Rows, width: usize) -> Result<(), DatabaseError> {
     let mut statement = connection.prepare(sql)?;
     rows.each(width, |cells| {
-        for (index, cell) in cells.iter().enumerate() {
-            match cell {
-                Cell::Null => statement.raw_bind_parameter(index + 1, rusqlite::types::Null)?,
-                Cell::Integer(value) => statement.raw_bind_parameter(index + 1, value)?,
-                Cell::Real(value) => statement.raw_bind_parameter(index + 1, value)?,
-                Cell::Text(value) => statement.raw_bind_parameter(index + 1, value)?,
-            }
-        }
+        bind_cells(&mut statement, cells)?;
         statement.raw_execute().map(|_| ())
     })?;
+    Ok(())
+}
+
+pub(crate) fn bind_cells(statement: &mut Statement<'_>, cells: &[Cell<'_>]) -> rusqlite::Result<()> {
+    for (index, cell) in cells.iter().enumerate() {
+        match cell {
+            Cell::Null => statement.raw_bind_parameter(index + 1, rusqlite::types::Null)?,
+            Cell::Integer(value) => statement.raw_bind_parameter(index + 1, value)?,
+            Cell::Real(value) => statement.raw_bind_parameter(index + 1, value)?,
+            Cell::Text(value) => statement.raw_bind_parameter(index + 1, value)?,
+        }
+    }
     Ok(())
 }
 

@@ -191,6 +191,7 @@ impl Rows {
 /// What `store_xtream_section` writes: categories, provider records, then the section's own rows.
 pub(crate) struct Staged {
     pub(crate) section: Section,
+    pub(crate) playlist_id: String,
     pub(crate) categories: Rows,
     pub(crate) payloads: Rows,
     pub(crate) entities: Rows,
@@ -258,7 +259,7 @@ impl XtreamSectionReader {
         };
         let mut reader = Reader {
             section,
-            playlist_id,
+            playlist_id: playlist_id.clone(),
             local_offset_minutes,
             category_ids: HashMap::new(),
             scan: Scan::Start,
@@ -272,7 +273,7 @@ impl XtreamSectionReader {
             entries: 0,
             seen: HashSet::new(),
             invalid: false,
-            staged: Some(Staged { section, categories: Rows::default(), payloads: Rows::default(), entities: Rows::default() }),
+            staged: Some(Staged { section, playlist_id, categories: Rows::default(), payloads: Rows::default(), entities: Rows::default() }),
             finished: false,
         };
         reader.read_categories(&categories, region.as_deref())?;
@@ -300,6 +301,30 @@ impl XtreamSectionReader {
         reader.finished = true;
         Ok(reader.staged.as_ref().map_or(0, |staged| staged.entities.count) as u32)
     }
+
+    /// A finished series list: each series' id and its date in the list (`last_modified`), from which a
+    /// refresh picks the series whose episodes it reads again (`seriesToReadAgain`).
+    pub fn listed_series(&self) -> Result<Vec<XtreamListedSeries>, XtreamError> {
+        let reader = self.lock()?;
+        let staged = reader.staged.as_ref().filter(|_| reader.finished).ok_or_else(|| XtreamError::Usage("Xtream list not finished".into()))?;
+        if staged.section != Section::Series {
+            return Err(XtreamError::Usage("not a series list".into()));
+        }
+        let mut listed = Vec::with_capacity(staged.entities.count);
+        staged.entities.each(staged.section.width(), |cells| {
+            let text = |cell: &Cell<'_>| if let Cell::Text(text) = cell { Some(text.to_string()) } else { None };
+            listed.push(XtreamListedSeries { id: text(&cells[0]).unwrap_or_default(), added_at: text(&cells[13]) });
+            Ok::<_, XtreamError>(())
+        })?;
+        Ok(listed)
+    }
+}
+
+/// A series of a list, for `XtreamSectionReader::listed_series`.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct XtreamListedSeries {
+    pub id: String,
+    pub added_at: Option<String>,
 }
 
 impl XtreamSectionReader {
@@ -380,11 +405,11 @@ fn provider_order(value: Option<&Value>, index: usize) -> f64 {
     if js::is_safe_integer(number) && number > 0.0 { number } else { (index + 1) as f64 }
 }
 
-fn number_value(value: Option<f64>) -> Value {
+pub(crate) fn number_value(value: Option<f64>) -> Value {
     value.and_then(serde_json::Number::from_f64).map_or(Value::Null, Value::Number)
 }
 
-fn text_value(value: Option<&str>) -> Value {
+pub(crate) fn text_value(value: Option<&str>) -> Value {
     value.map_or(Value::Null, |text| Value::String(text.to_string()))
 }
 

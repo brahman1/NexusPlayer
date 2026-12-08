@@ -1,12 +1,14 @@
 import { XtreamError, XtreamError_Tags, XtreamSectionReader } from 'nexus-core';
 import { storeXtreamSectionFromCore } from '../repositories/XtreamImportRepository';
+import { syncXtreamCatalogFromCore } from '../repositories/XtreamSyncRepository';
 import type { XtreamCredentials } from '../types/domain';
 import { viewerRegion } from './channelPresentation';
 import { catalogInvalid, catalogTooManyEntries } from './streamingCatalogJson';
-import { invalidXtreamCatalog, streamXtreamSection, type XtreamSection } from './xtreamClient';
-import type { DownloadedXtreamSection } from './xtreamSectionDownloadJs';
+import type { SubscriptionStatus } from './subscriptionStatus';
+import { invalidXtreamCatalog, streamXtreamSection, verifyXtreamAccount, type XtreamSection } from './xtreamClient';
+import type { DownloadedXtreamCatalog, DownloadedXtreamSection } from './xtreamSectionDownloadJs';
 
-export type { DownloadedXtreamSection, XtreamSource } from './xtreamSectionDownloadJs';
+export type { DownloadedXtreamCatalog, DownloadedXtreamSection, XtreamSource } from './xtreamSectionDownloadJs';
 
 /** The core's refusals, in the words the JavaScript reader used. */
 export function explainCoreError(error: unknown) {
@@ -27,15 +29,22 @@ const arrayBuffer = (bytes: Uint8Array) => (bytes.byteOffset === 0 && bytes.byte
  * and keeps their rows until `save`, which it writes on the transaction's connection. JavaScript never
  * holds the list, which on a large source was hundreds of MB of objects.
  */
-export async function downloadXtreamSection(playlistId: string, endpoint: string, credentials: XtreamCredentials, section: XtreamSection): Promise<DownloadedXtreamSection> {
+/** One list read by the core as it downloads; the reader joins `opened` as soon as it exists. */
+async function readSection(playlistId: string, endpoint: string, credentials: XtreamCredentials, section: XtreamSection, opened: XtreamSectionReader[]) {
   let reader: XtreamSectionReader | undefined;
+  const count = await streamXtreamSection(endpoint, credentials, section, (categories) => {
+    const created = new XtreamSectionReader(section, playlistId, JSON.stringify(categories) ?? 'null', viewerRegion() ?? undefined, new Date().getTimezoneOffset());
+    reader = created;
+    opened.push(created);
+    return { push: (bytes) => created.push(arrayBuffer(bytes)), finish: () => created.finish() };
+  });
+  return { reader: reader!, count };
+}
+
+export async function downloadXtreamSection(playlistId: string, endpoint: string, credentials: XtreamCredentials, section: XtreamSection): Promise<DownloadedXtreamSection> {
+  const opened: XtreamSectionReader[] = [];
   try {
-    const count = await streamXtreamSection(endpoint, credentials, section, (categories) => {
-      const opened = new XtreamSectionReader(section, playlistId, JSON.stringify(categories) ?? 'null', viewerRegion() ?? undefined, new Date().getTimezoneOffset());
-      reader = opened;
-      return { push: (bytes) => opened.push(arrayBuffer(bytes)), finish: () => opened.finish() };
-    });
-    const read = reader!;
+    const { reader: read, count } = await readSection(playlistId, endpoint, credentials, section, opened);
     return {
       count,
       save: async (source) => {
@@ -44,7 +53,41 @@ export async function downloadXtreamSection(playlistId: string, endpoint: string
       },
     };
   } catch (error) {
-    reader?.uniffiDestroy();
+    opened.forEach((reader) => reader.uniffiDestroy());
+    throw explainCoreError(error);
+  }
+}
+
+/**
+ * Android: a refresh's three lists go to the core as they download, one after the other. The core keeps
+ * their rows; `save` has it compare them with the stored catalog and write only what changed.
+ */
+export async function downloadXtreamCatalog(playlistId: string, endpoint: string, credentials: XtreamCredentials, onAccount?: (status: SubscriptionStatus) => void): Promise<DownloadedXtreamCatalog> {
+  const account = await verifyXtreamAccount(endpoint, credentials);
+  onAccount?.(account);
+  const opened: XtreamSectionReader[] = [];
+  const release = () => opened.splice(0).forEach((reader) => reader.uniffiDestroy());
+  try {
+    const live = await readSection(playlistId, endpoint, credentials, 'live', opened);
+    const movies = await readSection(playlistId, endpoint, credentials, 'vod', opened);
+    const series = await readSection(playlistId, endpoint, credentials, 'series', opened);
+    const listedSeries = new Map(series.reader.listedSeries().map((item) => [item.id, item.addedAt ?? null]));
+    return {
+      counts: { channels: live.count, movies: movies.count, series: series.count },
+      listedSeries,
+      save: async (episodeCatalogs) => {
+        try {
+          return await syncXtreamCatalogFromCore(playlistId, { live: live.reader, movies: movies.reader, series: series.reader }, live.count, new Set(listedSeries.keys()), episodeCatalogs);
+        } catch (error) {
+          throw explainCoreError(error);
+        } finally {
+          release();
+        }
+      },
+      release,
+    };
+  } catch (error) {
+    release();
     throw explainCoreError(error);
   }
 }

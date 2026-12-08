@@ -1,7 +1,9 @@
 // Differential check of the Rust Xtream import (Android) against the TypeScript one (iOS, web, tests):
 // the same lists, as a server sends them, go through `fetchXtreamSection` + `XtreamImportRepository` in
 // one database and through the core's `XtreamSectionReader` + `store_xtream_section` in another; every
-// row written must be the same, cell for cell and type for type.
+// row written must be the same, cell for cell and type for type. Then a refresh with lists changed
+// (entries gone, renamed, added; categories renamed; details read since) goes through
+// `syncXtreamCatalog` and the core's `refresh_xtream_catalog`: same rows again, and the same report.
 // Usage: node scripts/verify-core-xtream.cjs [catalog.json] (default: the synthetic catalog, scale 0.05)
 // A saved catalog has the shape fake-xtream-server serves. Nothing is printed of the rows but the first
 // differing cells of at most 5 rows per table.
@@ -73,16 +75,17 @@ function load(file) {
   Object.assign(db, { prepare: sql => reopened.prepare(sql), exec: sql => reopened.exec(sql) });
 
   const playlistId = 'playlist2_verify';
-  const files = [];
-  for (const [section, categoryAction, categories, listAction, items] of sections) {
-    const categoryFile = path.join(work, `${section}-categories.json`);
-    const listFile = path.join(work, `${section}-list.json`);
+  // Each section's lists in files for the core, and served to TypeScript.
+  const serve = (sections, step) => sections.flatMap(([section, categoryAction, categories, listAction, items]) => {
+    const categoryFile = path.join(work, `${section}-categories-${step}.json`);
+    const listFile = path.join(work, `${section}-list-${step}.json`);
     fs.writeFileSync(categoryFile, JSON.stringify(categories));
     fs.writeFileSync(listFile, JSON.stringify(items));
     bodies.set(categoryAction, fs.readFileSync(categoryFile));
     bodies.set(listAction, fs.readFileSync(listFile));
-    files.push(section, categoryFile, listFile);
-  }
+    return [section, categoryFile, listFile];
+  });
+  const files = serve(sections, 'import');
 
   // TypeScript, as on iOS: download, parse, then one transaction per section.
   const { fetchXtreamSection } = load('src/services/xtreamClient.ts');
@@ -99,12 +102,54 @@ function load(file) {
   rust.close();
   const region = Intl.DateTimeFormat().resolvedOptions().locale.match(/[-_]([A-Z]{2})(?:[-_]|$)/i)?.[1]?.toUpperCase() ?? '-';
   started = performance.now();
-  execFileSync('cargo', ['run', '--quiet', '--release', '--manifest-path', path.join(root, 'core/Cargo.toml'), '--example', 'xtream_import', '--', rustPath, playlistId, region, ...files], { stdio: ['ignore', 'inherit', 'inherit'] });
+  const core = (...args) => execFileSync('cargo', ['run', '--quiet', '--release', '--manifest-path', path.join(root, 'core/Cargo.toml'), '--example', 'xtream_import', '--', ...args], { stdio: ['ignore', 'pipe', 'inherit'] }).toString();
+  core(rustPath, playlistId, region, ...files);
   console.log(`Rust (with cargo): ${Math.round(performance.now() - started)} ms`);
+  let failed = !compare('import');
 
+  // A refresh: some entries gone, renamed or new, categories renamed, gone or new.
+  const changed = (items, key, rename) => [
+    ...items.filter((_, index) => index % 53 !== 7).map((item, index) => (index % 41 === 3 ? { ...item, [rename]: `${item[rename]} (2)` } : item)),
+    ...items.slice(0, Math.ceil(items.length / 60)).map(item => ({ ...item, [key]: 9_000_000 + Number(item[key]) })),
+  ];
+  const changedCategories = categories => [...categories.slice(1).map((item, index) => (index % 9 === 0 ? { ...item, category_name: `${item.category_name} +` } : item)), { category_id: '987654', category_name: 'FR| NOUVEAU' }];
+  const refreshed = [
+    ['live', 'get_live_categories', changedCategories(catalog.liveCategories), 'get_live_streams', changed(catalog.liveStreams, 'stream_id', 'name')],
+    ['vod', 'get_vod_categories', changedCategories(catalog.vodCategories), 'get_vod_streams', changed(catalog.vodStreams, 'stream_id', 'plot')],
+    ['series', 'get_series_categories', changedCategories(catalog.seriesCategories), 'get_series', changed(catalog.series, 'series_id', 'name')],
+  ];
+  // Details read from movie pages since, and movies stored before `list_signature`: the same in both.
+  for (const file of [tsPath, rustPath]) {
+    const database = file === tsPath ? reopened : new DatabaseSync(file);
+    database.exec(`UPDATE movies SET genre = 'Drame', plot = 'Lu sur la fiche' WHERE rowid % 50 = 0; UPDATE movies SET list_signature = NULL WHERE rowid % 70 = 0;
+      UPDATE channels SET language = NULL WHERE rowid % 90 = 0`);
+    if (database !== reopened) database.close();
+  }
+  const refreshFiles = serve(refreshed, 'refresh');
+  const { syncXtreamCatalog } = load('src/repositories/XtreamSyncRepository.ts');
+  started = performance.now();
+  const lists = {};
+  for (const section of ['live', 'vod', 'series']) lists[section] = await fetchXtreamSection('https://verify.example.test', { username: 'u', password: 'p' }, section);
+  const report = await syncXtreamCatalog(playlistId, { liveCategories: lists.live.categories, liveStreams: lists.live.items, vodCategories: lists.vod.categories, vodStreams: lists.vod.items, seriesCategories: lists.series.categories, series: lists.series.items }, new Map());
+  console.log(`TypeScript refresh: ${Math.round(performance.now() - started)} ms`);
+  started = performance.now();
+  const changes = JSON.parse(core('--refresh', rustPath, playlistId, region, ...refreshFiles));
+  console.log(`Rust refresh (with cargo): ${Math.round(performance.now() - started)} ms`);
+  for (const kind of ['categories', 'channels', 'movies', 'series']) {
+    const same = JSON.stringify(report[kind]) === JSON.stringify(changes[kind]);
+    console.log(`${kind} report: ${JSON.stringify(report[kind])}${same ? '' : ` ≠ ${JSON.stringify(changes[kind])} from Rust`}`);
+    if (!same) failed = true;
+  }
+  if (!compare('refresh')) failed = true;
+  reopened.close();
+  fs.rmSync(work, { recursive: true, force: true });
+  if (failed) { console.error('The Rust import differs from the TypeScript one.'); process.exitCode = 1; }
+
+  function compare(step) {
   const expected = reopened;
   const actual = new DatabaseSync(rustPath, { readOnly: true });
-  let failed = false;
+  let same = true;
+  console.log(`After the ${step}:`);
   for (const [table, order] of [['categories', 'id'], ['channels', 'id'], ['movies', 'id'], ['series', 'id'], ['aggregation_payloads', 'kind, legacy_id']]) {
     const columns = expected.prepare(`SELECT name FROM pragma_table_info('${table}')`).all().map(column => column.name);
     // quote() keeps the type: 8 and 8.0 and '8' differ.
@@ -120,10 +165,10 @@ function load(file) {
     }
     // The insertion order: the app lists some rows in it.
     const rowids = table === 'aggregation_payloads' ? true : JSON.stringify(expected.prepare(`SELECT id FROM ${table} ORDER BY rowid`).all()) === JSON.stringify(actual.prepare(`SELECT id FROM ${table} ORDER BY rowid`).all());
-    console.log(`${table}: ${left.length} rows, ${right.length} from Rust, ${differing} differ${rowids ? '' : ', order differs'}`);
-    if (differing || left.length !== right.length || !rowids) failed = true;
+    console.log(`  ${table}: ${left.length} rows, ${right.length} from Rust, ${differing} differ${rowids ? '' : ', order differs'}`);
+    if (differing || left.length !== right.length || !rowids) same = false;
   }
-  actual.close(); reopened.close();
-  fs.rmSync(work, { recursive: true, force: true });
-  if (failed) { console.error('The Rust import differs from the TypeScript one.'); process.exitCode = 1; }
+  actual.close();
+  return same;
+  }
 })().catch(error => { console.error(error); process.exitCode = 1; });

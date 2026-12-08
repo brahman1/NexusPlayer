@@ -11,12 +11,16 @@ mod presentation_tables;
 mod xtream;
 #[cfg(feature = "database")]
 mod database;
+#[cfg(feature = "database")]
+mod refresh;
 
 pub use catalog::{count_catalog_entries, CatalogError};
 pub use memory::{native_memory, NativeMemory};
-pub use xtream::{XtreamError, XtreamSectionReader};
+pub use xtream::{XtreamError, XtreamListedSeries, XtreamSectionReader};
 #[cfg(feature = "database")]
 pub use database::{open_database, Database, DatabaseError, RunResult};
+#[cfg(feature = "database")]
+pub use refresh::{XtreamCatalogChanges, XtreamChanges};
 
 /// Version of the core, used by the app to check that the native module is
 /// loaded and matches the JavaScript side.

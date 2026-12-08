@@ -3,7 +3,8 @@ import { getDatabase } from '../storage/database';
 import { providerPayloadConflict, providerPayloadHead, serializeProviderPayload } from './AggregationRepository';
 import { insertRows } from '../storage/preparedStatements';
 import { deduplicateXtreamCatalog, type XtreamCatalog, type XtreamEpisode, xtreamArtwork, xtreamProviderOrder, xtreamRating, xtreamTimestamp } from '../services/xtreamClient';
-import { createEntitySyncReport, type SyncEntity, type XtreamSyncReport } from '../services/xtreamSync';
+import { createEntitySyncReport, type EntitySyncReport, type SyncEntity, type XtreamSyncReport } from '../services/xtreamSync';
+import type { XtreamSectionReaderLike } from 'nexus-core';
 import { categoryDisplayName, categorySortKey, channelDisplayName, episodeDisplayName, inferChannelMetadata, mediaDisplayName, naturalSortKey } from '../services/channelPresentation';
 import { stableId, xtreamId } from '../utils/ids';
 
@@ -46,9 +47,9 @@ function changedRows<T extends { id: string }>(items: readonly T[], stored: Read
  * request each, and providers throttle: only those whose date in the list moved (or that have none),
  * and those the viewer watched, for their new episodes.
  */
-export async function seriesToReadAgain(playlistId: string, catalog: Pick<XtreamCatalog, 'series'>) {
+export async function seriesToReadAgain(playlistId: string, catalog: Pick<XtreamCatalog, 'series'> | ReadonlyMap<string, string | null>) {
   const database = await getDatabase();
-  const listed = new Map(catalog.series.map((item) => [xtreamId('series', `${playlistId}:${item.series_id}`), xtreamTimestamp(item.last_modified)]));
+  const listed = catalog instanceof Map ? catalog as ReadonlyMap<string, string | null> : listedXtreamSeries(playlistId, (catalog as Pick<XtreamCatalog, 'series'>).series);
   const stored = await database.getAllAsync<{ id: string; external_id: string | null; added_at: string | null; watched: number }>(
     `SELECT s.id, s.external_id, s.added_at, EXISTS(SELECT 1 FROM episodes ep JOIN watch_history h ON h.media_kind = 'episode' AND h.media_id = ep.id
       WHERE ep.series_id = s.id) AS watched FROM series s WHERE s.playlist_id = ? AND EXISTS(SELECT 1 FROM episodes ep WHERE ep.series_id = s.id)`,
@@ -59,6 +60,89 @@ export async function seriesToReadAgain(playlistId: string, catalog: Pick<Xtream
     if (!item.external_id || modified === undefined) return [];
     return item.watched || !modified || modified !== item.added_at ? [{ id: item.id, externalId: item.external_id }] : [];
   });
+}
+
+/** Each listed series' id and its date in the list, as `seriesToReadAgain` compares them. */
+export function listedXtreamSeries(playlistId: string, series: XtreamCatalog['series']): ReadonlyMap<string, string | null> {
+  return new Map(series.map((item) => [xtreamId('series', `${playlistId}:${item.series_id}`), xtreamTimestamp(item.last_modified)]));
+}
+
+type DB = Awaited<ReturnType<typeof getDatabase>>;
+
+/**
+ * The episodes of the series read again, inside the refresh's transaction: compared with those stored,
+ * written when changed, and the new ones signalled (`series_news`). A series gone from the list
+ * (`listedSeries`) loses its own; the others keep the episodes read earlier.
+ */
+type StoredEpisode = { id: string; series_id: string; season_number: number; episode_number: number; name: string; stream_url: string; duration_seconds: number | null };
+
+/** Read before the series are written: those gone take their episodes out of this join. */
+const storedEpisodes = (database: DB, playlistId: string) => database.getAllAsync<StoredEpisode>('SELECT ep.* FROM episodes ep JOIN series s ON s.id = ep.series_id WHERE s.playlist_id = ?', playlistId);
+
+async function syncEpisodes(database: DB, playlistId: string, existingEpisodes: StoredEpisode[], listedSeries: ReadonlySet<string>, episodeCatalogs: Map<string, XtreamEpisode[]>): Promise<EntitySyncReport> {
+  const episodes: EpisodeRecord[] = [...episodeCatalogs.entries()].flatMap(([seriesId, items]) => items.map((item) => {
+    const marker = `xtream://series/${item.id}.${item.extension}`;
+    const id = xtreamId('episode', `${seriesId}:${item.id}`);
+    return { id, seriesId, season: item.season, episode: item.episode, name: item.name, marker, duration: item.durationSeconds, signature: signature(seriesId, item.season, item.episode, item.name, marker, item.durationSeconds) };
+  }));
+  const comparedEpisodes = existingEpisodes.filter((item) => episodeCatalogs.has(item.series_id) || !listedSeries.has(item.series_id));
+  const snapshot = comparedEpisodes.map((x) => ({ id: x.id, signature: signature(x.series_id, x.season_number, x.episode_number, x.name, x.stream_url, x.duration_seconds) }));
+  const report = createEntitySyncReport(snapshot, episodes);
+  const incomingEpisodeIds = new Set(episodes.map((item) => item.id));
+  // Episodes after the last one known: the series signals them to whoever follows it.
+  const knownEpisodes = new Map<string, EpisodeNumber[]>();
+  for (const item of comparedEpisodes) knownEpisodes.set(item.series_id, [...knownEpisodes.get(item.series_id) ?? [], { season: item.season_number, episode: item.episode_number }]);
+  const news = [...episodeCatalogs.entries()].flatMap(([seriesId, items]) => {
+    const found = episodesAfter(knownEpisodes.get(seriesId) ?? [], items);
+    return found ? [{ seriesId, ...found }] : [];
+  });
+  const episodeRows = changedRows(episodes, new Map(existingEpisodes.map((row) => [row.id, row as Record<string, unknown>])), EPISODE_COLUMNS, (item) => {
+    const displayName = episodeDisplayName(item.name, item.season, item.episode);
+    return [item.id, item.seriesId, item.season, item.episode, item.name, displayName, naturalSortKey(displayName), item.marker, item.duration];
+  });
+  await insertRows(database, `INSERT INTO episodes (${EPISODE_COLUMNS.join(', ')})`, episodeRows, (row) => row,
+    `ON CONFLICT(id) DO UPDATE SET season_number=excluded.season_number, episode_number=excluded.episode_number, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, duration_seconds=excluded.duration_seconds`);
+  await insertRows(database, providerPayloadHead, [...episodeCatalogs].flatMap(([seriesId, items]) => items.map((item) => ({ seriesId, item }))),
+    ({ seriesId, item }) => [playlistId, 'episode', xtreamId('episode', `${seriesId}:${item.id}`), serializeProviderPayload(item.rawPayload ?? item)], providerPayloadConflict);
+  await deleteIds(database, 'DELETE FROM episodes WHERE id IN', snapshot.filter((item) => !incomingEpisodeIds.has(item.id)).map((item) => item.id));
+  // Still shown as new: the first new episode stays the one to start from, the count adds up.
+  const foundAt = new Date().toISOString();
+  const fresh = new Date(Date.now() - SERIES_NEWS_DAYS * 86_400_000).toISOString();
+  for (const item of news) await database.runAsync(`INSERT INTO series_news(series_id, season, episode, count, found_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(series_id) DO UPDATE SET season = CASE WHEN series_news.found_at >= ? THEN series_news.season ELSE excluded.season END,
+      episode = CASE WHEN series_news.found_at >= ? THEN series_news.episode ELSE excluded.episode END,
+      count = CASE WHEN series_news.found_at >= ? THEN series_news.count + excluded.count ELSE excluded.count END, found_at = excluded.found_at`,
+  item.seriesId, item.season, item.episode, item.count, foundAt, fresh, fresh, fresh);
+  return report;
+}
+
+async function markSynced(database: DB, playlistId: string, channels: number) {
+  const now = new Date().toISOString();
+  await database.runAsync(`UPDATE playlists SET updated_at = ?, last_synced_at = ?, channel_count = ?, sync_status = 'ready', last_error = NULL WHERE id = ?`, now, now, channels, playlistId);
+}
+
+async function inRefreshTransaction(write: (database: DB) => Promise<void>) {
+  const database = await getDatabase();
+  if (database.withExclusiveTransactionAsync) await database.withExclusiveTransactionAsync(tx => write(tx as DB));
+  else await database.withTransactionAsync(() => write(database));
+}
+
+/**
+ * Android: a refresh from the three lists the Rust core read as they downloaded. The core compares them
+ * with the stored rows and writes what changed; the episodes follow, all in one transaction.
+ */
+export async function syncXtreamCatalogFromCore(playlistId: string, lists: { live: XtreamSectionReaderLike; movies: XtreamSectionReaderLike; series: XtreamSectionReaderLike },
+  channels: number, listedSeries: ReadonlySet<string>, episodeCatalogs: Map<string, XtreamEpisode[]>): Promise<XtreamSyncReport> {
+  let report: XtreamSyncReport | undefined;
+  await inRefreshTransaction(async (database) => {
+    if (!database.refreshXtreamCatalog) throw new Error('The Rust core does not hold this database.');
+    const existingEpisodes = await storedEpisodes(database, playlistId);
+    const changes = await database.refreshXtreamCatalog(lists.live, lists.movies, lists.series);
+    const episodes = await syncEpisodes(database, playlistId, existingEpisodes, listedSeries, episodeCatalogs);
+    await markSynced(database, playlistId, channels);
+    report = { ...changes, episodes };
+  });
+  return report!;
 }
 
 export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatalog, episodeCatalogs: Map<string, XtreamEpisode[]>): Promise<XtreamSyncReport> {
@@ -103,46 +187,27 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
     const genre = item.genre?.trim() || null; const rating = xtreamRating(item.rating); const backdropUrl = xtreamArtwork(item.backdrop_path); const releaseYear = Number.parseInt(item.releaseDate?.slice(0, 4) || '', 10) || null; const addedAt = xtreamTimestamp(item.last_modified);
     return { id: xtreamId('series', `${playlistId}:${item.series_id}`), categoryId, name: item.name, posterUrl, plot, externalId: String(item.series_id), genre, rating, backdropUrl, releaseYear, addedAt, signature: signature(categoryId, item.name, posterUrl, plot, String(item.series_id), genre, rating, backdropUrl, releaseYear, addedAt) };
   });
-  const episodes: EpisodeRecord[] = [...episodeCatalogs.entries()].flatMap(([seriesId, items]) => items.map((item) => {
-    const marker = `xtream://series/${item.id}.${item.extension}`;
-    const id = xtreamId('episode', `${seriesId}:${item.id}`);
-    return { id, seriesId, season: item.season, episode: item.episode, name: item.name, marker, duration: item.durationSeconds, signature: signature(seriesId, item.season, item.episode, item.name, marker, item.durationSeconds) };
-  }));
 
   const [existingCategories, existingChannels, existingMovies, existingSeries, existingEpisodes] = await Promise.all([
     database.getAllAsync<{ id: string; name: string; kind: string; position: number }>(`SELECT ${CATEGORY_COLUMNS.join(', ')} FROM categories WHERE playlist_id = ?`, playlistId),
     database.getAllAsync<{ id: string; category_id: string | null; name: string; stream_url: string; tvg_id: string | null; tvg_name: string | null; logo_url: string | null }>(`SELECT ${CHANNEL_COLUMNS.join(', ')} FROM channels WHERE playlist_id = ?`, playlistId),
     database.getAllAsync<{ id: string; category_id: string | null; name: string; stream_url: string; poster_url: string | null; plot: string | null; release_year: number | null; external_id: string | null; genre: string | null; rating: number | null; backdrop_url: string | null; added_at: string | null; list_signature: string | null }>(`SELECT ${MOVIE_COLUMNS.join(', ')} FROM movies WHERE playlist_id = ?`, playlistId),
     database.getAllAsync<{ id: string; category_id: string | null; name: string; poster_url: string | null; plot: string | null; external_id: string | null; genre: string | null; rating: number | null; backdrop_url: string | null; release_year: number | null; added_at: string | null }>(`SELECT ${SERIES_COLUMNS.join(', ')} FROM series WHERE playlist_id = ?`, playlistId),
-    database.getAllAsync<{ id: string; series_id: string; season_number: number; episode_number: number; name: string; stream_url: string; duration_seconds: number | null }>('SELECT ep.* FROM episodes ep JOIN series s ON s.id = ep.series_id WHERE s.playlist_id = ?', playlistId),
+    storedEpisodes(database, playlistId),
   ]);
-  // Episodes are compared for the series read again; a series gone from the list loses its own, and
-  // the others keep the episodes read earlier.
-  const listedSeries = new Set(series.map((item) => item.id));
-  const comparedEpisodes = existingEpisodes.filter((item) => episodeCatalogs.has(item.series_id) || !listedSeries.has(item.series_id));
   const snapshots = {
     categories: existingCategories.map((x) => ({ id: x.id, signature: signature(x.name, x.kind, x.position) })),
     channels: existingChannels.map((x) => ({ id: x.id, signature: signature(x.category_id, x.name, x.stream_url, x.tvg_id, x.tvg_name, x.logo_url) })),
     // What the list said last: details read since (genre, plot...) are not a change of the list.
     movies: existingMovies.map((x) => ({ id: x.id, signature: x.list_signature ?? listDigest(x.category_id, x.name, x.stream_url, x.poster_url, x.plot, x.release_year, x.external_id, x.genre, x.rating, x.backdrop_url, x.added_at) })),
     series: existingSeries.map((x) => ({ id: x.id, signature: signature(x.category_id, x.name, x.poster_url, x.plot, x.external_id, x.genre, x.rating, x.backdrop_url, x.release_year, x.added_at) })),
-    episodes: comparedEpisodes.map((x) => ({ id: x.id, signature: signature(x.series_id, x.season_number, x.episode_number, x.name, x.stream_url, x.duration_seconds) })),
   };
-  const report: XtreamSyncReport = {
+  const report: Omit<XtreamSyncReport, 'episodes'> = {
     categories: createEntitySyncReport(snapshots.categories, categories),
     channels: createEntitySyncReport(snapshots.channels, channels),
     movies: createEntitySyncReport(snapshots.movies, movies),
     series: createEntitySyncReport(snapshots.series, series),
-    episodes: createEntitySyncReport(snapshots.episodes, episodes),
   };
-  const incomingEpisodeIds = new Set(episodes.map((item) => item.id));
-  // Episodes after the last one known: the series signals them to whoever follows it.
-  const knownEpisodes = new Map<string, EpisodeNumber[]>();
-  for (const item of comparedEpisodes) knownEpisodes.set(item.series_id, [...knownEpisodes.get(item.series_id) ?? [], { season: item.season_number, episode: item.episode_number }]);
-  const news = [...episodeCatalogs.entries()].flatMap(([seriesId, items]) => {
-    const found = episodesAfter(knownEpisodes.get(seriesId) ?? [], items);
-    return found ? [{ seriesId, ...found }] : [];
-  });
 
   // Only the rows a refresh would change are written, several hundred per native call. A row is
   // compared on every column the upsert writes, those the app derives (display name, sort key,
@@ -163,10 +228,6 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
     const displayName = mediaDisplayName(item.name);
     return [item.id, playlistId, item.categoryId, item.name, displayName, naturalSortKey(displayName), item.posterUrl, item.plot, item.externalId, item.genre, item.rating, item.backdropUrl, item.releaseYear, item.addedAt];
   });
-  const episodeRows = changedRows(episodes, stored(existingEpisodes), EPISODE_COLUMNS, (item) => {
-    const displayName = episodeDisplayName(item.name, item.season, item.episode);
-    return [item.id, item.seriesId, item.season, item.episode, item.name, displayName, naturalSortKey(displayName), item.marker, item.duration];
-  });
   // The provider's own entries go to SQLite whole, which keeps those that did not change (see
   // providerPayloadConflict): hashing them in JavaScript cost more than the writes it saved.
   const payloadRow = (kind: 'channel' | 'movie' | 'series', item: XtreamCatalog['liveStreams'][number] | XtreamCatalog['vodStreams'][number] | XtreamCatalog['series'][number]) => {
@@ -174,7 +235,8 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
     const id = xtreamId(kind, kind === 'channel' ? `${playlistId}:live:${provider}` : `${playlistId}:${provider}`);
     return [playlistId, kind, id, serializeProviderPayload((item as unknown as { rawPayload?: unknown }).rawPayload ?? item)];
   };
-  const write = async (database: Awaited<ReturnType<typeof getDatabase>>) => {
+  let episodes: EntitySyncReport | undefined;
+  const write = async (database: DB) => {
       for (const [kind, items] of [['channel', catalog.liveStreams], ['movie', catalog.vodStreams], ['series', catalog.series]] as const) {
         await insertRows<(typeof items)[number]>(database, providerPayloadHead, items, (item) => payloadRow(kind, item), providerPayloadConflict);
       }
@@ -187,29 +249,15 @@ export async function syncXtreamCatalog(playlistId: string, catalog: XtreamCatal
         `ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, poster_url=excluded.poster_url, plot=COALESCE(excluded.plot, movies.plot), release_year=COALESCE(excluded.release_year, movies.release_year), external_id=excluded.external_id, genre=COALESCE(excluded.genre, movies.genre), rating=COALESCE(excluded.rating, movies.rating), backdrop_url=COALESCE(excluded.backdrop_url, movies.backdrop_url), added_at=excluded.added_at, list_signature=excluded.list_signature`);
       await insertRows(database, `INSERT INTO series (${SERIES_COLUMNS.join(', ')})`, seriesRows, (row) => row,
         `ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, poster_url=excluded.poster_url, plot=excluded.plot, external_id=excluded.external_id, genre=excluded.genre, rating=excluded.rating, backdrop_url=excluded.backdrop_url, release_year=excluded.release_year, added_at=excluded.added_at`);
-      await insertRows(database, `INSERT INTO episodes (${EPISODE_COLUMNS.join(', ')})`, episodeRows, (row) => row,
-        `ON CONFLICT(id) DO UPDATE SET season_number=excluded.season_number, episode_number=excluded.episode_number, name=excluded.name, display_name=excluded.display_name, sort_name=excluded.sort_name, stream_url=excluded.stream_url, duration_seconds=excluded.duration_seconds`);
-      await insertRows(database, providerPayloadHead, [...episodeCatalogs].flatMap(([seriesId, items]) => items.map((item) => ({ seriesId, item }))),
-        ({ seriesId, item }) => [playlistId, 'episode', xtreamId('episode', `${seriesId}:${item.id}`), serializeProviderPayload(item.rawPayload ?? item)], providerPayloadConflict);
       await deleteMissing(database, 'channels', playlistId, snapshots.channels, new Set(channels.map((x) => x.id)));
       await deleteMissing(database, 'movies', playlistId, snapshots.movies, new Set(movies.map((x) => x.id)));
       await deleteMissing(database, 'series', playlistId, snapshots.series, new Set(series.map((x) => x.id)));
-      await deleteIds(database, 'DELETE FROM episodes WHERE id IN', snapshots.episodes.filter((item) => !incomingEpisodeIds.has(item.id)).map((item) => item.id));
-      // Still shown as new: the first new episode stays the one to start from, the count adds up.
-      const foundAt = new Date().toISOString();
-      const fresh = new Date(Date.now() - SERIES_NEWS_DAYS * 86_400_000).toISOString();
-      for (const item of news) await database.runAsync(`INSERT INTO series_news(series_id, season, episode, count, found_at) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(series_id) DO UPDATE SET season = CASE WHEN series_news.found_at >= ? THEN series_news.season ELSE excluded.season END,
-          episode = CASE WHEN series_news.found_at >= ? THEN series_news.episode ELSE excluded.episode END,
-          count = CASE WHEN series_news.found_at >= ? THEN series_news.count + excluded.count ELSE excluded.count END, found_at = excluded.found_at`,
-      item.seriesId, item.season, item.episode, item.count, foundAt, fresh, fresh, fresh);
       await deleteMissing(database, 'categories', playlistId, snapshots.categories, new Set(categories.map((x) => x.id)));
-      const now = new Date().toISOString();
-      await database.runAsync(`UPDATE playlists SET updated_at = ?, last_synced_at = ?, channel_count = ?, sync_status = 'ready', last_error = NULL WHERE id = ?`, now, now, channels.length, playlistId);
+      episodes = await syncEpisodes(database, playlistId, existingEpisodes, new Set(series.map((item) => item.id)), episodeCatalogs);
+      await markSynced(database, playlistId, channels.length);
   };
-  if (database.withExclusiveTransactionAsync) await database.withExclusiveTransactionAsync(tx => write(tx as typeof database));
-  else await database.withTransactionAsync(() => write(database));
-  return report;
+  await inRefreshTransaction(write);
+  return { ...report, episodes: episodes! };
 }
 
 async function deleteMissing(database: Awaited<ReturnType<typeof getDatabase>>, table: 'categories' | 'channels' | 'movies' | 'series', playlistId: string, existing: SyncEntity[], incomingIds: Set<string>) {

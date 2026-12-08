@@ -6,7 +6,7 @@
 import nativeModule from "./nexus_core-ffi";
 import { type UniffiRustFutureContinuationCallback, type UniffiForeignFutureDroppedCallback, type UniffiForeignFutureDroppedCallbackStruct,
 } from "./nexus_core-ffi";
-import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, FfiConverterArrayBuffer, FfiConverterFloat64, FfiConverterInt32, FfiConverterObject, FfiConverterOptional, FfiConverterUInt32, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiRustCallAsync, uniffiTypeNameSymbol, variantOrdinalSymbol,
+import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, FfiConverterArray, FfiConverterArrayBuffer, FfiConverterFloat64, FfiConverterInt32, FfiConverterObject, FfiConverterOptional, FfiConverterUInt32, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiRustCallAsync, uniffiTypeNameSymbol, variantOrdinalSymbol,
 } from "@ubjs/core";
 const uniffiCaller = new UniffiRustCaller(() => ({ code: 0 }));
 
@@ -210,6 +210,114 @@ const FfiConverterTypeRunResult = (() => {
     return new FFIConverter();
 })();
 
+/**
+ * What a refresh found for one kind of row: `createEntitySyncReport`.
+ */
+export type XtreamChanges = {
+    added: number,
+    modified: number,
+    removed: number,
+    unchanged: number
+}
+
+/**
+ * Generated factory for {@link XtreamChanges} record objects.
+ */
+export const XtreamChanges = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<XtreamChanges, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<XtreamChanges>,
+    });
+})();
+
+const FfiConverterTypeXtreamChanges = (() => {
+    type TypeName = XtreamChanges;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                added: FfiConverterUInt32.readFromCursor(c), 
+                modified: FfiConverterUInt32.readFromCursor(c), 
+                removed: FfiConverterUInt32.readFromCursor(c), 
+                unchanged: FfiConverterUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.added, c);
+            FfiConverterUInt32.writeIntoCursor(value.modified, c);
+            FfiConverterUInt32.writeIntoCursor(value.removed, c);
+            FfiConverterUInt32.writeIntoCursor(value.unchanged, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.added) +
+             FfiConverterUInt32.allocationSize(value.modified) +
+             FfiConverterUInt32.allocationSize(value.removed) +
+             FfiConverterUInt32.allocationSize(value.unchanged);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * What a refresh found, per kind of row.
+ */
+export type XtreamCatalogChanges = {
+    categories: XtreamChanges,
+    channels: XtreamChanges,
+    movies: XtreamChanges,
+    series: XtreamChanges
+}
+
+/**
+ * Generated factory for {@link XtreamCatalogChanges} record objects.
+ */
+export const XtreamCatalogChanges = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<XtreamCatalogChanges, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<XtreamCatalogChanges>,
+    });
+})();
+
+const FfiConverterTypeXtreamCatalogChanges = (() => {
+    type TypeName = XtreamCatalogChanges;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                categories: FfiConverterTypeXtreamChanges.readFromCursor(c), 
+                channels: FfiConverterTypeXtreamChanges.readFromCursor(c), 
+                movies: FfiConverterTypeXtreamChanges.readFromCursor(c), 
+                series: FfiConverterTypeXtreamChanges.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterTypeXtreamChanges.writeIntoCursor(value.categories, c);
+            FfiConverterTypeXtreamChanges.writeIntoCursor(value.channels, c);
+            FfiConverterTypeXtreamChanges.writeIntoCursor(value.movies, c);
+            FfiConverterTypeXtreamChanges.writeIntoCursor(value.series, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterTypeXtreamChanges.allocationSize(value.categories) +
+             FfiConverterTypeXtreamChanges.allocationSize(value.channels) +
+             FfiConverterTypeXtreamChanges.allocationSize(value.movies) +
+             FfiConverterTypeXtreamChanges.allocationSize(value.series);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
 // Hermes (React Native ≥ 0.74) ships TextEncoder and encodeInto, but not
 // TextDecoder. For single-string decode (bytesToString), we polyfill via the
 // C++ string_from_buffer helper using a duck-typed object matching the
@@ -261,6 +369,52 @@ const stringConverter = (() => {
     };
 })();
 const FfiConverterString = uniffiCreateFfiConverterString(stringConverter);
+
+/**
+ * A series of a list, for `XtreamSectionReader::listed_series`.
+ */
+export type XtreamListedSeries = {
+    id: string,
+    addedAt?: string
+}
+
+/**
+ * Generated factory for {@link XtreamListedSeries} record objects.
+ */
+export const XtreamListedSeries = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<XtreamListedSeries, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<XtreamListedSeries>,
+    });
+})();
+
+const FfiConverterTypeXtreamListedSeries = (() => {
+    type TypeName = XtreamListedSeries;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                id: FfiConverterString.readFromCursor(c), 
+                addedAt: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.id, c);
+            FfiConverterOptionalString.writeIntoCursor(value.addedAt, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.id) +
+             FfiConverterOptionalString.allocationSize(value.addedAt);
+            
+        }
+    };
+    return new FFIConverter();
+})();
 
 
 // Error type: CatalogError
@@ -717,6 +871,11 @@ export interface XtreamSectionReaderLike {
  */
     finish() /*throws*/: number;
 /**
+ * A finished series list: each series' id and its date in the list (`last_modified`), from which a
+ * refresh picks the series whose episodes it reads again (`seriesToReadAgain`).
+ */
+    listedSeries() /*throws*/: Array<XtreamListedSeries>;
+/**
  * The next bytes of the list, cut anywhere.
  */
     push(chunk: ArrayBuffer) /*throws*/: void;
@@ -776,6 +935,27 @@ export class XtreamSectionReader extends UniffiAbstractObject implements XtreamS
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     ));
+    }
+    
+/**
+ * A finished series list: each series' id and its date in the list (`last_modified`), from which a
+ * refresh picks the series whose episodes it reads again (`seriesToReadAgain`).
+ */
+    listedSeries(): Array<XtreamListedSeries> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeXtreamError.lift.bind(FfiConverterTypeXtreamError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_listed_series(
+                uniffiTypeXtreamSectionReaderObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeXtreamListedSeries.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
     }
     
 /**
@@ -891,6 +1071,11 @@ export interface DatabaseLike {
  * The first row as a JSON object, or `null`: the statement is not stepped further.
  */
     queryFirst(sql: string, params: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<string>;
+/**
+ * A refresh of an Xtream source from its three finished lists, on this connection (inside the app's
+ * transaction): only new and changed rows are written, and rows gone from the lists are deleted.
+ */
+    refreshXtreamCatalog(live: XtreamSectionReaderLike, movies: XtreamSectionReaderLike, series: XtreamSectionReaderLike, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<XtreamCatalogChanges>;
 /**
  * Runs one statement to its end; `params` is a JSON list.
  */
@@ -1131,6 +1316,49 @@ private constructor(pointer: UniffiHandle) {
     }
     
 /**
+ * A refresh of an Xtream source from its three finished lists, on this connection (inside the app's
+ * transaction): only new and changed rows are written, and rows gone from the lists are deleted.
+ */
+    async refreshXtreamCatalog(live: XtreamSectionReaderLike, movies: XtreamSectionReaderLike, series: XtreamSectionReaderLike, asyncOpts_?: { signal: AbortSignal }): Promise<XtreamCatalogChanges> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_refresh_xtream_catalog(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterTypeXtreamSectionReader.lower(live, nativeModule().rustbuffer_alloc),FfiConverterTypeXtreamSectionReader.lower(movies, nativeModule().rustbuffer_alloc),FfiConverterTypeXtreamSectionReader.lower(series, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_rust_buffer,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_rust_buffer,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_rust_buffer,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_rust_buffer,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            // Borrowed view over foreign memory: the call site owns the free,
+            // as on the sync paths. Unconditional — a no-op where buffers are
+            // already JS-owned.
+            /*liftFunc:*/ (__rb) => {
+                try {
+                    return FfiConverterTypeXtreamCatalogChanges.lift(__rb);
+                } finally {
+                    nativeModule().rustbuffer_free(__rb);
+                }
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+/**
  * Runs one statement to its end; `params` is a JSON list.
  */
     async run(sql: string, params: string, asyncOpts_?: { signal: AbortSignal }): Promise<RunResult> /*throws*/ {
@@ -1280,6 +1508,9 @@ const FfiConverterTypeDatabase = new FfiConverterObject(uniffiTypeDatabaseObject
 // FfiConverter for string | undefined
 const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
 
+// FfiConverter for Array<XtreamListedSeries>
+const FfiConverterSequenceTypeXtreamListedSeries = new FfiConverterArray(FfiConverterTypeXtreamListedSeries);
+
 
 /**
  * This should be called before anything else.
@@ -1329,6 +1560,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_query_first() !== 28482) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_query_first");
     }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_refresh_xtream_catalog() !== 46266) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_refresh_xtream_catalog");
+    }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_run() !== 11781) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_run");
     }
@@ -1340,6 +1574,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_finish() !== 44859) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xtreamsectionreader_finish");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_listed_series() !== 63062) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xtreamsectionreader_listed_series");
     }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_push() !== 32664) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xtreamsectionreader_push");
@@ -1355,7 +1592,10 @@ export default Object.freeze({
     FfiConverterTypeDatabaseError,
     FfiConverterTypeNativeMemory,
     FfiConverterTypeRunResult,
+    FfiConverterTypeXtreamCatalogChanges,
+    FfiConverterTypeXtreamChanges,
     FfiConverterTypeXtreamError,
+    FfiConverterTypeXtreamListedSeries,
     FfiConverterTypeXtreamSectionReader,
   }
 });

@@ -690,3 +690,27 @@ Sur Android, `src/services/xtreamSectionDownload.android.ts` envoie la liste Xtr
 Le Live regardable varie de 7,8 s à 13,4 s : le téléchargement du Live finit à 11,2 s dans la seconde mesure. Une seule mesure ne suffit pas pour trancher.
 
 Le critère d'R2 n'est pas encore tenu. Le catalogue est enregistré en 70 s au lieu de 60 s, réseau compris. Le tas JavaScript reste sous 150 Mo jusqu'au catalogue, puis monte à 244 Mo avec le guide et le classement. Restent : l'actualisation par différence, le M3U, et le guide et le classement dans le cœur.
+
+## R2, deuxième incrément : actualisation Xtream par le cœur (2026-12-08)
+
+Sur Android, l'actualisation envoie aussi ses trois listes au cœur pendant le téléchargement (`downloadXtreamCatalog`). Dans la transaction de l'actualisation, `refresh_xtream_catalog` (`core/src/refresh.rs`) compare chaque ligne reçue à la ligne en base. Les lignes en base sont réduites à des empreintes de leurs cellules. Le cœur n'écrit que les lignes nouvelles ou changées, et supprime celles qui ont disparu. Les épisodes restent en TypeScript, dans la même transaction : la dernière version valide est gardée jusqu'à la validation.
+
+**Équivalence.** `npm run verify:core-xtream` actualise ensuite les deux bases avec des listes modifiées : entrées supprimées, renommées ou nouvelles ; catégories renommées, supprimées ou nouvelles ; détails lus depuis la fiche d'un film ; anciens films sans `list_signature`. Sur la vraie source, les lignes et le rapport (ajoutés, modifiés, supprimés, inchangés) sont identiques à ceux de `syncXtreamCatalog`.
+
+**Sur PC** (vraie source, listes modifiées, réglages d'écriture de l'app) : actualisation écrite en 6 à 10 s par le cœur, contre 28 à 34 s pour le TypeScript, lecture des listes comprise.
+
+**Émulateur TV, même catalogue déjà importé, faux serveur, liste inchangée** (`scripts/device-bench/measure-refresh.py`, l'APK installée par-dessus) :
+
+| Étape | TypeScript (R2, 1er incrément) | Cœur Rust (2 mesures) |
+|---|---|---|
+| Listes téléchargées et lues | 47,1 s | **24,0 s** |
+| Épisodes relus | 3,7 s | 2,9 s |
+| Enregistrement | 83,8 s | **21,2 s** |
+| Actualisation complète | 2 min 15 | **48 s** |
+| Pic du tas JavaScript | 752 Mo | **124 Mo** |
+| Mémoire Rust, au plus | — | 111 Mo |
+
+Une première tentative en TypeScript, pendant une compilation sur le PC, avait échoué au milieu de la liste des films (« unexpected end of stream ») ; la dernière version valide avait été gardée.
+
+Les trois listes attendent ensemble dans le cœur jusqu'à l'écriture, d'où les 111 Mo. Il reste 21 s d'enregistrement pour une liste inchangée : la relecture des lignes en base et la comparaison des 206 000 entrées fournisseur par SQLite.
+

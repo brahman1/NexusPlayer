@@ -80,6 +80,10 @@ export class CoreDatabase implements SQLiteDatabase {
   storeXtreamSection(section: XtreamSectionReaderLike) {
     return this.connection.storeXtreamSection(section);
   }
+
+  refreshXtreamCatalog(live: XtreamSectionReaderLike, movies: XtreamSectionReaderLike, series: XtreamSectionReaderLike) {
+    return this.connection.refreshXtreamCatalog(live, movies, series);
+  }
 }
 
 export const openDatabaseAsync: OpenDatabase = async (name) => {

@@ -1,4 +1,4 @@
-import type { XtreamSectionReaderLike } from 'nexus-core';
+import type { XtreamCatalogChanges, XtreamSectionReaderLike } from 'nexus-core';
 
 // The part of expo-sqlite's API the app uses. Android runs it on the Rust core (`sqliteDriver.android.ts`); iOS and
 // the web still run expo-sqlite (`sqliteDriver.ts`) until the core is built for them.
@@ -27,6 +27,8 @@ export interface SQLiteDatabase {
   closeAsync(): Promise<void>;
   /** Android only: writes an Xtream section the Rust core read, on this connection; returns its entries. */
   storeXtreamSection?(section: XtreamSectionReaderLike): Promise<number>;
+  /** Android only: refreshes an Xtream source from the three lists the core read, writing only what changed. */
+  refreshXtreamCatalog?(live: XtreamSectionReaderLike, movies: XtreamSectionReaderLike, series: XtreamSectionReaderLike): Promise<XtreamCatalogChanges>;
 }
 
 /** Opens `name` in the app's database folder; `useNewConnection` gives a connection nothing else shares. */

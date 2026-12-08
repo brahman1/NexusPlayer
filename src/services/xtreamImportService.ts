@@ -1,7 +1,7 @@
 import { withBackgroundWork } from './backgroundWork';
 import { finishXtreamStagedImport } from '../repositories/XtreamImportRepository';
-import { downloadXtreamSection } from './xtreamSectionDownload';
-import { seriesToReadAgain, syncXtreamCatalog } from '../repositories/XtreamSyncRepository';
+import { downloadXtreamCatalog, downloadXtreamSection } from './xtreamSectionDownload';
+import { seriesToReadAgain } from '../repositories/XtreamSyncRepository';
 import { Platform } from 'react-native';
 import { deleteCredentials, loadCredentials, saveCredentials } from '../storage/credentialVault';
 import { getDatabase } from '../storage/database';
@@ -130,18 +130,23 @@ async function refreshXtreamPlaylistNow(playlist: Playlist, onStep?: (step: Refr
   const startedAt = Date.now();
   try {
     onStep?.({ stage: 'download' });
-    const catalog = await fetchXtreamCatalog(playlist.endpoint, credentials, (status) => subscriptions.set(playlist.id, status));
-    perfMark('refresh-downloaded', startedAt, { channels: catalog.liveStreams.length, movies: catalog.vodStreams.length, series: catalog.series.length });
+    const catalog = await downloadXtreamCatalog(playlist.id, playlist.endpoint, credentials, (status) => subscriptions.set(playlist.id, status));
+    perfMark('refresh-downloaded', startedAt, catalog.counts);
     const episodeCatalogs = new Map<string, Awaited<ReturnType<typeof fetchXtreamSeriesEpisodes>>>();
-    const again = await seriesToReadAgain(playlist.id, catalog);
-    for (const [done, item] of again.entries()) {
-      onStep?.({ stage: 'episodes', done, total: again.length });
-      episodeCatalogs.set(item.id, await fetchXtreamSeriesEpisodes(playlist.endpoint, credentials, item.externalId));
+    try {
+      const again = await seriesToReadAgain(playlist.id, catalog.listedSeries);
+      for (const [done, item] of again.entries()) {
+        onStep?.({ stage: 'episodes', done, total: again.length });
+        episodeCatalogs.set(item.id, await fetchXtreamSeriesEpisodes(playlist.endpoint, credentials, item.externalId));
+      }
+      perfMark('refresh-episodes', startedAt, { series: again.length });
+    } catch (error) {
+      catalog.release();
+      throw error;
     }
-    perfMark('refresh-episodes', startedAt, { series: again.length });
     onStep?.({ stage: 'saving' });
     const savingAt = Date.now();
-    const result = await syncXtreamCatalog(playlist.id, catalog, episodeCatalogs);
+    const result = await catalog.save(episodeCatalogs);
     const changes = sumXtreamSyncReport(result);
     perfMark('refresh-saved', savingAt, { added: changes.added, modified: changes.modified, removed: changes.removed, unchanged: changes.unchanged });
     perfMark('refresh-done', startedAt);

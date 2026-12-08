@@ -81,10 +81,12 @@ interface NativeModuleInterface {
     ubrn_uniffi_nexus_core_fn_method_database_prepare(uniffiSelf: bigint, sql: Uint8Array): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_query(uniffiSelf: bigint, sql: Uint8Array, params: Uint8Array): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_query_first(uniffiSelf: bigint, sql: Uint8Array, params: Uint8Array): bigint;
+    ubrn_uniffi_nexus_core_fn_method_database_refresh_xtream_catalog(uniffiSelf: bigint, live: bigint, movies: bigint, series: bigint): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_run(uniffiSelf: bigint, sql: Uint8Array, params: Uint8Array): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_store_xtream_section(uniffiSelf: bigint, reader: bigint): bigint;
     ubrn_uniffi_nexus_core_fn_constructor_xtreamsectionreader_new(section: Uint8Array, playlistId: Uint8Array, categories: Uint8Array, region: Uint8Array, localOffsetMinutes: number, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_finish(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
+    ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_listed_series(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_push(uniffiSelf: bigint, chunk: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     ubrn_ffi_nexus_core_uniffi_contract_version(): number;
     ubrn_uniffi_nexus_core_checksum_func_core_version(): number;
@@ -97,10 +99,12 @@ interface NativeModuleInterface {
     ubrn_uniffi_nexus_core_checksum_method_database_prepare(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_query(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_query_first(): number;
+    ubrn_uniffi_nexus_core_checksum_method_database_refresh_xtream_catalog(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_run(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_store_xtream_section(): number;
     ubrn_uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new(): number;
     ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_finish(): number;
+    ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_listed_series(): number;
     ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_push(): number;
     ubrn_uniffi_internal_fn_method_xtreamsectionreader_ffi__bless_pointer(pointer: bigint, uniffi_out_err: UniffiRustCallStatus): UniffiGcObject;
     ubrn_uniffi_internal_fn_method_database_ffi__bless_pointer(pointer: bigint, uniffi_out_err: UniffiRustCallStatus): UniffiGcObject;
