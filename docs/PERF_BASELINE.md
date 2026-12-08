@@ -734,3 +734,16 @@ Sur Android, la playlist M3U téléchargée (ou le fichier choisi) passe au cœu
 | Actualisation complète | 71,1 à 74,4 s | **34,3 à 47,4 s** |
 
 L'actualisation remplace toutes les chaînes de la playlist, comme le chemin TypeScript : il reste 27 à 40 s d'écriture pour une liste inchangée. Le rapport d'une liste inchangée comptait 34 391 chaînes « modifiées » dans les deux chemins : il comparait la langue et le pays bruts de la playlist reçue à ceux déduits du nom et enregistrés en base. Corrigé ensuite des deux côtés (`asStored` dans `playlistSync.ts`) : 44 920 inchangées et 0 modifiée sur l'émulateur.
+
+## R2 : critère du premier import Xtream (2026-12-08)
+
+Le critère d'R2 est « catalogue enregistré en 60 s ou moins, hors réseau ». Il se lit sur les jalons de la seconde mesure du premier import (vraie source, émulateur TV, faux serveur), en retirant à chaque section le temps de son téléchargement :
+
+| Section | Téléchargée | Enregistrée | Hors réseau |
+|---|---|---|---|
+| Live (44 920 chaînes) | 6,0 s | 8,0 s | 2,0 s |
+| Films (132 625) | 36,7 s | 54,3 s | 17,6 s |
+| Séries (28 712) | pas de jalon | 72,8 s | 18,5 s au plus, téléchargement compris |
+| **Catalogue** | | **72,8 s réseau compris** | **38 s au plus** |
+
+Le critère est tenu : 38 s au plus hors réseau, contre 60 s demandées. Le tas JavaScript reste à 144 Mo jusqu'au catalogue enregistré (critère : moins de 150 Mo). Il monte ensuite à 240 Mo pendant le guide et le classement, qui relèvent de R3 et R4.
