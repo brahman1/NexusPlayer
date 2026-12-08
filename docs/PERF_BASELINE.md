@@ -747,3 +747,23 @@ Le critère d'R2 est « catalogue enregistré en 60 s ou moins, hors réseau ».
 | **Catalogue** | | **72,8 s réseau compris** | **38 s au plus** |
 
 Le critère est tenu : 38 s au plus hors réseau, contre 60 s demandées. Le tas JavaScript reste à 144 Mo jusqu'au catalogue enregistré (critère : moins de 150 Mo). Il monte ensuite à 240 Mo pendant le guide et le classement, qui relèvent de R3 et R4.
+
+## R3, premier incrément : normalisation et classement des sources par le cœur (2026-12-08)
+
+Sur Android, `src/aggregation/worker.native.ts` envoie chaque lot de 1 024 sources au cœur (`normalizeBatchOffThread`, sur un fil à part) au lieu du worklet TypeScript. `core/src/normalize.rs` porte `normalizeBatch` et `classifyBatch` et rend le même JSON que `processBatchJson`. Sans le cœur, ou s'il refuse un lot, le worklet reste.
+
+**Équivalence.** `npm run verify:core-xtream` classe le catalogue importé et passe chaque lot au cœur. Sur la vraie source, les 326 071 contenus de 354 lots sont identiques à ceux du TypeScript.
+
+**Sur PC** (vraie source, 354 lots) : 5,7 s pour le cœur. Node, avec son compilateur JIT, met 4,7 s (normalisation 3,1 s, classement 1,6 s). Hermes n'a pas de JIT. Une première version prenait 12,1 s : chaque entrée de métadonnées créait une table de hachage, et le JSON passait par un arbre `Value`. Le JSON est désormais écrit directement.
+
+**Premier import, vraie source** (émulateur TV, faux serveur, une mesure) :
+
+| Étape du classement | TypeScript (R2) | Cœur Rust |
+|---|---|---|
+| Normalisation et classement des lots | 74,4 s | **27,5 s** |
+| Aller-retour du fil de travail | 90,9 s | **30,1 s** |
+| Attente d'un lot préparé | 4,4 s | 1,6 s |
+| Classement complet | 283,0 s | 271,8 s |
+| Tas JavaScript, fin du classement | 240 Mo | 232 Mo |
+
+Le classement complet ne gagne que 11 s. La préparation des lots tourne en parallèle des écritures, et ce sont les écritures qui fixent la durée : écriture des titres 43 s, des sources 26 s, des genres 20 s, préchargement 27 s, doublons 21 s, validation 48 s. L'étape suivante d'R3 porte la boucle d'écriture (`rebuildBatches`) dans le cœur.

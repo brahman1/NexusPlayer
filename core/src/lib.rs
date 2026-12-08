@@ -7,6 +7,7 @@ mod catalog;
 mod js;
 mod m3u;
 mod memory;
+mod normalize;
 mod presentation;
 mod presentation_tables;
 mod xtream;
@@ -20,6 +21,9 @@ mod refresh;
 pub use catalog::{count_catalog_entries, CatalogError};
 pub use m3u::{M3uError, M3uReader, M3uSummary};
 pub use memory::{native_memory, NativeMemory};
+pub use normalize::{normalize_batch, NormalizeError};
+#[cfg(feature = "database")]
+pub use normalize::normalize_batch_off_thread;
 pub use xtream::{XtreamError, XtreamListedSeries, XtreamSectionReader};
 #[cfg(feature = "database")]
 pub use database::{open_database, Database, DatabaseError, RunResult};

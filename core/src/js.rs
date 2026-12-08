@@ -204,7 +204,7 @@ pub fn stringify(value: &Value) -> String {
     out
 }
 
-fn write_json(out: &mut String, value: &Value) {
+pub(crate) fn write_json(out: &mut String, value: &Value) {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
@@ -225,14 +225,22 @@ fn write_json(out: &mut String, value: &Value) {
         }
         Value::Object(map) => {
             out.push('{');
-            let mut keys: Vec<&String> = map.keys().collect();
-            if keys.iter().any(|key| array_index(key).is_some()) {
-                // JavaScript lists array-index keys first, in increasing order; the others keep their order.
-                let mut indexed: Vec<&String> = keys.iter().copied().filter(|key| array_index(key).is_some()).collect();
-                indexed.sort_by_key(|key| array_index(key));
-                indexed.extend(keys.iter().copied().filter(|key| array_index(key).is_none()));
-                keys = indexed;
+            if !map.keys().any(|key| array_index(key).is_some()) {
+                for (index, (key, item)) in map.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    write_string(out, key);
+                    out.push(':');
+                    write_json(out, item);
+                }
+                out.push('}');
+                return;
             }
+            // JavaScript lists array-index keys first, in increasing order; the others keep their order.
+            let mut keys: Vec<&String> = map.keys().filter(|key| array_index(key).is_some()).collect();
+            keys.sort_by_key(|key| array_index(key));
+            keys.extend(map.keys().filter(|key| array_index(key).is_none()));
             for (index, key) in keys.into_iter().enumerate() {
                 if index > 0 {
                     out.push(',');
@@ -253,21 +261,31 @@ fn array_index(key: &str) -> Option<u32> {
     key.parse::<u32>().ok().filter(|value| *value != u32::MAX)
 }
 
-fn write_string(out: &mut String, text: &str) {
+pub(crate) fn write_string(out: &mut String, text: &str) {
     out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0C}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
+    let mut start = 0;
+    for (index, &byte) in text.as_bytes().iter().enumerate() {
+        let escaped = match byte {
+            b'"' => "\\\"",
+            b'\\' => "\\\\",
+            0x08 => "\\b",
+            0x0C => "\\f",
+            b'\n' => "\\n",
+            b'\r' => "\\r",
+            b'\t' => "\\t",
+            0x00..=0x1F => "",
+            _ => continue,
+        };
+        // Escapes only touch ASCII bytes: the slices between them stay whole characters.
+        out.push_str(&text[start..index]);
+        if escaped.is_empty() {
+            out.push_str(&format!("\\u{byte:04x}"));
+        } else {
+            out.push_str(escaped);
         }
+        start = index + 1;
     }
+    out.push_str(&text[start..]);
     out.push('"');
 }
 

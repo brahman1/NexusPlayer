@@ -76,6 +76,8 @@ interface NativeModuleInterface {
     ubrn_uniffi_nexus_core_fn_func_core_version(uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     ubrn_uniffi_nexus_core_fn_func_count_catalog_entries(text: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
     ubrn_uniffi_nexus_core_fn_func_native_memory(uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    ubrn_uniffi_nexus_core_fn_func_normalize_batch(recordsJson: Uint8Array, configJson: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    ubrn_uniffi_nexus_core_fn_func_normalize_batch_off_thread(recordsJson: Uint8Array, configJson: Uint8Array): bigint;
     ubrn_uniffi_nexus_core_fn_func_open_database(path: Uint8Array): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_close(uniffiSelf: bigint): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_exec(uniffiSelf: bigint, sql: Uint8Array): bigint;
@@ -99,6 +101,8 @@ interface NativeModuleInterface {
     ubrn_uniffi_nexus_core_checksum_func_core_version(): number;
     ubrn_uniffi_nexus_core_checksum_func_count_catalog_entries(): number;
     ubrn_uniffi_nexus_core_checksum_func_native_memory(): number;
+    ubrn_uniffi_nexus_core_checksum_func_normalize_batch(): number;
+    ubrn_uniffi_nexus_core_checksum_func_normalize_batch_off_thread(): number;
     ubrn_uniffi_nexus_core_checksum_func_open_database(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_close(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_exec(): number;

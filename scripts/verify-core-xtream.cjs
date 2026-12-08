@@ -70,6 +70,19 @@ function load(file) {
     ['vod', 'get_vod_categories', catalog.vodCategories, 'get_vod_streams', catalog.vodStreams],
     ['series', 'get_series_categories', catalog.seriesCategories, 'get_series', catalog.series],
   ];
+  // Each batch the classification normalizes is kept, with what the TypeScript worker gave, for the core.
+  const batchesInFile = path.join(work, 'batches.jsonl'), batchesOutFile = path.join(work, 'normalized-typescript.jsonl');
+  const batchesIn = fs.openSync(batchesInFile, 'w'), batchesOut = fs.openSync(batchesOutFile, 'w');
+  const worker = load('src/aggregation/worker.ts');
+  const normalizeInTypeScript = worker.normalizeOffThread;
+  let rulesWritten = false;
+  worker.normalizeOffThread = async (records, config) => {
+    const result = await normalizeInTypeScript(records, config);
+    if (!rulesWritten) { fs.writeSync(batchesIn, `${JSON.stringify(config)}\n`); rulesWritten = true; }
+    fs.writeSync(batchesIn, `${JSON.stringify(records)}\n`);
+    fs.writeSync(batchesOut, `${JSON.stringify(result.contents)}\n`);
+    return result;
+  };
   const migrations = load('src/storage/migrations.ts');
   for (let v = 1; v <= migrations.DATABASE_VERSION; v++) db.exec(migrations[`migrationV${v}`]);
   db.exec('PRAGMA foreign_keys=ON');
@@ -211,6 +224,29 @@ function load(file) {
     if (step === 'refresh') console.log(`  favorites kept: ${reopened.prepare('SELECT COUNT(*) AS n FROM channels WHERE playlist_id = ? AND is_favorite = 1').get(id).n}`);
     if (!compare(`M3U ${id} ${step}`)) failed = true;
   }
+
+  // Classification: every batch the TypeScript pass normalized (`normalizeOffThread`), through the core.
+  await load('src/repositories/AggregationRepository.ts').aggregationRepository.ensure();
+  fs.closeSync(batchesIn); fs.closeSync(batchesOut);
+  // NEXUS_KEEP_BATCHES=<file>: the batches kept for a profile of the core (`normalize_batches`).
+  if (process.env.NEXUS_KEEP_BATCHES) fs.copyFileSync(batchesInFile, process.env.NEXUS_KEEP_BATCHES);
+  const normalizedFile = path.join(work, 'normalized-rust.jsonl');
+  execFileSync('cargo', ['run', '--quiet', '--release', '--manifest-path', path.join(root, 'core/Cargo.toml'), '--example', 'normalize_batches', '--', batchesInFile, normalizedFile], { stdio: ['ignore', 'inherit', 'inherit'] });
+  const expectedBatches = fs.readFileSync(batchesOutFile, 'utf8').split('\n').filter(Boolean);
+  const actualBatches = fs.readFileSync(normalizedFile, 'utf8').split('\n').filter(Boolean);
+  let contents = 0, differing = 0;
+  expectedBatches.forEach((line, batch) => {
+    const expected = JSON.parse(line), actual = actualBatches[batch]?.startsWith('[') ? JSON.parse(actualBatches[batch]) : [];
+    if (!actualBatches[batch]?.startsWith('[')) console.log(`  batch ${batch}: ${actualBatches[batch] ?? 'missing'}`);
+    expected.forEach((content, index) => {
+      contents++;
+      if (JSON.stringify(content) === JSON.stringify(actual[index])) return;
+      // Only the names of the differing fields and the rules applied: no title is printed.
+      if (++differing <= 10) console.log(`  batch ${batch} content ${index}: ${Object.keys(content).filter(key => JSON.stringify(content[key]) !== JSON.stringify(actual[index]?.[key])).join(', ')}; rules ${content.trace.map(step => step.rule).join(' ')}`);
+    });
+  });
+  console.log(`Classification: ${contents} contents in ${expectedBatches.length} batches, ${differing} differ from Rust`);
+  if (differing || actualBatches.length !== expectedBatches.length) failed = true;
   reopened.close();
   fs.rmSync(work, { recursive: true, force: true });
   if (failed) { console.error('The Rust import differs from the TypeScript one.'); process.exitCode = 1; }

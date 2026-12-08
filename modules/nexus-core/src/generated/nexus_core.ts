@@ -70,6 +70,68 @@ export function nativeMemory(): NativeMemory {
     }
 
 /**
+ * `processBatchJson` for the app: the contents of a batch as JSON (`ProcessedBatch['contents']`).
+ */
+export function normalizeBatch(recordsJson: string, configJson: string): string /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeNormalizeError.lift.bind(FfiConverterTypeNormalizeError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_func_normalize_batch(
+        FfiConverterString.lower(recordsJson, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(configJson, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+
+/**
+ * `normalize_batch` on a thread of its own: the app's JavaScript thread keeps drawing meanwhile.
+ */
+export async function normalizeBatchOffThread(recordsJson: string, configJson: string, asyncOpts_?: { signal: AbortSignal }): Promise<string> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_func_normalize_batch_off_thread(FfiConverterString.lower(recordsJson, nativeModule().rustbuffer_alloc),FfiConverterString.lower(configJson, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_rust_buffer,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_rust_buffer,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_rust_buffer,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_rust_buffer,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            // Borrowed view over foreign memory: the call site owns the free,
+            // as on the sync paths. Unconditional — a no-op where buffers are
+            // already JS-owned.
+            /*liftFunc:*/ (__rb) => {
+                try {
+                    return FfiConverterString.lift(__rb);
+                } finally {
+                    nativeModule().rustbuffer_free(__rb);
+                }
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeNormalizeError.lift.bind(FfiConverterTypeNormalizeError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+
+/**
  * Opens (or creates, with its folder) the database at `path`.
  */
 export async function openDatabase(path: string, asyncOpts_?: { signal: AbortSignal }): Promise<DatabaseLike> /*throws*/ {
@@ -922,6 +984,82 @@ const FfiConverterTypeM3uError = (() => {
                 );
             
                 case 4: return new M3uError.Usage(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            const obj = value as any;
+            const index = obj[variantOrdinalSymbol] as number;
+            c.writeI32(index);
+        }
+        allocationSize(value: TypeName): number {
+            return 4;
+        }
+    }
+    return new FfiConverter();
+})();
+
+
+// Flat error type: NormalizeError
+export enum NormalizeError_Tags {
+    Input = "Input"
+}
+/**
+ * Records or rules that are not the JSON the app sends.
+ */
+export const NormalizeError = (() => {
+    class Input extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "NormalizeError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 1;
+
+        readonly tag = NormalizeError_Tags.Input;
+
+        constructor(message: string) {
+            super("NormalizeError", "Input", message);
+        }
+
+        static instanceOf(e: any): e is Input {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 1
+            );
+        }
+    }
+
+    // Utility function which does not rely on instanceof.
+    function instanceOf(e: any): e is NormalizeError {
+        return (e as any)[uniffiTypeNameSymbol] === "NormalizeError";
+    }
+    return {
+        Input,
+        instanceOf,
+    };
+})();
+
+// Union type for NormalizeError error type.
+/**
+ * Records or rules that are not the JSON the app sends.
+ */
+export type NormalizeError = InstanceType<
+    typeof NormalizeError['Input']
+>;
+
+const FfiConverterTypeNormalizeError = (() => {
+    type TypeName = NormalizeError;
+    class FfiConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return new NormalizeError.Input(
                     FfiConverterString.readFromCursor(c)
                 );
             
@@ -2070,6 +2208,12 @@ function uniffiEnsureInitialized() {
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_func_native_memory() !== 23442) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_func_native_memory");
     }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_func_normalize_batch() !== 24840) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_func_normalize_batch");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_func_normalize_batch_off_thread() !== 47175) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_func_normalize_batch_off_thread");
+    }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_func_open_database() !== 43022) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_func_open_database");
     }
@@ -2141,6 +2285,7 @@ export default Object.freeze({
     FfiConverterTypeM3uReader,
     FfiConverterTypeM3uSummary,
     FfiConverterTypeNativeMemory,
+    FfiConverterTypeNormalizeError,
     FfiConverterTypeRunResult,
     FfiConverterTypeXtreamCatalogChanges,
     FfiConverterTypeXtreamChanges,

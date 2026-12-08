@@ -248,6 +248,15 @@ extern "C" {
     );
     RustBuffer uniffi_nexus_core_fn_func_native_memory(RustCallStatus *uniffi_out_err
     );
+    RustBuffer uniffi_nexus_core_fn_func_normalize_batch(
+        RustBuffer records_json, 
+        RustBuffer config_json, 
+        RustCallStatus *uniffi_out_err
+    );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_func_normalize_batch_off_thread(
+        RustBuffer records_json, 
+        RustBuffer config_json
+    );
     RustBuffer ffi_nexus_core_rustbuffer_alloc(
         uint64_t size, 
         RustCallStatus *uniffi_out_err
@@ -452,6 +461,10 @@ extern "C" {
     uint16_t uniffi_nexus_core_checksum_func_open_database(
     );
     uint16_t uniffi_nexus_core_checksum_func_native_memory(
+    );
+    uint16_t uniffi_nexus_core_checksum_func_normalize_batch(
+    );
+    uint16_t uniffi_nexus_core_checksum_func_normalize_batch_off_thread(
     );
     uint16_t uniffi_nexus_core_checksum_method_database_close(
     );
@@ -2215,6 +2228,22 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_fn_func_native_memory(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_fn_func_normalize_batch"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_func_normalize_batch"),
+        2,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_func_normalize_batch(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_func_normalize_batch_off_thread"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_func_normalize_batch_off_thread"),
+        2,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_func_normalize_batch_off_thread(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_ffi_nexus_core_rust_future_poll_u8"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_ffi_nexus_core_rust_future_poll_u8"),
@@ -2629,6 +2658,22 @@ NativeNexusCore::NativeNexusCore(
         0,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_uniffi_nexus_core_checksum_func_native_memory(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_checksum_func_normalize_batch"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_func_normalize_batch"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_func_normalize_batch(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_checksum_func_normalize_batch_off_thread"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_func_normalize_batch_off_thread"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_func_normalize_batch_off_thread(rt, thisVal, args, count);
         }
     );
     props["ubrn_uniffi_nexus_core_checksum_method_database_close"] = jsi::Function::createFromHostFunction(
@@ -3232,6 +3277,23 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_func_native_memory(jsi::Run
         
         return uniffi::nexus_core::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_func_normalize_batch(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
+        auto value = uniffi_nexus_core_fn_func_normalize_batch(uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), 
+            &status
+        );
+        uniffi::nexus_core::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return uniffi::nexus_core::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_func_normalize_batch_off_thread(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_fn_func_normalize_batch_off_thread(uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1])
+        );
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
 jsi::Value NativeNexusCore::cpp_ffi_nexus_core_rust_future_poll_u8(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         ffi_nexus_core_rust_future_poll_u8(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<UniffiRustFutureContinuationCallback>::fromJs(rt, callInvoker, args[1]), uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[2])
         );
@@ -3627,6 +3689,20 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_func_open_database(js
 }
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_func_native_memory(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_checksum_func_native_memory(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_func_normalize_batch(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_func_normalize_batch(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_func_normalize_batch_off_thread(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_func_normalize_batch_off_thread(
         );
 
         
