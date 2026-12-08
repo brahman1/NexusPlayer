@@ -969,6 +969,7 @@ const sq: Record<string, string> = {
   "Back 10 seconds": "10 sekonda prapa",
   "Forward 30 seconds": "30 sekonda përpara",
   "Watch on this device": "Shiko në këtë pajisje",
+  "Double-tap left or right to go back or forward 10 seconds.": "Prekni dy herë majtas ose djathtas për të shkuar 10 sekonda prapa ose përpara.",
 };
 
 export default sq;

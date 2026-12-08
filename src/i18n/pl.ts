@@ -969,6 +969,7 @@ const pl: Record<string, string> = {
   "Back 10 seconds": "Cofnij o 10 sekund",
   "Forward 30 seconds": "Przewiń o 30 sekund do przodu",
   "Watch on this device": "Oglądaj na tym urządzeniu",
+  "Double-tap left or right to go back or forward 10 seconds.": "Dotknij dwukrotnie po lewej lub prawej, aby cofnąć lub przewinąć o 10 sekund.",
 };
 
 export default pl;

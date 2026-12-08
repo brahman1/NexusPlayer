@@ -1,8 +1,9 @@
 import type Ionicons from '@expo/vector-icons/Ionicons';
+import { useScreenSize } from '../theme/screen';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
-import { Animated, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, Platform, StyleSheet, View } from 'react-native';
 
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useI18n } from '../i18n';
@@ -45,8 +46,7 @@ export const HERO_HEIGHT = Platform.isTV ? 280 : 380;
 /** `bleed` pulls the hero over its container padding; `inset` is the left margin of its text. */
 export function HomeHero({ feature, autoFocus = false, bleed = 0, inset = bleed }: { feature: HomeFeature; autoFocus?: boolean; bleed?: number; inset?: number }) {
   const { tx } = useI18n();
-  const { width } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 700;
+  const { compact, shortHeight } = useScreenSize();
   const reduced = useReducedMotion();
   const [fade] = useState(() => new Animated.Value(1));
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
@@ -80,8 +80,9 @@ export function HomeHero({ feature, autoFocus = false, bleed = 0, inset = bleed 
   </View>;
 
   const ratio = image ? aspect[image] ?? 2 / 3 : 16 / 9;
-  const artHeight = Platform.isTV ? 220 : 260;
-  return <View accessibilityLabel={tx('À la une', 'Featured')} style={[styles.hero, { marginHorizontal: -bleed, marginTop: -bleed }]}>
+  // A phone on its side: the hero and its artwork shrink so the buttons show above the tab bar.
+  const artHeight = Platform.isTV ? 220 : shortHeight ? 170 : 260;
+  return <View accessibilityLabel={tx('À la une', 'Featured')} style={[styles.hero, shortHeight && styles.heroShort, { marginHorizontal: -bleed, marginTop: -bleed }]}>
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: fade }]}>
       {image ? <Image accessible={false} blurRadius={28} contentFit="cover" source={{ uri: image }} style={[StyleSheet.absoluteFill, styles.blurred]} />
         : <LinearGradient colors={['#1A1F2B', colors.background]} end={{ x: 0, y: 1 }} start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />}
@@ -108,6 +109,7 @@ export function HomeHero({ feature, autoFocus = false, bleed = 0, inset = bleed 
 const styles = StyleSheet.create({
   hero: { justifyContent: 'flex-end', overflow: 'hidden', ...(Platform.isTV ? { height: HERO_HEIGHT } : { minHeight: HERO_HEIGHT }) },
   blurred: { opacity: 0.45 },
+  heroShort: { minHeight: 0 },
   art: { borderRadius: radii.lg, position: 'absolute', right: spacing.xxl, top: spacing.xl },
   logoCard: { alignItems: 'center', backgroundColor: colors.surfaceRaised, justifyContent: 'center' },
   logo: { height: '60%', width: '70%' },

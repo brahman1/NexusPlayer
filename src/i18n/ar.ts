@@ -969,6 +969,7 @@ const ar: Record<string, string> = {
   "Back 10 seconds": "الرجوع 10 ثوانٍ",
   "Forward 30 seconds": "التقدّم 30 ثانية",
   "Watch on this device": "المشاهدة على هذا الجهاز",
+  "Double-tap left or right to go back or forward 10 seconds.": "انقر مرتين على اليسار أو اليمين للرجوع أو التقدّم 10 ثوانٍ.",
 };
 
 export default ar;

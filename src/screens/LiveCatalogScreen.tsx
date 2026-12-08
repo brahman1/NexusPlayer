@@ -1,4 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { screenSizeOf } from '../theme/screen';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { perfMark } from '../services/perfMarkers';
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ViewToken } from 'react-native';
@@ -66,7 +67,8 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
   const [tonight, setTonight] = useState<{ key: string; schedule: ReadonlyMap<string, GuideSlot[]> } | null>(null);
   const connection = useViewingConnection(choices.dataMode);
   const { guide, clock, want } = useStationGuide();
-  const padding = width < 600 ? 16 : Platform.isTV ? spacing.xl : 28;
+  // The list's own width, not the window's: the page's margin for that width.
+  const padding = screenSizeOf(width, 0).gutter;
   const gap = Platform.isTV ? spacing.md : 12;
   const columns = Math.max(1, Math.min(6, Math.floor((width - 2 * padding + gap) / (Platform.isTV ? 236 : 168))));
   const cardWidth = Math.max(100, Math.floor((width - 2 * padding - gap * (columns - 1)) / columns));

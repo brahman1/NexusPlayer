@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { touchTarget } from '../theme/screen';
 import { useState } from 'react';
 import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -72,7 +73,7 @@ export function ProgrammeCard({ station, slot, width, now, onPress, autoFocus }:
 
 const styles = StyleSheet.create({
   switch: { alignSelf: 'flex-start', backgroundColor: colors.surface, borderRadius: radii.md, flexDirection: 'row', gap: 4, padding: 4 },
-  segment: { backgroundColor: 'transparent', borderRadius: radii.sm + 2, justifyContent: 'center', minHeight: Platform.isTV ? 48 : 40, paddingHorizontal: spacing.lg, paddingVertical: 0 },
+  segment: { backgroundColor: 'transparent', borderRadius: radii.sm + 2, justifyContent: 'center', minHeight: touchTarget(48), paddingHorizontal: spacing.lg, paddingVertical: 0 },
   segmentActive: { backgroundColor: colors.accent },
   segmentFocused: { backgroundColor: colors.surfaceRaised },
   segmentText: { color: colors.textMuted, fontSize: textScale.label + 1, fontWeight: '600' },

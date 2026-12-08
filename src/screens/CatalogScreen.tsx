@@ -1,6 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
+import { useScreenSize } from '../theme/screen';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import { MediaPoster, SeeAllCard } from '../components/MediaCards';
 import { ActionButton, ContentRail, EmptyState, FilterChip, LoadingSkeleton } from '../components/NexusUI';
@@ -112,10 +113,8 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
   // An empty catalog while an import or its classification runs is one still arriving, not one without titles.
   const importing = useImportActivity() !== null, organizing = useCatalogOrganizing();
   const arriving = importing || organizing;
-  const { width } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 600;
-  const columns = Platform.isTV ? 5 : width >= 1000 ? 4 : width >= 700 ? 3 : 2;
-  const gutter = compact ? layout.phoneGutter : spacing.xl;
+  const { width, compact, windowClass, gutter } = useScreenSize();
+  const columns = Platform.isTV ? 5 : windowClass === 'expanded' ? 4 : windowClass === 'medium' ? 3 : 2;
   const cardWidth = Math.max(80, Math.floor((width - (Platform.isTV ? layout.tvSidebarCollapsed : 0) - gutter * 2 - spacing.sm * (columns - 1)) / columns));
   const railWidth = Platform.isTV ? 124 : compact ? 132 : 168;
   const [overview, setOverview] = useState<CatalogOverview | null>(() => staleOverview(kind));

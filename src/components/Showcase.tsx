@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useScreenSize } from '../theme/screen';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Text } from './NexusText';
 
@@ -24,8 +25,7 @@ const textScale = Platform.isTV ? typography.tv : typography.mobile;
  */
 export function HeroCarousel({ slides, autoFocus = false }: { slides: HeroSlide[]; autoFocus?: boolean }) {
   const { tx } = useI18n();
-  const { width } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 700;
+  const { compact } = useScreenSize();
   const [index, setIndex] = useState(0);
   const [fade] = useState(() => new Animated.Value(1));
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
@@ -59,7 +59,7 @@ export function HeroCarousel({ slides, autoFocus = false }: { slides: HeroSlide[
     {/* Position in the showcase; on TV the arrows beside it are how the remote changes title. */}
     {count > 1 && <View style={[styles.pager, compact && styles.pagerCompact]}>
       {Platform.isTV && <ActionButton accessibilityLabel={tx('Titre précédent', 'Previous title')} icon="chevron-back" label="" onPress={() => step(-1)} style={styles.arrow} variant="secondary" />}
-      <View style={styles.dots}>{slides.map((slide, position) => <Pressable accessibilityLabel={tx(`Afficher ${slide.title}`, `Show ${slide.title}`)} accessibilityRole="button" accessibilityState={{ selected: position === index }} focusable={false} hitSlop={14} key={slide.key} onPress={() => setIndex(position)} style={[styles.dot, position === index && styles.dotActive]} />)}</View>
+      <View style={styles.dots}>{slides.map((slide, position) => <Pressable accessibilityLabel={tx(`Afficher ${slide.title}`, `Show ${slide.title}`)} accessibilityRole="button" accessibilityState={{ selected: position === index }} focusable={false} hitSlop={{ top: 20, bottom: 20, left: 8, right: 8 }} key={slide.key} onPress={() => setIndex(position)} style={[styles.dot, position === index && styles.dotActive]} />)}</View>
       {Platform.isTV && <ActionButton accessibilityLabel={tx('Titre suivant', 'Next title')} icon="chevron-forward" label="" onPress={() => step(1)} style={styles.arrow} variant="secondary" />}
     </View>}
   </View>;
@@ -67,9 +67,9 @@ export function HeroCarousel({ slides, autoFocus = false }: { slides: HeroSlide[
 
 /** Landscape card (16:9) for titles in progress, with the part already watched. */
 export function WideCard({ title, subtitle, imageUrl, badge, progress, onPress, onFocus, focusKey }: { title: string; subtitle?: string | null; imageUrl: string | null; badge?: string | null; progress?: number; onPress: () => void; onFocus?: () => void; focusKey?: string }) {
-  const { width } = useWindowDimensions();
+  const { narrow } = useScreenSize();
   const [failed, setFailed] = useState(false);
-  const cardWidth = Platform.isTV ? 360 : width < 420 ? 260 : 300;
+  const cardWidth = Platform.isTV ? 360 : narrow ? 260 : 300;
   return <FocusableCard accessibilityLabel={[title, subtitle, badge].filter(Boolean).join(', ')} focusKey={focusKey ?? `wide:${title}:${subtitle ?? ''}`} onFocus={onFocus} onPress={onPress} style={[styles.wide, { width: cardWidth }]}>
     <View style={styles.wideArt}>
       {imageUrl && !failed ? <Image accessible={false} onError={() => setFailed(true)} contentFit="cover" source={{ uri: imageUrl }} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, styles.wideFallback]}><Ionicons color={colors.textMuted} name="film-outline" size={36} /></View>}

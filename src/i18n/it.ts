@@ -969,6 +969,7 @@ const italian: Record<string, string> = {
   "Back 10 seconds": "Indietro di 10 secondi",
   "Forward 30 seconds": "Avanti di 30 secondi",
   "Watch on this device": "Guarda su questo dispositivo",
+  "Double-tap left or right to go back or forward 10 seconds.": "Tocca due volte a sinistra o a destra per tornare indietro o andare avanti di 10 secondi.",
 };
 
 export default italian;

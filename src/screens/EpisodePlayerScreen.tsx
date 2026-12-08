@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useScreenSize } from '../theme/screen';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import { ActionButton, Panel } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
@@ -34,8 +35,7 @@ export function EpisodePlayerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const parentalBlocked=useCatalogPlaybackAccess('episode',id);
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 600;
+  const { compact } = useScreenSize();
   const [media, setMedia] = useState<EpisodeMedia | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState<number | null>(null);

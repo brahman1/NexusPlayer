@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useScreenSize } from '../theme/screen';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { focusMemory } from '../navigation/focusMemory';
 import { episodeTitles } from '../services/episodeNames';
@@ -6,7 +7,7 @@ import { localizedGenres } from '../services/genreLabels';
 import { LinearGradient } from 'expo-linear-gradient';
 import { RevealProvider, useFocusReveal } from '../hooks/useFocusReveal';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
@@ -68,8 +69,7 @@ export function MediaDetailScreen() {
   // twenty presses down) is only found again when coming back to it.
   useState(() => { for (const path of [`/media/${kind}/${id}`, `/media/${kind}/${encodeURIComponent(id ?? '')}`]) focusMemory.forget(path); });
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 600;
+  const { compact } = useScreenSize();
   const [item, setItem] = useState<Movie | Series | null>(null);
   // The episodes of the series shown: those of the previous one are never kept while the next ones load.
   // `alternative`: another version with episodes, offered when this one has none ('searching' meanwhile).

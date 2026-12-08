@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useScreenSize } from '../../theme/screen';
 import { Tabs } from 'expo-router';
-import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { fontFor } from '../../components/NexusText';
@@ -25,8 +25,7 @@ const icons = {
 export default function TabLayout() {
   const { tx } = useI18n();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const compactLabels = width < 430;
+  const { narrow: compactLabels } = useScreenSize();
   // TVs and landscape tablets navigate with the side rail.
   const rail = useRailLayout();
   return (
@@ -40,9 +39,10 @@ export default function TabLayout() {
           : {
               backgroundColor: colors.background,
               borderTopColor: colors.surfaceRaised,
-              height: 58 + insets.bottom,
-              paddingBottom: Math.max(insets.bottom, 6),
-              paddingTop: 6,
+              // Each tab keeps at least 48 dp of height for a thumb, above the system bar.
+              height: 60 + insets.bottom,
+              paddingBottom: Math.max(insets.bottom, 4),
+              paddingTop: 4,
             },
         tabBarAllowFontScaling: true,
         tabBarHideOnKeyboard: true,

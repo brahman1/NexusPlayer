@@ -1,7 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useSwipeToZap } from './PlayerGestures';
+import { useScreenSize, touchTarget } from '../theme/screen';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, BackHandler, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, BackHandler, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useTVEventHandler } from '../platform/tv';
 import { Text } from './NexusText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -35,7 +37,10 @@ export const CONTROLS_HIDE_MS = 4_000;
 export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, blocked, channelId, onFullscreen, onPause, onMute, onBack, onVersions, onPrevious, onNext, suppressed, behindLive, onLive, onZap, onChannels, onRecall, onDigit, isFavorite, onFavorite }: Props) {
   const { tx } = useI18n();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { narrow } = useScreenSize();
+  // A small phone in full screen has seven buttons to fit: the live badge keeps its dot only.
+  const tightBar = narrow && fullscreen;
+  const swipe = useSwipeToZap(onZap, fullscreen && !Platform.isTV && !blocked && !suppressed);
   const [visible, setVisible] = useState(true);
   const [screenReader, setScreenReader] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -101,16 +106,17 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
   </Pressable>;
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
     {/* Beside the panel the remote moves between the buttons only: the picture behind them takes no focus. */}
-    <Pressable ref={touch} testID="live-video-touch" focusable={autoHide} hasTVPreferredFocus={pictureFocused} pointerEvents={blocked ? 'none' : 'auto'} accessible={!visible} accessibilityRole="button" accessibilityLabel={tx('Afficher les commandes vidéo', 'Show video controls')} onPress={() => { if (visible && !paused && !screenReader) { clear(); setVisible(false); } else reveal(); }} style={StyleSheet.absoluteFill} />
+    {/* Phones in full screen: a swipe across the picture changes channel. */}
+    <Pressable ref={touch} testID="live-video-touch" focusable={autoHide} onTouchStart={swipe.onTouchStart} onTouchEnd={swipe.onTouchEnd} hasTVPreferredFocus={pictureFocused} pointerEvents={blocked ? 'none' : 'auto'} accessible={!visible} accessibilityRole="button" accessibilityLabel={tx('Afficher les commandes vidéo', 'Show video controls')} onPress={() => { if (swipe.swiped()) return; if (visible && !paused && !screenReader) { clear(); setVisible(false); } else reveal(); }} style={StyleSheet.absoluteFill} />
     {(shown || blocked && !suppressed) && <View pointerEvents="box-none" testID="live-video-controls" style={StyleSheet.absoluteFill}>
       <LinearGradient pointerEvents="none" colors={['rgba(0,0,0,0.76)', 'transparent', 'transparent', 'rgba(0,0,0,0.90)']} locations={[0, 0.36, 0.52, 1]} style={StyleSheet.absoluteFill} />
       {fullscreen && !blocked && <View pointerEvents="box-none" style={[styles.top, { paddingTop: Math.max(8, insets.top), paddingLeft: Math.max(12, insets.left), paddingRight: Math.max(12, insets.right) }]}>
         {action(Platform.isTV ? tx('Retour', 'Back') : tx('Quitter le plein écran', 'Exit full screen'), 'chevron-back', onBack)}<Text numberOfLines={1} style={styles.title}>{title}</Text>
       </View>}
       <View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: fullscreen ? Math.max(10, insets.bottom) : 10, paddingLeft: fullscreen ? Math.max(12, insets.left) : 12, paddingRight: fullscreen ? Math.max(12, insets.right) : 12 }]}>
-        <View style={styles.group}>{fullscreen && width >= 440 && action(tx('Chaîne précédente', 'Previous channel'), 'play-skip-back', onPrevious)}{action(paused ? tx('Reprendre la lecture', 'Resume playback') : tx('Mettre en pause', 'Pause playback'), paused ? 'play' : 'pause', onPause, true)}{fullscreen && width >= 440 && action(tx('Chaîne suivante', 'Next channel'), 'play-skip-forward', onNext)}{behindLive && onLive ? <Pressable accessibilityRole="button" accessibilityLabel={tx('Revenir au direct', 'Back to live')} onFocus={reveal} onPress={() => { onLive(); reveal(); }}
-          style={({ focused }) => [styles.live, styles.liveButton, focused && styles.focused]}><View style={[styles.dot, styles.dotBehind]} /><Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text></Pressable>
-          : <View style={styles.live}><View style={styles.dot} /><Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text></View>}</View>
+        <View style={styles.group}>{fullscreen && !narrow && action(tx('Chaîne précédente', 'Previous channel'), 'play-skip-back', onPrevious)}{action(paused ? tx('Reprendre la lecture', 'Resume playback') : tx('Mettre en pause', 'Pause playback'), paused ? 'play' : 'pause', onPause, true)}{fullscreen && !narrow && action(tx('Chaîne suivante', 'Next channel'), 'play-skip-forward', onNext)}{behindLive && onLive ? <Pressable accessibilityRole="button" accessibilityLabel={tx('Revenir au direct', 'Back to live')} onFocus={reveal} onPress={() => { onLive(); reveal(); }}
+          style={({ focused }) => [styles.live, styles.liveButton, tightBar && styles.liveButtonTight, focused && styles.focused]}><View style={[styles.dot, styles.dotBehind]} />{!tightBar && <Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text>}</Pressable>
+          : <View accessible={tightBar} accessibilityLabel={tx('DIRECT', 'LIVE')} style={styles.live}><View style={styles.dot} />{!tightBar && <Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text>}</View>}</View>
         <View style={styles.group}>{fullscreen && onFavorite && action(isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite'), isFavorite ? 'heart' : 'heart-outline', onFavorite, false, { selected: !!isFavorite })}{fullscreen && onChannels && action(tx('Liste des chaînes', 'Channel list'), 'list-outline', onChannels)}{action(muted ? tx('Activer le son', 'Unmute') : tx('Couper le son', 'Mute'), muted ? 'volume-mute-outline' : 'volume-high-outline', onMute)}{action(tx('Langues et qualités', 'Languages and qualities'), 'options-outline', onVersions)}{action(fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen'), fullscreen ? 'contract-outline' : 'expand-outline', onFullscreen)}</View>
       </View>
     </View>}
@@ -121,8 +127,8 @@ const styles = StyleSheet.create({
   top: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
   bottom: { position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 4 },
   group: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  button: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, borderWidth: 2, borderColor: 'transparent' },
+  button: { width: touchTarget(44), height: touchTarget(44), alignItems: 'center', justifyContent: 'center', borderRadius: touchTarget(44) / 2, borderWidth: 2, borderColor: 'transparent' },
   primary: { backgroundColor: 'rgba(255,255,255,0.14)' }, focused: { borderColor: colors.focus, backgroundColor: colors.accentSurface }, pressed: { opacity: 0.7 },
-  live: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4 }, liveButton: { height: 44, paddingHorizontal: 14, borderRadius: 22, borderWidth: 2, borderColor: 'transparent', backgroundColor: 'rgba(255,255,255,0.14)' }, dotBehind: { backgroundColor: colors.textMuted }, dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.live },
+  live: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4 }, liveButtonTight: { width: touchTarget(44), paddingHorizontal: 0, justifyContent: 'center' }, liveButton: { height: touchTarget(44), paddingHorizontal: 14, borderRadius: touchTarget(44) / 2, borderWidth: 2, borderColor: 'transparent', backgroundColor: 'rgba(255,255,255,0.14)' }, dotBehind: { backgroundColor: colors.textMuted }, dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.live },
   liveText: { color: colors.text, fontSize: textScale.badge, fontWeight: '900', letterSpacing: 1 }, title: { flex: 1, color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '800' },
 });

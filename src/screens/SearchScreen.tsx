@@ -1,8 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useScreenSize } from '../theme/screen';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { FocusableCard } from '../components/FocusableCard';
 import { perfMark } from '../services/perfMarkers';
@@ -34,10 +35,8 @@ const ideasForViewer = () => searchIdeas({ themes: preferences.getPreferredTheme
 export function SearchScreen() {
   const { tx } = useI18n();
   const router = useRouter();
-  const { width } = useWindowDimensions();
   const tv = Platform.isTV;
-  const compact = !tv && width < 600;
-  const gutter = compact ? layout.phoneGutter : spacing.xl;
+  const { compact, gutter } = useScreenSize();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   // When the results were read: programmes say `En direct` or their time from then.

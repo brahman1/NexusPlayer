@@ -1,10 +1,12 @@
 import Slider from '@react-native-community/slider';
+import { DoubleTapSeekLayer } from './PlayerGestures';
+import { useScreenSize, touchTarget } from '../theme/screen';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LibVlcPlayerView, type LibVlcPlayerViewRef, type MediaTrack, type Tracks } from '../platform/vlc';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from './NexusText';
 
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
@@ -54,8 +56,7 @@ function playableTracks(items: MediaTrack[]) {
 export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEnded, onFatalError, onFullscreenChange, onReady, onProgress, remember, resumeSeconds, tracksFor, uri }: TrackedVideoPlayerProps) {
   const progressRepository = remember === false ? forgetfulProgress : savedProgress;
   const { language, tx } = useI18n();
-  const { width, height } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 600;
+  const { height, compact } = useScreenSize();
   const playerRef = useRef<LibVlcPlayerViewRef>(null);
   const completed = useRef(false);
   const stoppedByUser = useRef(false);
@@ -388,7 +389,9 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
         style={styles.video}
         tracks={tracks}
       />
-      {fullscreen && <Pressable accessibilityLabel={controlsVisible ? tx('Masquer les commandes', 'Hide controls') : tx('Afficher les commandes', 'Show controls')} accessibilityRole="button" onPress={() => { if (controlsVisible) { clearControlsTimer(); setControlsVisible(false); } else revealControls(); }} style={styles.fullscreenTouchLayer} />}
+      {/* Phones: a tap shows or hides the controls in full screen, a double tap on a side jumps 10 seconds. */}
+      {!Platform.isTV ? <DoubleTapSeekLayer accessibilityLabel={fullscreen && controlsVisible ? tx('Masquer les commandes', 'Hide controls') : tx('Afficher les commandes', 'Show controls')} seekable={seekable && duration > 0} onSeek={(seconds) => void seekBy(seconds)} onTap={() => { if (!fullscreen) return; if (controlsVisible) { clearControlsTimer(); setControlsVisible(false); } else revealControls(); }} />
+        : fullscreen && <Pressable accessibilityLabel={controlsVisible ? tx('Masquer les commandes', 'Hide controls') : tx('Afficher les commandes', 'Show controls')} accessibilityRole="button" onPress={() => { if (controlsVisible) { clearControlsTimer(); setControlsVisible(false); } else revealControls(); }} style={styles.fullscreenTouchLayer} />}
       {buffering && !playbackError && <ActivityIndicator color={colors.accentStrong} size="large" style={styles.loading} />}
       {playbackError && <View accessibilityRole="alert" style={styles.errorPanel}><Text style={styles.errorTitle}>{playbackError.title}</Text><Text style={styles.errorDetail}>{playbackError.detail}</Text></View>}
     </View>
@@ -483,7 +486,7 @@ const styles = StyleSheet.create({
   trackTitle: { color: colors.text, fontSize: textScale.label, fontWeight: '900', marginBottom: spacing.xs },
   trackList: { alignItems: 'center', gap: spacing.sm },
   trackMark: { backgroundColor: colors.accent, borderRadius: radii.sm, color: colors.onAccent, fontSize: textScale.badge, fontWeight: '700', overflow: 'hidden', paddingHorizontal: 5, paddingVertical: 1 },
-  trackButton: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.pill, borderWidth: 1, minHeight: 42, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  trackButton: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.pill, borderWidth: 1, minHeight: touchTarget(42), paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   trackButtonActive: { backgroundColor: colors.accentSurface, borderColor: colors.accentStrong },
   trackButtonText: { color: colors.text, fontWeight: '700' },
   trackEmpty: { color: colors.textMuted, paddingVertical: spacing.sm },

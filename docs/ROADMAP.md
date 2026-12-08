@@ -202,7 +202,7 @@ Plan adopté le 7 décembre 2026, après un test sur une vraie source Xtream
 - Import en arrière-plan (WorkManager et service au premier plan).
 - Chromecast : fait sur téléphone et tablette (bouton Cast dans les lecteurs, récepteur par défaut de Google, direct en HLS, reprise de la position dans les deux sens). Reste à essayer sur un vrai Chromecast ; certains fournisseurs bloquent la lecture hors de l'app (CORS), et les MKV dépendent du modèle.
 - Guide en Wi-Fi uniquement par défaut, sur 48 h.
-- Ergonomie au doigt et tailles d'écran communes.
+- Ergonomie au doigt et tailles d'écran communes : fait (module `src/theme/screen.ts`, boutons d'au moins 48 dp, double-tap pour avancer ou reculer de 10 s dans le lecteur VLC, glisser pour changer de chaîne en plein écran). Le lecteur natif garde ses commandes système. Le volume et la luminosité au geste ne sont pas faits (module natif nécessaire).
 - Tests sur émulateur téléphone.
 
 **P4 — Cœur Rust `nexus-core`, si décidé**

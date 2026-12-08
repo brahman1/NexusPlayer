@@ -52,7 +52,7 @@ export default function RootLayout() {
               }}
             >
               <Stack.Screen name="index" options={{ headerShown: false }} />
-              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+              <Stack.Screen name="(tabs)" options={{ headerShown: false, title: tx('Accueil', 'Home') }} />
               <Stack.Screen name="add-playlist" options={{ title: tx('Ajouter une source', 'Add a source') }} />
               <Stack.Screen name="welcome" options={{ headerShown: false }} />
               <Stack.Screen name="playlist/[id]" options={{ title: tx('Chaînes', 'Channels') }} />

@@ -969,6 +969,7 @@ const pt: Record<string, string> = {
   "Back 10 seconds": "Voltar 10 segundos",
   "Forward 30 seconds": "Avançar 30 segundos",
   "Watch on this device": "Assistir neste aparelho",
+  "Double-tap left or right to go back or forward 10 seconds.": "Toque duas vezes à esquerda ou à direita para voltar ou avançar 10 segundos.",
 };
 
 export default pt;

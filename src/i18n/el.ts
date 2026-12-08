@@ -969,6 +969,7 @@ const el: Record<string, string> = {
   "Back 10 seconds": "Πίσω 10 δευτερόλεπτα",
   "Forward 30 seconds": "Μπροστά 30 δευτερόλεπτα",
   "Watch on this device": "Παρακολούθηση σε αυτή τη συσκευή",
+  "Double-tap left or right to go back or forward 10 seconds.": "Πατήστε δύο φορές αριστερά ή δεξιά για να πάτε 10 δευτερόλεπτα πίσω ή μπροστά.",
 };
 
 export default el;

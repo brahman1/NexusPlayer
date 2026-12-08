@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useScreenSize, touchTarget } from '../theme/screen';
 import { useState, type PropsWithChildren, type ReactNode } from 'react';
-import { FlatList, Modal, Platform, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { FlatList, Modal, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { TVFocusGuideView } from '../platform/tv';
 import { Text } from './NexusText';
 
@@ -10,8 +11,7 @@ import { useI18n, directionalIconStyle } from '../i18n';
 import { RevealRow } from '../hooks/useFocusReveal';
 
 export function PageHeader({ eyebrow, title, subtitle, action }: { eyebrow?: string; title: string; subtitle?: string; action?: ReactNode }) {
-  const { width } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 700;
+  const { compact } = useScreenSize();
   return <View style={[styles.header, compact && styles.headerCompact]}><View style={styles.headerText}>{eyebrow && <Text style={styles.eyebrow}>{eyebrow}</Text>}<Text style={[styles.title, compact && styles.titleCompact]}>{title}</Text>{subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}</View>{action && <View style={[styles.headerAction, compact && styles.headerActionCompact]}>{action}</View>}</View>;
 }
 
@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
   button: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: spacing.sm, maxWidth: '100%', minHeight: Platform.isTV ? layout.tvTargetHeight : layout.touchTarget, overflow: 'hidden', paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   primary: { backgroundColor: colors.accent }, primaryText: { color: colors.onAccent }, primaryFocused: { backgroundColor: colors.accentStrong }, danger: { backgroundColor: '#351720', borderColor: colors.danger },
   buttonText: { color: colors.text, flexShrink: 1, fontSize: textScale.body, fontWeight: '700', textAlign: 'center' },
-  chip: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderWidth: 1, minHeight: 44, minWidth: 92, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }, chipActive: { backgroundColor: colors.accentSurface, borderColor: colors.accent },
+  chip: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderWidth: 1, minHeight: touchTarget(44), minWidth: 92, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }, chipActive: { backgroundColor: colors.accentSurface, borderColor: colors.accent },
   chipText: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '700' }, chipTextActive: { color: colors.text },
   banner: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderLeftWidth: 4, borderRadius: radii.md, flexDirection: 'row', gap: spacing.md, padding: spacing.md },
   bannerText: { flex: 1, minWidth: 0 }, bannerTitle: { color: colors.text, fontSize: textScale.label, fontWeight: '700' }, bannerDetail: { color: colors.textMuted, fontSize: textScale.meta, marginTop: spacing.xs },

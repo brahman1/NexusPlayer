@@ -969,6 +969,7 @@ const ro: Record<string, string> = {
   "Back 10 seconds": "Înapoi 10 secunde",
   "Forward 30 seconds": "Înainte 30 de secunde",
   "Watch on this device": "Urmărește pe acest dispozitiv",
+  "Double-tap left or right to go back or forward 10 seconds.": "Atinge de două ori în stânga sau în dreapta pentru a da înapoi sau înainte cu 10 secunde.",
 };
 
 export default ro;

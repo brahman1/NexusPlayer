@@ -1,8 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useScreenSize, touchTarget } from '../theme/screen';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './NexusText';
 import { useI18n, localeOf, directionalIconStyle } from '../i18n';
 import { livePlayerTitle, liveProgrammeState } from '../services/livePlayerPresentation';
@@ -32,8 +33,8 @@ type Props = {
 
 export function LiveWatchLayout(props: Props) {
   const { language, tx } = useI18n();
-  const { width, height } = useWindowDimensions();
-  const wide = (width >= 900 || width >= 600 && height < 500 && width > height) && !props.fullscreen;
+  const { width, height, windowClass, shortHeight } = useScreenSize();
+  const wide = (windowClass === 'expanded' || windowClass === 'medium' && shortHeight) && !props.fullscreen;
   const sideWidth = Math.min(340, Math.round(width * 0.36));
   const [stageWidth, setStageWidth] = useState(width);
   const { channel, fullscreen } = props;
@@ -83,7 +84,7 @@ export function LiveWatchLayout(props: Props) {
 }
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 6 },
-  icon: { padding: 8, width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.04)' },
+  icon: { padding: 8, width: touchTarget(44), minHeight: touchTarget(44), alignItems: 'center', justifyContent: 'center', borderRadius: touchTarget(44) / 2, backgroundColor: 'rgba(255,255,255,0.04)' },
   eyebrow: { color: colors.accent, fontSize: textScale.badge, fontWeight: '900', letterSpacing: 1.4 },
   headerTitle: { color: colors.text, fontSize: textScale.body, fontWeight: '700', flex: 1 },
   livePill: { flexDirection: 'row', gap: 5, alignItems: 'center', backgroundColor: 'rgba(255,77,94,0.16)', borderRadius: 20, paddingVertical: 7, paddingHorizontal: 9 },

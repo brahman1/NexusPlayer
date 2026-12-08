@@ -969,6 +969,7 @@ const tr: Record<string, string> = {
   "Back 10 seconds": "10 saniye geri",
   "Forward 30 seconds": "30 saniye ileri",
   "Watch on this device": "Bu cihazda izle",
+  "Double-tap left or right to go back or forward 10 seconds.": "10 saniye geri veya ileri gitmek için sola ya da sağa iki kez dokunun.",
 };
 
 export default tr;

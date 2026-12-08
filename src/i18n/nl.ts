@@ -969,6 +969,7 @@ const nl: Record<string, string> = {
   "Back 10 seconds": "10 seconden terug",
   "Forward 30 seconds": "30 seconden vooruit",
   "Watch on this device": "Bekijken op dit apparaat",
+  "Double-tap left or right to go back or forward 10 seconds.": "Tik twee keer links of rechts om 10 seconden terug of vooruit te gaan.",
 };
 
 export default nl;

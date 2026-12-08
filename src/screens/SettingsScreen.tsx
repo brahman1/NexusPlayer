@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useScreenSize } from '../theme/screen';
 import { type Href, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
 import { PageHeader } from '../components/NexusUI';
@@ -18,8 +19,7 @@ const sizes = Platform.isTV ? typography.tv : typography.mobile;
 export function SettingsScreen() {
   const router = useRouter();
   const { language, setLanguage, tx } = useI18n();
-  const { width } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 600;
+  const { gutter } = useScreenSize();
   const [contrast, setContrast] = useState(preferences.getHighContrast());
   const [catalogTools,setCatalogTools] = useState(false);
   const [motion, setMotion] = useState(preferences.getReduceMotion());
@@ -68,7 +68,7 @@ export function SettingsScreen() {
       { title: tx('Confidentialité et mentions légales', 'Privacy and legal'), detail: tx('Politique, conditions et licences', 'Policy, terms and licenses'), value: '', icon: 'document-text-outline', action: () => router.push('/legal' as Href) },
     ] },
   ];
-  return <Screen navigation><ScrollView contentContainerStyle={[styles.container, { paddingHorizontal: compact ? layout.phoneGutter : spacing.xl }]}>
+  return <Screen navigation><ScrollView contentContainerStyle={[styles.container, { paddingHorizontal: gutter }]}>
     <PageHeader title={tx('Réglages', 'Settings')} subtitle={tx('Langue, contenu, affichage et accessibilité.', 'Language, content, display and accessibility.')} />
     {sections.map((section, sectionIndex) => <View key={section.title} style={styles.section}>
       <Text accessibilityRole="header" style={styles.sectionTitle}>{section.title}</Text>

@@ -1,6 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
+import { useScreenSize } from '../theme/screen';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from '../components/NexusText';
 
 import { FocusableCard } from '../components/FocusableCard';
@@ -36,8 +37,7 @@ export function LibraryScreen() {
   const { language, tx } = useI18n();
   useSubscriptionsVersion();
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 600;
+  const { compact } = useScreenSize();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);

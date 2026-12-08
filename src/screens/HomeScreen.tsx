@@ -1,6 +1,7 @@
 import { type Href, useFocusEffect, useRouter } from 'expo-router';
+import { useScreenSize } from '../theme/screen';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 
 import { HomeHero, type HomeFeature } from '../components/HomeHero';
 import { LiveNowCard, slotTime } from '../components/LiveNowCard';
@@ -87,8 +88,7 @@ export function HomeScreen() {
   const { language, tx } = useI18n();
   useSubscriptionsVersion();
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 600;
+  const { compact } = useScreenSize();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [fallbackChannels, setFallbackChannels] = useState<Channel[]>([]);
   const [featuredMovies, setFeaturedMovies] = useState<Movie[]>([]);

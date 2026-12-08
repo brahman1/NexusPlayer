@@ -1,8 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useScreenSize } from '../theme/screen';
 import * as DocumentPicker from 'expo-document-picker';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from '../components/NexusText';
 
 import { FocusableCard } from '../components/FocusableCard';
@@ -60,9 +61,8 @@ export function AddPlaylistScreen() {
     return tx(message, messages[message] ?? message);
   };
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 600;
-  const cardWidth = width >= 1100 ? '31%' : width >= 680 ? '46%' : '100%';
+  const { compact, windowClass } = useScreenSize();
+  const cardWidth = windowClass === 'expanded' ? '31%' : windowClass === 'medium' ? '46%' : '100%';
   const defaultName = tx('Mon abonnement', 'My subscription');
   const [mode, setMode] = useState<Mode>('chooser');
   const [pasted, setPasted] = useState('');

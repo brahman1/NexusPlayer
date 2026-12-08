@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useScreenSize } from '../theme/screen';
 import { type Href, useRouter } from 'expo-router';
-import { Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
 import { PageHeader } from '../components/NexusUI';
@@ -23,9 +24,8 @@ const destinations = [
 export function MoreScreen() {
   const router = useRouter();
   const { tx } = useI18n();
-  const { width } = useWindowDimensions();
-  const compact = !Platform.isTV && width < 600;
-  return <Screen navigation><ScrollView contentContainerStyle={[styles.container, { paddingHorizontal: compact ? layout.phoneGutter : spacing.xl }]}>
+  const { gutter } = useScreenSize();
+  return <Screen navigation><ScrollView contentContainerStyle={[styles.container, { paddingHorizontal: gutter }]}>
     <PageHeader subtitle={tx('Vos sources, vos préférences et les réglages de l’application.', 'Your sources, your preferences and the app settings.')} title={tx('Mon espace', 'My space')} />
     <View style={styles.list}>{destinations.map(([french, english, frenchDetail, englishDetail, icon, href], index) => { const label = tx(french, english); const detail = tx(frenchDetail, englishDetail); return <FocusableCard accessibilityLabel={`${label}, ${detail}`} accessibilityRole="button" autoFocus={index === 0} key={href} onPress={() => router.push(href as Href)} still style={styles.row}>
       <Ionicons color={colors.accent} name={icon} size={24} />

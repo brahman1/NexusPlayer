@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { screenSizeOf } from '../theme/screen';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, StyleSheet, View, type ViewToken } from 'react-native';
@@ -69,7 +70,7 @@ export function GuideScreen() {
   const [downloading, setDownloading] = useState(guideLoading);
   const choices = experience.get();
   const connection = useViewingConnection(choices.dataMode);
-  const compact = !Platform.isTV && width > 0 && width < 600;
+  const compact = width > 0 && screenSizeOf(width, 0).compact;
   const hours = compact ? 2 : 3;
   const windowEnd = useMemo(() => shiftHours(windowStart, hours), [windowStart, hours]);
   const padding = compact ? 12 : spacing.xl;

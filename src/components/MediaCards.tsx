@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useScreenSize } from '../theme/screen';
 import { useState } from 'react';
-import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Text } from './NexusText';
 import { colors, radii, spacing, typography } from '../theme/tokens';
@@ -12,9 +13,9 @@ const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 export function ChannelTile({ channel, autoFocus = false, onPress }: { channel: Channel; autoFocus?: boolean; onPress: () => void }) {
   const { tx } = useI18n();
-  const { width } = useWindowDimensions();
+  const { narrow } = useScreenSize();
   const [failed, setFailed] = useState(false);
-  const tileWidth = Platform.isTV ? 240 : width < 420 ? 184 : 220;
+  const tileWidth = Platform.isTV ? 240 : narrow ? 184 : 220;
   return <FocusableCard autoFocus={autoFocus} focusKey={`channel:${channel.id}`} onPress={onPress} style={[styles.channel, { width: tileWidth }]}><View style={styles.logo}>{channel.logoUrl && !failed ? <Image onError={() => setFailed(true)} contentFit="contain" source={{ uri: channel.logoUrl }} style={styles.logoImage} /> : <Text style={styles.letter}>{channel.displayName.slice(0, 1).toUpperCase()}</Text>}</View><Text numberOfLines={2} style={styles.channelName}>{channel.displayName}</Text><View style={styles.liveRow}><View style={styles.liveDot} /><Text style={styles.meta}>{tx('EN DIRECT', 'LIVE')}</Text></View></FocusableCard>;
 }
 
