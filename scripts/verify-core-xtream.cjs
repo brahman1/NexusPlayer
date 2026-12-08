@@ -105,6 +105,13 @@ function load(file) {
     fs.writeFileSync(passOptions, JSON.stringify({ rules: load('src/aggregation/rules.ts').aggregationRules, directoryVersion: directory.CHANNEL_DIRECTORY_VERSION,
       directory: directory.channelDirectoryEntries(), corrections: {}, preferredLanguage: 'fr', anyUnavailable,
       payloadFields: load('src/aggregation/normalize.ts').NORMALIZE_PAYLOAD_FIELDS, batch: 1024, epoch: 0 }));
+    // NEXUS_KEEP_PASSES=<folder> keeps each pass's database and options, to time the core alone:
+    // `cargo run --release --example aggregate_pass -- <folder>/pass-1.db <folder>/pass-1.json`.
+    if (process.env.NEXUS_KEEP_PASSES) {
+      fs.mkdirSync(process.env.NEXUS_KEEP_PASSES, { recursive: true });
+      fs.copyFileSync(passSnapshot, path.join(process.env.NEXUS_KEEP_PASSES, `pass-${passes + 1}.db`));
+      fs.copyFileSync(passOptions, path.join(process.env.NEXUS_KEEP_PASSES, `pass-${passes + 1}.json`));
+    }
     const startedAt = Date.now();
     const metrics = await rebuildInTypeScript.call(this);
     const typescriptMs = Date.now() - startedAt;
@@ -149,6 +156,12 @@ function load(file) {
         same = false;
         console.log(`  ${table}: ${left.length} rows, ${right.length} from Rust, ${differing} differ${names.size ? ` (${[...names].map(([column, keys]) => keys ? `${column}: ${keys}` : column).join('; ')})` : ''}${sameOrder ? '' : ', order differs'}`);
       }
+    }
+    // Indexes the first pass builds at its end (`PRESENTATION_INDEXES`) must be there on both sides.
+    const indexes = database => JSON.stringify(database.prepare(`SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name IN(${tables.map(([table]) => `'${table}'`).join(',')}) ORDER BY name`).all());
+    if (indexes(reopened) !== indexes(actual)) {
+      same = false;
+      console.log('  indexes differ');
     }
     actual.close();
     if (same) console.log('  same rows in every table');

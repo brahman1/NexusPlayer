@@ -1969,7 +1969,19 @@ fn persist(
 #[doc(hidden)]
 pub fn aggregate_database_file(path: &str, options: &str) -> Result<String, DatabaseError> {
     let connection = Connection::open(path).map_err(sql_error)?;
-    connection.execute_batch("PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA busy_timeout = 5000").map_err(sql_error)?;
+    // The app's batch writer connection (`WRITE_CONNECTION_PRAGMAS`).
+    connection
+        .execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA wal_autocheckpoint = 8192")
+        .map_err(sql_error)?;
+    // NEXUS_FRAMES=1: pages each commit writes to the journal (checkpointed after each commit, a time the
+    // app spreads over its commits) and the time of each stage, summed over the pass, on stderr.
+    let frames_probe = std::env::var("NEXUS_FRAMES").is_ok();
+    if frames_probe {
+        connection.execute_batch("PRAGMA wal_autocheckpoint = 0").map_err(sql_error)?;
+    }
+    let mut frames_total = 0i64;
+    let mut commits = 0i64;
+    let mut stage_totals: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
     let mut pass = Pass::parse(options)?;
     let parsed: Object = serde_json::from_str(options).map_err(input_error)?;
     let epoch = parsed.get("epoch").and_then(Value::as_f64).unwrap_or(0.0);
@@ -1983,12 +1995,28 @@ pub fn aggregate_database_file(path: &str, options: &str) -> Result<String, Data
             &[field("id"), field("fr"), field("en"), field("axis"), hidden],
         )?;
     }
+    // `PRESENTATION_INDEXES` of `AggregationRepository.ts`: built once at the end of the first pass.
+    const PRESENTATION_INDEXES: [(&str, &str); 3] = [
+        ("canonical_kind_recent", "canonical_contents(kind, adult, release_year DESC, updated_at DESC, search_key, id)"),
+        ("canonical_kind_adult", "canonical_contents(kind, adult, search_key, id)"),
+        ("canonical_category_contents", "canonical_assignments(category_id, canonical_id)"),
+    ];
+    let first_pass = connection.query_row("SELECT has_index FROM aggregation_jobs WHERE id=1", [], |row| row.get::<_, i64>(0)).unwrap_or(0) == 0;
+    if first_pass {
+        for (name, _) in PRESENTATION_INDEXES {
+            connection.execute_batch(&format!("DROP INDEX IF EXISTS {name}")).map_err(sql_error)?;
+        }
+    }
     let mut cursor = String::new();
     let mut totals: Map<String, Value> = Map::new();
     let count = |result: &Object, name: &str| result.get(name).and_then(Value::as_u64).unwrap_or_default();
     loop {
         // As the app does: the page is read outside the transaction, which a page left unchanged skips.
+        let prepare_at = Instant::now();
         let prepared: Object = serde_json::from_str(&prepare_batch(&connection, &mut pass, &cursor)?).map_err(input_error)?;
+        if frames_probe {
+            *stage_totals.entry("prepareWall".into()).or_insert(0.0) += prepare_at.elapsed().as_secs_f64() * 1000.0;
+        }
         if count(&prepared, "rows") == 0 {
             break;
         }
@@ -1999,7 +2027,11 @@ pub fn aggregate_database_file(path: &str, options: &str) -> Result<String, Data
             continue;
         }
         connection.execute_batch("BEGIN IMMEDIATE; UPDATE aggregation_bulk SET active=1 WHERE id=1").map_err(sql_error)?;
+        let batch_at = Instant::now();
         let result = aggregate_batch(&connection, &mut pass, &cursor, epoch);
+        if frames_probe {
+            *stage_totals.entry("batchWall".into()).or_insert(0.0) += batch_at.elapsed().as_secs_f64() * 1000.0;
+        }
         let result: Object = match result {
             Ok(json) => serde_json::from_str(&json).map_err(input_error)?,
             Err(error) => {
@@ -2015,15 +2047,40 @@ pub fn aggregate_database_file(path: &str, options: &str) -> Result<String, Data
         if pass.any_unavailable && !ids.is_empty() {
             execute_uncached(&connection, &format!("UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN({})", placeholders(ids.len())), &ids)?;
         }
+        let commit_at = Instant::now();
         connection.execute_batch("UPDATE aggregation_bulk SET active=0 WHERE id=1; COMMIT").map_err(sql_error)?;
+        if frames_probe {
+            *stage_totals.entry("commit".into()).or_insert(0.0) += commit_at.elapsed().as_secs_f64() * 1000.0;
+            for stages in [prepared.get("stages"), result.get("stages")].into_iter().flatten().filter_map(Value::as_object) {
+                for (name, value) in stages {
+                    *stage_totals.entry(name.clone()).or_insert(0.0) += value.as_f64().unwrap_or_default();
+                }
+            }
+            let checkpoint_at = Instant::now();
+            let frames: i64 = connection.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| row.get(1)).map_err(sql_error)?;
+            *stage_totals.entry("probeCheckpoint".into()).or_insert(0.0) += checkpoint_at.elapsed().as_secs_f64() * 1000.0;
+            frames_total += frames;
+            commits += 1;
+        }
         for name in ["processed", "unchanged", "created", "merged", "proposed", "unresolved"] {
             let total = totals.get(name).and_then(Value::as_u64).unwrap_or_default() + count(&result, name);
             totals.insert(name.into(), Value::from(total));
         }
         cursor = result.get("lastPageKey").and_then(Value::as_str).unwrap_or_default().to_string();
     }
+    let final_at = Instant::now();
+    if first_pass {
+        for (name, columns) in PRESENTATION_INDEXES {
+            connection.execute_batch(&format!("CREATE INDEX IF NOT EXISTS {name} ON {columns}")).map_err(sql_error)?;
+        }
+    }
     connection
         .execute_batch("UPDATE aggregation_sources SET available=CASE WHEN EXISTS(SELECT 1 FROM canonical_contents ep JOIN aggregation_sources original ON original.canonical_id=ep.id WHERE ep.parent_id=aggregation_sources.canonical_id AND original.playlist_id=aggregation_sources.playlist_id AND original.legacy_kind='episode' AND original.available=1) THEN 1 ELSE 0 END WHERE origin_kind='materialized-series'")
         .map_err(sql_error)?;
+    if frames_probe {
+        stage_totals.insert("finalUpdate".into(), final_at.elapsed().as_secs_f64() * 1000.0);
+        eprintln!("{commits} commits, {frames_total} pages written, {} per commit", frames_total / commits.max(1));
+        eprintln!("{}", stage_totals.iter().map(|(name, ms)| format!("{name} {:.0}", ms)).collect::<Vec<_>>().join(", "));
+    }
     Ok(js::stringify(&Value::Object(totals)))
 }

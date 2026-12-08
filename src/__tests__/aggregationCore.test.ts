@@ -76,6 +76,25 @@ describe('the classification pass of the core', () => {
     db.close();
   });
 
+  it('builds the indexes only the screens read once, at the end of the first pass', async () => {
+    const indexes = (db: ReturnType<typeof openSqlite>) => (db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name IN('canonical_kind_recent','canonical_kind_adult','canonical_category_contents') ORDER BY name").all() as { name: string }[]).map(row => row.name);
+    let during: string[] = [];
+    const { db, rebuild } = setup({
+      '': batch({ rows: 1, lastPageKey: '1:a' }),
+      '1:a': batch({ rows: 0 }),
+    }, { '': batch({ rows: 1, lastPageKey: '1:a', processed: 1 }) }, written => { during = indexes(written); });
+    const all = ['canonical_category_contents', 'canonical_kind_adult', 'canonical_kind_recent'];
+    expect(indexes(db)).toEqual(all);
+    await rebuild();
+    expect(during).toEqual([]);
+    expect(indexes(db)).toEqual(all);
+    // Later passes write with the screens reading: the indexes stay.
+    db.exec('UPDATE aggregation_clock SET value=value+1');
+    await rebuild();
+    expect(during).toEqual(all);
+    db.close();
+  });
+
   it('gives up when the catalog changes between the read and the write', async () => {
     const { db, calls, rebuild } = setup({ '': batch({ rows: 1, lastPageKey: '0:a' }) }, {}, () => undefined);
     const prepare = (mockWriter as { aggregation: { prepare(cursor: string): Promise<string> } }).aggregation.prepare;

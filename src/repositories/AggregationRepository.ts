@@ -175,6 +175,16 @@ function batchWriter(db: DB) {
     },
   };
 }
+/**
+ * Indexes only the catalog's screens read (`migrations.ts`), on rows every batch writes at random places:
+ * a third of the pages each batch wrote. Until the first pass is over the screens read the provider's rows
+ * (`ready()`), so that pass builds them once, at its end, in about a second.
+ */
+const PRESENTATION_INDEXES = [
+  ['canonical_kind_recent', 'canonical_contents(kind, adult, release_year DESC, updated_at DESC, search_key, id)'],
+  ['canonical_kind_adult', 'canonical_contents(kind, adult, search_key, id)'],
+  ['canonical_category_contents', 'canonical_assignments(category_id, canonical_id)'],
+] as const;
 /** What `prepareAggregation` and `aggregateBatch` of the core report (`core/src/aggregate.rs`). */
 type CoreBatch = { rows: number; lastPageKey: string; skipped: boolean; processed: number; unchanged: number; created: number; merged: number;
   proposed: number; unresolved: number; channels: boolean; channelsChanged: boolean; sourceIds: string[]; searchIds: string[]; stages: Record<string, number> };
@@ -811,12 +821,14 @@ export class AggregationRepository {
   }
   private async rebuildBatches(db: DB, writer: ReturnType<typeof batchWriter>) {
     const current = `${aggregationRules.version}:${CHANNEL_DIRECTORY_VERSION}:${await revision(db)}`;
-    const job = await db.getFirstAsync<{ revision: string; status: string; cursor: string }>('SELECT * FROM aggregation_jobs WHERE id=1');
+    const job = await db.getFirstAsync<{ revision: string; status: string; cursor: string; has_index?: number }>('SELECT * FROM aggregation_jobs WHERE id=1');
     if (current === lastRevision && job?.status === 'ready') return lastMetrics;
     if (job?.revision === current && job.status === 'ready') { lastRevision = current; return { ...lastMetrics, complete: true }; }
     const metrics = emptyMetrics(), started = Date.now(), preferredLanguage = getAppLanguage();
     const legacyCorrections = liveCatalogPreferences.read();
     let cursor = job?.revision === current && job.status === 'running' ? job.cursor : '';
+    const firstPass = !job?.has_index;
+    if (firstPass) for (const [name] of PRESENTATION_INDEXES) await db.execAsync(`DROP INDEX IF EXISTS ${name}`);
     for (const category of aggregationRules.categories) await db.runAsync(`INSERT INTO canonical_categories(id,label_fr,label_en,axis,hidden) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, category.id, category.fr, category.en, category.axis, category.axis === 'system' ? 1 : 0);
     await db.runAsync(`UPDATE aggregation_jobs SET revision=?,cursor=?,status='running' WHERE id=1`, current, cursor);
     let expectedRevision = await revision(db);
@@ -1171,6 +1183,7 @@ export class AggregationRepository {
     if (await revision(db) !== expectedRevision) throw new Error('Catalog changed during aggregation');
     // Derived parents only remain available while at least one original episode remains.
     await db.runAsync(`UPDATE aggregation_sources SET available=CASE WHEN EXISTS(SELECT 1 FROM canonical_contents ep JOIN aggregation_sources original ON original.canonical_id=ep.id WHERE ep.parent_id=aggregation_sources.canonical_id AND original.playlist_id=aggregation_sources.playlist_id AND original.legacy_kind='episode' AND original.available=1) THEN 1 ELSE 0 END WHERE origin_kind='materialized-series'`);
+    if (firstPass) for (const [name, columns] of PRESENTATION_INDEXES) await db.execAsync(`CREATE INDEX IF NOT EXISTS ${name} ON ${columns}`);
     const finishedRevision = `${aggregationRules.version}:${CHANNEL_DIRECTORY_VERSION}:${expectedRevision}`;
     await db.runAsync(`UPDATE aggregation_jobs SET revision=?,cursor='',status='ready',has_index=1 WHERE id=1`, finishedRevision);
     metrics.elapsedMs = Date.now() - started; metrics.complete = true;

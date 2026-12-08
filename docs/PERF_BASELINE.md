@@ -789,3 +789,19 @@ Sur Android, `rebuildBatches` confie chaque page au cœur (`core/src/aggregate.r
 | Tas JavaScript, fin du classement | 232 Mo | 148 Mo |
 
 La lecture des pages et la normalisation ne tournent plus en parallèle des écritures : le cœur n'a qu'un fil par connexion. Restent au-dessus du critère (60 s) : la validation des transactions, la lecture des pages et la préparation des entrées.
+
+### Index des écrans construits à la fin du premier classement (2026-12-08)
+
+**Mesure sur PC** (passe 1 de la vraie source, `NEXUS_FRAMES=1 cargo run --release --example aggregate_pass`, bases gardées par `NEXUS_KEEP_PASSES`) : chaque transaction écrivait 3 438 pages (14 Mo), soit 856 000 pages pour la passe (3,5 Go dans le journal), et la copie du journal dans la base prenait 28,6 s sur 85 s. Chaque ligne écrite touche une douzaine d'arbres d'index à des endroits aléatoires.
+
+Trois de ces index ne servent qu'aux écrans du catalogue (`canonical_kind_recent`, `canonical_kind_adult`, `canonical_category_contents`). Tant que le premier classement n'est pas fini, les écrans lisent les lignes du fournisseur (`ready()`). Ce classement les supprime donc au début et les construit à la fin, en 1,1 s. Sur PC : 2 270 pages par transaction au lieu de 3 438, passe en 67,5 s au lieu de 85 s ; le chemin TypeScript passe de 108 à 79 s.
+
+Des lots de 4 096 sources au lieu de 1 024 réduiraient aussi les pages écrites (−37 %), mais une transaction bloquerait les autres écritures quatre fois plus longtemps : écarté.
+
+| Premier import, vraie source (émulateur, une mesure) | Boucle complète | + index différés |
+|---|---|---|
+| Validation des transactions | 45,1 s | 40,2 s |
+| Écriture des titres, sources et genres | 25,4 s | 20,1 s |
+| **Classement complet** | **210,9 s** | **187,8 s** |
+
+Une première mesure s'est arrêtée au téléchargement des films (aucune erreur dans les journaux, le faux serveur avait bien reçu la demande) ; la suivante s'est déroulée normalement. Non expliqué à ce jour.
