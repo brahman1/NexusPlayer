@@ -1,0 +1,17 @@
+# Generates the React Native module from the Rust core (../../core).
+# Build: npx ubrn build android --and-generate --config ubrn.config.yaml
+rust:
+  directory: ../../core
+  manifestPath: Cargo.toml
+bindings:
+  cpp: cpp/generated
+  ts: src/generated
+android:
+  directory: ./android
+  targets:
+    - arm64-v8a
+    - armeabi-v7a
+    - x86
+    - x86_64
+  apiLevel: 24
+  useSharedLibrary: false

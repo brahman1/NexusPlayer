@@ -21,6 +21,7 @@ import { onGuideNetwork } from '../services/guideNetwork';
 import { watchBackgroundWork } from '../services/backgroundWork';
 import { checkXtreamSubscriptions } from '../services/xtreamImportService';
 import { vodEnrichment } from '../services/vodEnrichment';
+import { checkNativeCore } from '../services/nativeCore';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -77,6 +78,8 @@ export function AppBootstrap({ children }: PropsWithChildren) {
     const stopBackgroundWork = watchBackgroundWork();
     // The heap in logcat when it moves by 16 MB: what an import or a long session leaves behind.
     const stopMemory = watchMemory();
+    // The Rust core, loaded after the first screen: `perf:app:core` in logcat.
+    checkNativeCore();
     const appStateSubscription: NativeEventSubscription = AppState.addEventListener(
       'change',
       (nextState) => {

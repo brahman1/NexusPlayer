@@ -10,6 +10,7 @@
     "@expo/vector-icons": "^15.0.2",
     "@react-native-community/netinfo": "12.0.1",
     "@react-native-community/slider": "5.2.0",
+    "@ubjs/core": "0.31.0-8",
     "decode-uri-component": "file:vendor/decode-uri-component-0.5.1-nexus-cjs.1.tgz",
     "expo": "~57.0.31",
     "expo-constants": "~57.0.22",
@@ -29,6 +30,7 @@
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.4",
     "expo-video": "~57.0.5",
+    "nexus-core": "file:./modules/nexus-core",
     "pako": "^3.0.2",
     "react": "19.2.3",
     "react-native": "npm:react-native-tvos@^0.86.3-0",
@@ -58,7 +60,8 @@
     "jest-expo": "^57.0.6",
     "react-dom": "19.2.3",
     "test-renderer": "1.2.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "uniffi-bindgen-react-native": "0.31.0-8"
   },
   "scripts": {
     "start": "expo start --dev-client",
@@ -82,7 +85,9 @@
     "bench:import": "node scripts/bench-import.cjs",
     "bench:gate": "node scripts/bench-import.cjs 0.25 --max-calls 8000 --max-refresh-calls 300 --max-db-mb 345",
     "verify:aggregation": "node scripts/verify-aggregation-equivalence.cjs",
-    "validate": "npm run typecheck && npm run lint && npm test && npm run bench:gate",
+    "test:core": "cargo test --manifest-path core/Cargo.toml --locked",
+    "core:android": "cd modules/nexus-core && ubrn build android --and-generate --config ubrn.config.yaml --release",
+    "validate": "npm run typecheck && npm run lint && npm test && npm run test:core && npm run bench:gate",
     "doctor": "npx expo-doctor"
   },
   "expo": {

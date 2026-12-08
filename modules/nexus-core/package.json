@@ -1,0 +1,30 @@
+{
+  "name": "nexus-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NexusPlayer Rust core (../../core) exposed to React Native through uniffi-bindgen-react-native",
+  "main": "src/index.tsx",
+  "react-native": "src/index.tsx",
+  "types": "src/index.tsx",
+  "repository": {
+    "url": "https://nexusplayer.invalid/core"
+  },
+  "license": "UNLICENSED",
+  "scripts": {
+    "ubrn:android": "ubrn build android --and-generate --config ubrn.config.yaml --release"
+  },
+  "codegenConfig": {
+    "name": "NexusCoreSpec",
+    "type": "modules",
+    "jsSrcsDir": "src",
+    "android": {
+      "javaPackageName": "com.nexusplayer.core"
+    }
+  },
+  "peerDependencies": {
+    "@ubjs/core": "0.31.0-8",
+    "react": "*",
+    "react-native": "*",
+    "uniffi-bindgen-react-native": "0.31.0-8"
+  }
+}

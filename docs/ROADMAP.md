@@ -247,7 +247,7 @@ Plan adopté le 7 décembre 2026, après un test sur une vraie source Xtream
 
 | Étape | Contenu | Fin d'étape (émulateur TV, vraie source) | Taille |
 |---|---|---|---|
-| R0 — Fondations | Outils Rust sur le PC (rustup, chaîne GNU, cibles Android, cargo-ndk). Crate `core/` (`nexus-core`) et module React Native généré, intégré à Expo par un plugin. Premier appel Rust depuis l'app. Compilation WebAssembly d'essai. Tests Rust dans `npm run validate`. | un appel Rust mesuré dans l'app | Moyen |
+| ~~R0 — Fondations~~ ✅ 8 déc. 2026 | Outils Rust sur le PC (rustup, chaîne GNU, cibles Android, cargo-ndk, WinLibs). Crate `core/` (`nexus-core`) et module React Native `modules/nexus-core` généré par ubrn ; l'autolinking d'Expo suffit, sans plugin. Premier appel Rust depuis l'app. Compilation WebAssembly d'essai. Tests Rust dans `npm run validate` et la CI. Voir `docs/RUST_CORE.md`. | fait : `perf:app:core 2ms` sur l'émulateur TV (chargement du module et premier appel) | Moyen |
 | R1 — La base au cœur | Adaptateur SQLite fourni par le cœur (une connexion d'écriture, des connexions de lecture, WAL). Retrait d'expo-sqlite. Même fichier, même schéma, migrations conservées. | tous les tests passent ; démarrage et écrans aussi rapides qu'avant | Moyen |
 | R2 — Import et actualisation | Téléchargement et lecture en flux des listes Xtream et M3U dans le cœur, écritures en lot, bascule d'un coup, actualisation par différence. | catalogue enregistré en 60 s ou moins, hors réseau ; tas JavaScript sous 150 Mo pendant l'import | Gros |
 | R3 — Classement | Normalisation, règles, annuaire des chaînes, identification, doublons et écritures, sur plusieurs cœurs. D'abord exécuté en parallèle de la version TypeScript, jusqu'à un résultat identique (`verify:aggregation`, vraie source). Une écriture d'import ne relance plus tout le classement. | classement en 60 s ou moins | Gros |
@@ -268,7 +268,7 @@ Plan adopté le 7 décembre 2026, après un test sur une vraie source Xtream
 **Remplacé par ce plan :** op-sqlite (P1) est remplacé par R1. Le catalogue allégé et le classement des seuls changements (P1, P2) sont intégrés à R2–R4. P4 devient R0–R5. L'ancien ordre A–I s'arrête là : A, B et la partie Chromecast de G sont faits.
 
 **À ton accord le moment venu :**
-- **R0 :** télécharger et installer les outils Rust (environ 1 à 2 Go). Sous Windows, la chaîne GNU évite les outils de compilation de Visual Studio.
+- ~~**R0 :** outils Rust~~ : installés le 8 décembre 2026. La chaîne GNU de Rust demande un vrai MinGW-w64 : WinLibs GCC (variante msvcrt) a été ajouté, plutôt que les outils de Visual Studio.
 - **A :** un Mac et un compte Apple.
 
 ### Stores

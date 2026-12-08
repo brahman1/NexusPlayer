@@ -56,3 +56,10 @@ __pycache__/
 /ios
 /android
 modules/*/android/build/
+
+# Rust core: build output, and the native libraries ubrn copies into the module
+core/target/
+modules/nexus-core/android/src/main/jniLibs/
+modules/nexus-core/android/build/
+modules/nexus-core/android/.cxx/
+modules/nexus-core/android/.gradle/

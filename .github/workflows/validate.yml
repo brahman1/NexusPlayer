@@ -19,6 +19,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test -- --cacheDirectory .tmp-tests/jest-ci
+      # The Rust core: its tests, and the WebAssembly build that Samsung and LG will run.
+      - run: npm run test:core
+      - run: rustup target add wasm32-unknown-unknown && cargo build --manifest-path core/Cargo.toml --locked --release --target wasm32-unknown-unknown
       - run: node scripts/verify-catalog.cjs
       - run: node scripts/verify-live-catalog.cjs 22500
       - run: node scripts/verify-release-config.cjs
