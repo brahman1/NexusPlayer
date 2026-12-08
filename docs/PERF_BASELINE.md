@@ -804,4 +804,6 @@ Des lots de 4 096 sources au lieu de 1 024 réduiraient aussi les pages écrites
 | Écriture des titres, sources et genres | 25,4 s | 20,1 s |
 | **Classement complet** | **210,9 s** | **187,8 s** |
 
+**Essai écarté : pages lues dans l'ordre physique des lignes.** Lues par `id`, les lignes des films et leurs données brutes sont dans un ordre physique aléatoire (70 % de retours en arrière). Lues par `rowid`, elles deviennent séquentielles : lecture des pages 37 → 19,6 s sur l'émulateur. Mais les sources et les titres arrivent alors dans le désordre de leurs identifiants, et chaque transaction écrit un tiers de pages de plus : validation 40 → 49,5 s, écritures 20 → 28 s, classement 193,1 s au lieu de 187,8 s. Sur l'appareil, ce sont les pages écrites qui comptent.
+
 Une première mesure s'est arrêtée au téléchargement des films (aucune erreur dans les journaux, le faux serveur avait bien reçu la demande) ; la suivante s'est déroulée normalement. Non expliqué à ce jour.

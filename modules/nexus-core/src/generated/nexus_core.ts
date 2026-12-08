@@ -1628,8 +1628,8 @@ export interface DatabaseLike {
     
 /**
  * One batch of the pass started on this connection, inside the transaction the app opened: the page
- * after `cursor` (the one `prepare_aggregation` read, else read now) is normalized and written. `epoch` is the app's count of copies preferred by hand.
- * Returns what the batch did, as JSON.
+ * after `cursor` (the one `prepare_aggregation` read, else read now) is normalized and written. `epoch`
+ * is the app's count of copies preferred by hand. Returns what the batch did, as JSON.
  */
     aggregateBatch(cursor: string, epoch: number, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<string>;
 /**
@@ -1719,8 +1719,8 @@ private constructor(pointer: UniffiHandle) {
     
 /**
  * One batch of the pass started on this connection, inside the transaction the app opened: the page
- * after `cursor` (the one `prepare_aggregation` read, else read now) is normalized and written. `epoch` is the app's count of copies preferred by hand.
- * Returns what the batch did, as JSON.
+ * after `cursor` (the one `prepare_aggregation` read, else read now) is normalized and written. `epoch`
+ * is the app's count of copies preferred by hand. Returns what the batch did, as JSON.
  */
     async aggregateBatch(cursor: string, epoch: number, asyncOpts_?: { signal: AbortSignal }): Promise<string> /*throws*/ {
     const __stack = uniffiIsDebug ? new Error().stack : undefined;
@@ -2353,7 +2353,7 @@ function uniffiEnsureInitialized() {
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_func_open_database() !== 43022) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_func_open_database");
     }
-    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_aggregate_batch() !== 46016) {
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_aggregate_batch() !== 36906) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_aggregate_batch");
     }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_close() !== 46829) {
