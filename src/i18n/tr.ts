@@ -961,6 +961,14 @@ const tr: Record<string, string> = {
   "This Xtream source cannot be refreshed.": "Bu Xtream kaynağı yenilenemiyor.",
   "Unable to sync Xtream. The latest valid catalog was kept.": "Xtream senkronize edilemedi. Son geçerli katalog korundu.",
   "The local database uses a newer version ({0}) than the application ({1}).": "Yerel veritabanı, uygulamadan ({1}) daha yeni bir sürüm ({0}) kullanıyor.",
+  "Cast to a TV": "TV'ye yayınla",
+  "Playing on {0}": "{0} cihazında oynatılıyor",
+  "Connecting to the TV…": "TV'ye bağlanılıyor…",
+  "The TV cannot play this video format. Watch it on this device.": "TV bu video biçimini oynatamıyor. Bu cihazda izleyin.",
+  "The TV cannot play this video: your provider may not allow casting.": "TV bu videoyu oynatamıyor: sağlayıcınız yayına izin vermiyor olabilir.",
+  "Back 10 seconds": "10 saniye geri",
+  "Forward 30 seconds": "30 saniye ileri",
+  "Watch on this device": "Bu cihazda izle",
 };
 
 export default tr;

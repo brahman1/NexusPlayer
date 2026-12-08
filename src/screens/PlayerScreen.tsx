@@ -1,4 +1,7 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { CastStage } from '../components/CastStage';
+import { castHeaderRight } from '../components/CastHeaderButton';
+import { useCastSession } from '../platform/cast';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Platform, StyleSheet, View } from 'react-native';
@@ -101,6 +104,7 @@ export function PlayerScreen() {
   // Every version failed: why, once the provider was asked (null meanwhile), for this version.
   const [gaveUp, setGaveUp] = useState<{ channel: string; problem: PlaybackProblem | null } | null>(null);
   const [paused, setPaused] = useState(false);
+  const castSession = useCastSession();
   const [muted, setMuted] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
   const [favoriteOverrides, setFavoriteOverrides] = useState<Map<string, boolean>>(() => new Map());
@@ -427,7 +431,7 @@ export function PlayerScreen() {
     <LiveWatchLayout displayTitle={currentStation?.name} channel={{ ...channel, isFavorite: currentStation?.isFavorite ?? channel.isFavorite }} fullscreen={fullscreen} paused={paused} muted={muted} switching={switching} error={error} playbackProblem={playbackProblem}
       programmes={epg.id === channel.id ? epg.items : []} related={relatedState.id === channel.id ? relatedState.items : []}
       onBack={goBack} onFullscreen={() => { setShowVersions(false); setFullscreen((value) => !value); }} onPause={togglePause} onMute={() => setMuted((value) => !value)} onFavorite={() => void toggleFavorite()} onVersions={() => setShowVersions(true)} onRelated={playRelated} onPrevious={() => zap(-1)} onNext={() => zap(1)}
-      behindLive={behindLive} onLive={goLive} onZap={zap} onChannels={zapStations.length > 1 ? () => setPanelOpen(true) : undefined} onRecall={trail.previous ? recall : undefined} onDigit={typeDigit} chromeSuppressed={panelOpen}
+      headerAccessory={castHeaderRight?.()} behindLive={behindLive} onLive={goLive} onZap={zap} onChannels={zapStations.length > 1 ? () => setPanelOpen(true) : undefined} onRecall={trail.previous ? recall : undefined} onDigit={typeDigit} chromeSuppressed={panelOpen}
       overlay={<>
         {failover && <CopyNotice text={failover} />}
         {tuner.exhausted && gaveUp?.channel === channel.id && <LiveFailurePanel problem={gaveUp.problem} onRetry={retryManually} onNext={zapStations.length > 1 ? () => zap(1) : undefined} onBack={goBack} />}
@@ -437,7 +441,9 @@ export function PlayerScreen() {
           {panelOpen && currentStation && <LiveChannelPanel currentId={currentStation.id} numbers={zapNumbers} onPlay={pickFromPanel} stations={zapStations} title={panelTitle} />}
         </>}
       </>}>
-      {tuner.engine === 'native' ? <NativeLiveSurface key={`native:${channel.id}:${tuner.generation}`} {...surfaceProps} /> : <VlcLiveSurface key={`vlc:${channel.id}:${tuner.generation}`} {...surfaceProps} />}
+      {/* On a Chromecast, the channel plays there; zapping here changes the channel on the TV. */}
+      {castSession ? <CastStage media={{ uri: channel.streamUrl, title: currentStation?.name ?? channel.name, posterUrl: channel.logoUrl, live: true }} />
+        : tuner.engine === 'native' ? <NativeLiveSurface key={`native:${channel.id}:${tuner.generation}`} {...surfaceProps} /> : <VlcLiveSurface key={`vlc:${channel.id}:${tuner.generation}`} {...surfaceProps} />}
     </LiveWatchLayout>
     {showVersions && currentStation && <LiveStationSheet station={currentStation} preferredLanguages={preferences.getPreferredLanguages()} qualityMode={connection.mode} onClose={() => setShowVersions(false)} onPlay={playVersion} onFavorite={toggleFavorite} trackOptions={<><PictureFitPanel value={pictureFit} onChange={choosePictureFit} /><PlaybackTrackPanel options={trackOptions} /></>} />}
   </>;

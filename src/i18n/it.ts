@@ -961,6 +961,14 @@ const italian: Record<string, string> = {
   "This Xtream source cannot be refreshed.": "Questa sorgente Xtream non può essere aggiornata.",
   "Unable to sync Xtream. The latest valid catalog was kept.": "Impossibile sincronizzare Xtream. È stato mantenuto l’ultimo catalogo valido.",
   "The local database uses a newer version ({0}) than the application ({1}).": "Il database locale usa una versione più recente ({0}) dell’app ({1}).",
+  "Cast to a TV": "Trasmetti a una TV",
+  "Playing on {0}": "In riproduzione su {0}",
+  "Connecting to the TV…": "Connessione alla TV…",
+  "The TV cannot play this video format. Watch it on this device.": "La TV non può riprodurre questo formato video. Guardalo su questo dispositivo.",
+  "The TV cannot play this video: your provider may not allow casting.": "La TV non può riprodurre questo video: il provider potrebbe non consentire la trasmissione.",
+  "Back 10 seconds": "Indietro di 10 secondi",
+  "Forward 30 seconds": "Avanti di 30 secondi",
+  "Watch on this device": "Guarda su questo dispositivo",
 };
 
 export default italian;

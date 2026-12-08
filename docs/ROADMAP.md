@@ -200,7 +200,7 @@ Plan adopté le 7 décembre 2026, après un test sur une vraie source Xtream
 
 **P3 — Téléphones Android et diffusion**
 - Import en arrière-plan (WorkManager et service au premier plan).
-- Chromecast.
+- Chromecast : fait sur téléphone et tablette (bouton Cast dans les lecteurs, récepteur par défaut de Google, direct en HLS, reprise de la position dans les deux sens). Reste à essayer sur un vrai Chromecast ; certains fournisseurs bloquent la lecture hors de l'app (CORS), et les MKV dépendent du modèle.
 - Guide en Wi-Fi uniquement par défaut, sur 48 h.
 - Ergonomie au doigt et tailles d'écran communes.
 - Tests sur émulateur téléphone.
@@ -274,7 +274,8 @@ Plus d'achat d'appareil : décidé le 7 décembre 2026.
 - [ ] Import et export des réglages
 - [ ] Diagnostic de source avec données sensibles masquées
 - [ ] Synchronisation multi-appareil sans serveur
-- [ ] Diffusion Chromecast (P3) et AirPlay (P5)
+- [x] Diffusion Chromecast (P3), à essayer sur un vrai Chromecast
+- [ ] AirPlay (P5)
 
 ### Différenciation NexusPlayer
 

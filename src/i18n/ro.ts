@@ -961,6 +961,14 @@ const ro: Record<string, string> = {
   "This Xtream source cannot be refreshed.": "Această sursă Xtream nu poate fi reîmprospătată.",
   "Unable to sync Xtream. The latest valid catalog was kept.": "Sincronizarea Xtream a eșuat. Ultimul catalog valid a fost păstrat.",
   "The local database uses a newer version ({0}) than the application ({1}).": "Baza de date locală folosește o versiune ({0}) mai nouă decât aplicația ({1}).",
+  "Cast to a TV": "Proiectează pe un televizor",
+  "Playing on {0}": "Se redă pe {0}",
+  "Connecting to the TV…": "Se conectează la televizor…",
+  "The TV cannot play this video format. Watch it on this device.": "Televizorul nu poate reda acest format video. Urmărește-l pe acest dispozitiv.",
+  "The TV cannot play this video: your provider may not allow casting.": "Televizorul nu poate reda acest videoclip: este posibil ca furnizorul să nu permită proiectarea.",
+  "Back 10 seconds": "Înapoi 10 secunde",
+  "Forward 30 seconds": "Înainte 30 de secunde",
+  "Watch on this device": "Urmărește pe acest dispozitiv",
 };
 
 export default ro;

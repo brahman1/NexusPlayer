@@ -10,13 +10,45 @@ import { NativeTrackedVideoPlayer } from './NativeTrackedVideoPlayer';
 import { TrackedVideoPlayer, type TrackedVideoPlayerProps } from './TrackedVideoPlayer';
 import { translate } from '../i18n';
 import { ActionButton } from './NexusUI';
+import { CastStage } from './CastStage';
+import { useCastSession } from '../platform/cast';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 const NATIVE_STARTUP_TIMEOUT_MS = 10_000;
 const VLC_STARTUP_TIMEOUT_MS = 25_000;
 
-export function AdaptiveVideoPlayer(props: TrackedVideoPlayerProps) {
+export type AdaptiveVideoPlayerProps = TrackedVideoPlayerProps & {
+  /** What a Chromecast shows while it plays the video: the poster and a line under the title. */
+  castArtwork?: { posterUrl?: string | null; subtitle?: string };
+};
+
+/**
+ * The video, here or on a Chromecast: while a Cast session runs, the TV plays it from where it stood
+ * and this screen holds its remote; once the session ends, it carries on here from where the TV stopped.
+ */
+export function AdaptiveVideoPlayer({ castArtwork, ...props }: AdaptiveVideoPlayerProps) {
+  const session = useCastSession();
+  const { onProgress } = props;
+  const position = useRef(props.resumeSeconds);
+  const [handBack, setHandBack] = useState<{ at: number; count: number } | null>(null);
+  const track = useCallback((seconds: number, duration?: number) => { position.current = seconds; onProgress?.(seconds, duration); }, [onProgress]);
+  const leave = useCallback((seconds: number) => {
+    position.current = seconds;
+    setHandBack((current) => ({ at: seconds, count: (current?.count ?? 0) + 1 }));
+  }, []);
+  if (session) {
+    return <CastStage
+      media={{ uri: props.uri, title: props.name, subtitle: castArtwork?.subtitle, posterUrl: castArtwork?.posterUrl, live: false }}
+      startSeconds={() => position.current}
+      progress={props.remember === false ? null : { mediaId: props.mediaId, mediaKind: props.mediaKind }}
+      onEnded={props.onEnded}
+      onLeave={leave} />;
+  }
+  return <LocalVideoPlayer key={handBack?.count ?? 0} {...props} resumeSeconds={handBack?.at ?? props.resumeSeconds} onProgress={track} />;
+}
+
+function LocalVideoPlayer(props: TrackedVideoPlayerProps) {
   const { onFatalError, onFullscreenChange } = props;
   const kind = props.mediaKind === 'movie' ? 'movie' : 'episode';
   const runtimePlatform = playbackRuntimePlatform();

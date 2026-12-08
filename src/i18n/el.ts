@@ -961,6 +961,14 @@ const el: Record<string, string> = {
   "This Xtream source cannot be refreshed.": "Αυτή η πηγή Xtream δεν μπορεί να ανανεωθεί.",
   "Unable to sync Xtream. The latest valid catalog was kept.": "Δεν ήταν δυνατός ο συγχρονισμός Xtream. Διατηρήθηκε ο τελευταίος έγκυρος κατάλογος.",
   "The local database uses a newer version ({0}) than the application ({1}).": "Η τοπική βάση δεδομένων χρησιμοποιεί νεότερη έκδοση ({0}) από την εφαρμογή ({1}).",
+  "Cast to a TV": "Μετάδοση σε τηλεόραση",
+  "Playing on {0}": "Αναπαραγωγή σε {0}",
+  "Connecting to the TV…": "Σύνδεση με την τηλεόραση…",
+  "The TV cannot play this video format. Watch it on this device.": "Η τηλεόραση δεν μπορεί να αναπαραγάγει αυτή τη μορφή βίντεο. Δείτε το σε αυτή τη συσκευή.",
+  "The TV cannot play this video: your provider may not allow casting.": "Η τηλεόραση δεν μπορεί να αναπαραγάγει αυτό το βίντεο: ο πάροχός σας ίσως δεν επιτρέπει τη μετάδοση.",
+  "Back 10 seconds": "Πίσω 10 δευτερόλεπτα",
+  "Forward 30 seconds": "Μπροστά 30 δευτερόλεπτα",
+  "Watch on this device": "Παρακολούθηση σε αυτή τη συσκευή",
 };
 
 export default el;

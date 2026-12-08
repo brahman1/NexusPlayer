@@ -961,6 +961,14 @@ const ar: Record<string, string> = {
   "This Xtream source cannot be refreshed.": "لا يمكن تحديث مصدر Xtream هذا.",
   "Unable to sync Xtream. The latest valid catalog was kept.": "تعذّرت مزامنة Xtream. احتُفظ بآخر كتالوج صالح.",
   "The local database uses a newer version ({0}) than the application ({1}).": "تستخدم قاعدة البيانات المحلية إصدارًا أحدث ({0}) من التطبيق ({1}).",
+  "Cast to a TV": "البث إلى التلفزيون",
+  "Playing on {0}": "يُعرض على {0}",
+  "Connecting to the TV…": "جارٍ الاتصال بالتلفزيون…",
+  "The TV cannot play this video format. Watch it on this device.": "لا يمكن للتلفزيون تشغيل صيغة هذا الفيديو. شاهده على هذا الجهاز.",
+  "The TV cannot play this video: your provider may not allow casting.": "لا يمكن للتلفزيون تشغيل هذا الفيديو: قد لا يسمح مزوّدك بالبث.",
+  "Back 10 seconds": "الرجوع 10 ثوانٍ",
+  "Forward 30 seconds": "التقدّم 30 ثانية",
+  "Watch on this device": "المشاهدة على هذا الجهاز",
 };
 
 export default ar;

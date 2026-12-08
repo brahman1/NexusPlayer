@@ -4,6 +4,7 @@ import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import { ActionButton } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
+import { castHeaderRight } from '../components/CastHeaderButton';
 import { AdaptiveVideoPlayer } from '../components/AdaptiveVideoPlayer';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
@@ -28,7 +29,7 @@ export function MoviePlayerScreen() {
   useEffect(() => playbackPresence.begin(), []);
   const { id } = useLocalSearchParams<{ id: string }>();
   const parentalBlocked=useCatalogPlaybackAccess('movie',id);
-  const [media, setMedia] = useState<{ id: string; name: string; resumeSeconds: number; uri: string } | null>(null);
+  const [media, setMedia] = useState<{ id: string; name: string; posterUrl: string | null; resumeSeconds: number; uri: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -51,7 +52,7 @@ export function MoviePlayerScreen() {
         if (!active) return;
         trace.mark('url-ready');
         setError(null);
-        setMedia({ id: movie.id, name: movie.name, resumeSeconds: progress?.positionSeconds ?? 0, uri });
+        setMedia({ id: movie.id, name: movie.name, posterUrl: movie.posterUrl, resumeSeconds: progress?.positionSeconds ?? 0, uri });
       })
       .catch((caught) => { if (active) setError(safeErrorMessage(caught)); });
     return () => { active = false; if (launchTrace.current === trace) launchTrace.current = null; };
@@ -72,8 +73,8 @@ export function MoviePlayerScreen() {
   const onFatalError = useCallback(() => { if (playing && media) void failover(playing, media.resumeSeconds); }, [failover, media, playing]);
   if(parentalBlocked)return <Screen><Text style={styles.error}>{tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.','Protected content. Unlock parental controls in Settings.')}</Text></Screen>;
   return <Screen fullscreen={fullscreen}>
-    <Stack.Screen options={{ headerShown: !fullscreen && !Platform.isTV, title: media?.name ?? tx('Film', 'Movie') }} />
-    {media?.id === id ? <AdaptiveVideoPlayer key={`${media.id}:${copies.copy?.generation ?? 0}`} mediaId={media.id} mediaKind="movie" name={media.name} onFatalError={onFatalError} onFullscreenChange={setFullscreen} onProgress={onProgress} onReady={onReady} resumeSeconds={copies.copy?.resumeSeconds ?? media.resumeSeconds} uri={copies.copy?.uri ?? media.uri} /> : error ? <View style={styles.failure}><Text style={styles.error}>{error}</Text><ActionButton label={tx('Réessayer', 'Try again')} onPress={() => { setError(null); setAttempt((value) => value + 1); }} /></View> : <ActivityIndicator color={colors.accentStrong} size="large" />}
+    <Stack.Screen options={{ headerShown: !fullscreen && !Platform.isTV, title: media?.name ?? tx('Film', 'Movie'), headerRight: castHeaderRight }} />
+    {media?.id === id ? <AdaptiveVideoPlayer key={`${media.id}:${copies.copy?.generation ?? 0}`} castArtwork={{ posterUrl: media.posterUrl }} mediaId={media.id} mediaKind="movie" name={media.name} onFatalError={onFatalError} onFullscreenChange={setFullscreen} onProgress={onProgress} onReady={onReady} resumeSeconds={copies.copy?.resumeSeconds ?? media.resumeSeconds} uri={copies.copy?.uri ?? media.uri} /> : error ? <View style={styles.failure}><Text style={styles.error}>{error}</Text><ActionButton label={tx('Réessayer', 'Try again')} onPress={() => { setError(null); setAttempt((value) => value + 1); }} /></View> : <ActivityIndicator color={colors.accentStrong} size="large" />}
     {copies.notice && <CopyNotice text={copies.notice} />}
   </Screen>;
 }

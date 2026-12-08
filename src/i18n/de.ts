@@ -961,6 +961,14 @@ const de: Record<string, string> = {
   "This Xtream source cannot be refreshed.": "Diese Xtream-Quelle kann nicht aktualisiert werden.",
   "Unable to sync Xtream. The latest valid catalog was kept.": "Xtream-Synchronisierung nicht möglich. Der letzte gültige Katalog wurde beibehalten.",
   "The local database uses a newer version ({0}) than the application ({1}).": "Die lokale Datenbank verwendet eine neuere Version ({0}) als die App ({1}).",
+  "Cast to a TV": "Auf einen Fernseher streamen",
+  "Playing on {0}": "Wird auf {0} abgespielt",
+  "Connecting to the TV…": "Verbindung zum Fernseher wird hergestellt…",
+  "The TV cannot play this video format. Watch it on this device.": "Der Fernseher kann dieses Videoformat nicht abspielen. Sehen Sie es sich auf diesem Gerät an.",
+  "The TV cannot play this video: your provider may not allow casting.": "Der Fernseher kann dieses Video nicht abspielen: Ihr Anbieter erlaubt das Streamen möglicherweise nicht.",
+  "Back 10 seconds": "10 Sekunden zurück",
+  "Forward 30 seconds": "30 Sekunden vor",
+  "Watch on this device": "Auf diesem Gerät ansehen",
 };
 
 export default de;

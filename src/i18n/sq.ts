@@ -961,6 +961,14 @@ const sq: Record<string, string> = {
   "This Xtream source cannot be refreshed.": "Ky burim Xtream nuk mund të rifreskohet.",
   "Unable to sync Xtream. The latest valid catalog was kept.": "Sinkronizimi Xtream nuk u krye. Katalogu i fundit i vlefshëm u ruajt.",
   "The local database uses a newer version ({0}) than the application ({1}).": "Baza lokale përdor një version më të ri ({0}) se aplikacioni ({1}).",
+  "Cast to a TV": "Transmeto në një televizor",
+  "Playing on {0}": "Po luhet në {0}",
+  "Connecting to the TV…": "Po lidhet me televizorin…",
+  "The TV cannot play this video format. Watch it on this device.": "Televizori nuk mund ta luajë këtë format videoje. Shikojeni në këtë pajisje.",
+  "The TV cannot play this video: your provider may not allow casting.": "Televizori nuk mund ta luajë këtë video: ofruesi juaj mund të mos e lejojë transmetimin.",
+  "Back 10 seconds": "10 sekonda prapa",
+  "Forward 30 seconds": "30 sekonda përpara",
+  "Watch on this device": "Shiko në këtë pajisje",
 };
 
 export default sq;

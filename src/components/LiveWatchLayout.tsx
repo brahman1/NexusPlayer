@@ -22,7 +22,7 @@ type Props = {
   displayTitle?: string;
   channel: Channel; programmes: EpgProgramme[]; related: LiveStation[]; fullscreen: boolean;
   paused: boolean; muted: boolean; switching: boolean; error: string | null; playbackProblem: boolean;
-  children: ReactNode; onBack: () => void; onFullscreen: () => void; onPause: () => void; onMute: () => void;
+  children: ReactNode; /** Beside the LIVE badge, outside full screen: the Cast button on phones. */ headerAccessory?: ReactNode; onBack: () => void; onFullscreen: () => void; onPause: () => void; onMute: () => void;
   onFavorite: () => void; onVersions: () => void; onRelated: (station: LiveStation) => void;
   onPrevious: () => void; onNext: () => void;
   /** Drawn over the picture, above the controls: the zap banner and the channel list. */
@@ -47,7 +47,7 @@ export function LiveWatchLayout(props: Props) {
   const facts = [channel.language ? localizedLanguageName(channel.language, language) : null, channel.country ? localizedCountryName(channel.country, language) : null, channel.quality?.toUpperCase()].filter(Boolean);
   return <Screen fullscreen={fullscreen}>
     <Stack.Screen options={{ headerShown: false, title }} /><StatusBar hidden={fullscreen} style="light" />
-    {!fullscreen && <View style={styles.header}><FocusableCard accessibilityRole="button" accessibilityLabel={tx('Retour au catalogue', 'Back to catalog')} onPress={props.onBack} style={styles.icon}><Ionicons name="chevron-back" color={colors.text} size={23} style={directionalIconStyle('chevron-back')} /></FocusableCard><Text style={styles.headerTitle}>{tx('Votre direct', 'Your live TV')}</Text><View style={styles.livePill}><View style={styles.dot} /><Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text></View></View>}
+    {!fullscreen && <View style={styles.header}><FocusableCard accessibilityRole="button" accessibilityLabel={tx('Retour au catalogue', 'Back to catalog')} onPress={props.onBack} style={styles.icon}><Ionicons name="chevron-back" color={colors.text} size={23} style={directionalIconStyle('chevron-back')} /></FocusableCard><Text style={styles.headerTitle}>{tx('Votre direct', 'Your live TV')}</Text><View style={styles.livePill}><View style={styles.dot} /><Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text></View>{props.headerAccessory}</View>}
     <View testID="live-watch-body" style={[styles.body, wide && styles.wideBody, fullscreen && styles.fullBody]}>
       <View style={[styles.watchColumn, (wide || fullscreen) && styles.wideWatch]}>
         <View testID="live-watch-stage" onLayout={(event) => setStageWidth(event.nativeEvent.layout.width)} style={[styles.stage, !fullscreen && { height: Math.min(stageWidth * 9 / 16, height * (wide ? 0.7 : 0.48)) }, fullscreen && styles.fullStage]}>

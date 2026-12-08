@@ -4,6 +4,7 @@ import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import { ActionButton } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
+import { castHeaderRight } from '../components/CastHeaderButton';
 import { AdaptiveVideoPlayer } from '../components/AdaptiveVideoPlayer';
 import { SQLiteChannelRepository } from '../repositories/SQLiteChannelRepository';
 import { aggregationRepository } from '../repositories/AggregationRepository';
@@ -43,7 +44,7 @@ export function ReplayPlayerScreen() {
   const name = title || tx('Replay', 'Replay');
   if (parentalBlocked) return <Screen><Text style={styles.error}>{tx('Contenu protégé. Déverrouillez le contrôle parental dans les réglages.', 'Protected content. Unlock parental controls in Settings.')}</Text></Screen>;
   return <Screen fullscreen={fullscreen}>
-    <Stack.Screen options={{ headerShown: !fullscreen && !Platform.isTV, title: name }} />
+    <Stack.Screen options={{ headerShown: !fullscreen && !Platform.isTV, title: name, headerRight: castHeaderRight }} />
     {uri ? <AdaptiveVideoPlayer key={`${uri}:${attempt}`} mediaId={`replay:${channelId}:${start}`} mediaKind="movie" name={name} onFullscreenChange={setFullscreen} remember={false} resumeSeconds={0} uri={uri} />
       : error ? <View style={styles.failure}><Text style={styles.error}>{error}</Text><ActionButton label={tx('Réessayer', 'Try again')} onPress={() => { setError(null); setAttempt((value) => value + 1); }} /></View>
         : <ActivityIndicator color={colors.accentStrong} size="large" />}

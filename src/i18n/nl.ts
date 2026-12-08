@@ -961,6 +961,14 @@ const nl: Record<string, string> = {
   "This Xtream source cannot be refreshed.": "Deze Xtream-bron kan niet worden vernieuwd.",
   "Unable to sync Xtream. The latest valid catalog was kept.": "Xtream synchroniseren is niet gelukt. De laatste geldige catalogus is behouden.",
   "The local database uses a newer version ({0}) than the application ({1}).": "De lokale database gebruikt een nieuwere versie ({0}) dan de applicatie ({1}).",
+  "Cast to a TV": "Casten naar een tv",
+  "Playing on {0}": "Speelt af op {0}",
+  "Connecting to the TV…": "Verbinden met de tv…",
+  "The TV cannot play this video format. Watch it on this device.": "De tv kan dit videoformaat niet afspelen. Bekijk het op dit apparaat.",
+  "The TV cannot play this video: your provider may not allow casting.": "De tv kan deze video niet afspelen: je provider staat casten misschien niet toe.",
+  "Back 10 seconds": "10 seconden terug",
+  "Forward 30 seconds": "30 seconden vooruit",
+  "Watch on this device": "Bekijken op dit apparaat",
 };
 
 export default nl;
