@@ -5,8 +5,23 @@ export type PerfArea = 'import' | 'app' | 'live' | 'vod' | 'guide' | 'detail' | 
 /** When the JavaScript bundle started: the origin of the app's startup marks. */
 export const appStartedAt = Date.now();
 
+type HermesStats = { js_heapSize?: number; js_allocatedBytes?: number; js_externalBytes?: number };
+const MB = 1024 * 1024;
+
+/**
+ * The JavaScript heap, in MB: reserved by Hermes (`heapMb`), holding objects, garbage included until the next
+ * collection (`liveMb`), and outside it (`externalMb`: strings and buffers held by native memory). Absent off Hermes.
+ */
+export function memoryCounts(): Record<string, number> | undefined {
+  const stats = (globalThis as { HermesInternal?: { getInstrumentedStats?: () => HermesStats } }).HermesInternal?.getInstrumentedStats?.();
+  if (!stats?.js_heapSize) return undefined;
+  return { heapMb: Math.round(stats.js_heapSize / MB), liveMb: Math.round((stats.js_allocatedBytes ?? 0) / MB), externalMb: Math.round((stats.js_externalBytes ?? 0) / MB) };
+}
+
 export function perfMark(name: string, startedAt: number, counts?: Record<string, number>, area: PerfArea = 'import') {
-  console.info(`perf:${area}:${name} ${Date.now() - startedAt}ms${counts ? ` ${JSON.stringify(counts)}` : ''}`);
+  // Import marks carry the heap: a large source is what fills a 1 to 2 GB box.
+  const all = area === 'import' ? { ...counts, ...memoryCounts() } : counts;
+  console.info(`perf:${area}:${name} ${Date.now() - startedAt}ms${all && Object.keys(all).length ? ` ${JSON.stringify(all)}` : ''}`);
 }
 
 const marked = new Set<string>();
@@ -15,4 +30,21 @@ export function startupMark(name: string) {
   if (marked.has(name)) return;
   marked.add(name);
   perfMark(name, appStartedAt, undefined, 'app');
+}
+
+/**
+ * `perf:app:memory` each time the heap grew or shrank by 16 MB or more since the last line, checked every 30 s:
+ * what the app keeps after an import, a guide or a long session. Returns the stop function.
+ */
+export function watchMemory(every = 30_000) {
+  let logged = 0;
+  const check = () => {
+    const counts = memoryCounts();
+    if (!counts || Math.abs(counts.heapMb! - logged) < 16) return;
+    logged = counts.heapMb!;
+    perfMark('memory', appStartedAt, counts, 'app');
+  };
+  check();
+  const timer = setInterval(check, every);
+  return () => clearInterval(timer);
 }

@@ -4,7 +4,7 @@ import { ActivityIndicator, AppState, type NativeEventSubscription, Platform, St
 import { Text } from './NexusText';
 
 import { runAutomaticSourceSync } from '../services/automaticSourceSync';
-import { startupMark } from '../services/perfMarkers';
+import { startupMark, watchMemory } from '../services/perfMarkers';
 import { getAppLanguage, initializeAppLanguage, useI18n } from '../i18n';
 import { applyLanguageDirection } from '../platform/direction';
 import { initializeDatabase } from '../storage/database';
@@ -75,6 +75,8 @@ export function AppBootstrap({ children }: PropsWithChildren) {
     const stopNetwork = onGuideNetwork(() => void syncXtreamGuides().catch(() => undefined));
     // An import or a classification goes on once the viewer leaves the app (Android: a notification says so).
     const stopBackgroundWork = watchBackgroundWork();
+    // The heap in logcat when it moves by 16 MB: what an import or a long session leaves behind.
+    const stopMemory = watchMemory();
     const appStateSubscription: NativeEventSubscription = AppState.addEventListener(
       'change',
       (nextState) => {
@@ -86,7 +88,7 @@ export function AppBootstrap({ children }: PropsWithChildren) {
         else if (nextState === 'background') catalogParental.lock();
       },
     );
-    return () => { unsubscribe(); stopNetwork(); stopBackgroundWork(); appStateSubscription.remove(); };
+    return () => { unsubscribe(); stopNetwork(); stopBackgroundWork(); stopMemory(); appStateSubscription.remove(); };
   }, [status]);
 
   const retry = async () => {
