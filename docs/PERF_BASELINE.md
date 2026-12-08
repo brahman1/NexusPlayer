@@ -605,3 +605,26 @@ La précédente mesure de référence donnait un classement de 245 s et une rech
 **Le banc est limité par la mémoire.** L'émulateur a 2 Go, comme un Fire TV Stick 4K Max. Après l'import, 1,7 Go sont occupés et 642 Mo sont en swap compressé. L'app pèse 512 Mo au repos (PSS), dont environ 350 Mo de tas JavaScript (275 Mo en mémoire, 73 Mo en swap). La base de 1,4 Go ne tient donc pas dans le cache, et le swap coûte du processeur. Une mesure isolée peut varier de 40 %.
 
 **Prochaine piste :** réduire ce que l'app garde en mémoire après l'import (objectif P2 : 250 Mo ou moins sur un Fire TV Stick Lite).
+
+### Listes Xtream décodées par lots (2026-12-08)
+
+**Mesure de la mémoire.** Les jalons `perf:import:*` portent maintenant la taille du tas JavaScript : `heapMb` (réservé par Hermes), `liveMb` (objets, déchets compris) et `externalMb`. `perf:app:memory` paraît dès que le tas bouge de 16 Mo. Sur l'émulateur TV de 2 Go, le tas montait à **432 Mo** pendant l'enregistrement des films, et ne redescendait qu'à 330 Mo même quand les objets vivants retombaient sous 100 Mo. Hermes rend peu de mémoire au système : c'est le pic qu'il faut baisser.
+
+**Correctif.** `readCatalogJson` reconstruisait chaque entrée de la liste caractère par caractère (`token += char`). Il saute maintenant d'un guillemet, d'un échappement ou d'une accolade au suivant avec une recherche native, puis décode ensemble toutes les entrées complètes d'un morceau de 64 Ko. Le résultat est identique à `JSON.parse`, quelle que soit la découpe du flux. Mêmes limites : 128 Ko par entrée, 250 000 entrées, 128 Mo.
+
+**PC, mode interprété** (`node --jitless`, proche de Hermes), liste des films de la vraie source (50 Mo, 132 625 entrées) : **6,0 s → 2,0 s**.
+
+**Émulateur TV, premier import** (une mesure chacun, même APK instrumenté) :
+
+| | Avant | Après |
+|---|---|---|
+| Chaînes téléchargées et décodées | 24 s | **7,6 s** |
+| Live regardable | 43 s | **23 s** |
+| Films enregistrés | 207 s | **116 s** |
+| Catalogue enregistré | 4 min 29 | **2 min 23** |
+| Pic du tas JavaScript | 432 Mo | **384 Mo** |
+| Tas à la fin de l'import | 328 Mo | **288 Mo** |
+| App au repos (PSS), dont swap | 532 Mo, dont 96 Mo | **480 Mo, dont 40 Mo** |
+| Recherche prête | 10 min 12 | 8 min 46 |
+
+**Effet de bord.** Les films arrivent maintenant pendant le classement du Live, qui tournait seul jusque-là. Le catalogue change en cours de passage, et ce passage n'aboutit pas. Le classement complet reprend donc toutes les sources : 282 s au lieu de 247 s. C'est la prochaine piste : ne pas lancer de classement tant que l'import écrit, ou lui faire garder ses pages déjà classées.

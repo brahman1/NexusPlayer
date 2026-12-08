@@ -1,6 +1,8 @@
 import { translate } from '../i18n';
 
 export const XTREAM_CATALOG_MAX_BYTES=128*1024*1024;
+const MAX_ENTRY=128*1024, MAX_ENTRIES=250_000;
+const STRING_MARKS=/[\\"]/g, STRUCTURE_MARKS=/["{}[\]]/g;
 /** Parse object arrays incrementally: never retain a second full JSON document. */
 export async function readCatalogJson(response:Response,maxBytes=XTREAM_CATALOG_MAX_BYTES,onProgress:()=>void=()=>{}):Promise<unknown[]> {
   const tooLarge=()=>new Error(translate('Ce catalogue Xtream dépasse la limite de 128 Mo. Le catalogue existant est conservé.','This Xtream catalog exceeds the 128 MB limit. The existing catalog is preserved.'));
@@ -11,23 +13,49 @@ export async function readCatalogJson(response:Response,maxBytes=XTREAM_CATALOG_
   const result:unknown[]=[];
   let sliceStarted=Date.now();
   const yieldIfNeeded=async()=>{if(Date.now()-sliceStarted>=8){await new Promise<void>(resolve=>setTimeout(resolve,0));sliceStarted=Date.now();}};
-  let bytes=0,state:'start'|'value'|'object'|'separator'|'end'='start',depth=0,quoted=false,escaped=false,token='',allowEnd=true;
+  type State='start'|'value'|'object'|'separator'|'end';
+  let bytes=0,state:State='start',depth=0,quoted=false,allowEnd=true;
+  // The unfinished entry at the end of the text read so far, and where its scan resumes (past an escape split
+  // between two pieces of text).
+  let carry='',resume=0;
+  const space=(code:number)=>code===32||code===10||code===13||code===9||(code>127&&/\s/.test(String.fromCharCode(code)));
+  // Inside an entry only quotes, escapes and brackets matter: the scan jumps from one to the next (a native
+  // search) instead of copying the entry character by character. Complete entries are parsed together.
   const consume=(text:string)=>{
-    for(const char of text){
+    const value=carry+text;
+    let itemStart=state==='object'?0:-1,batchStart=-1,batchEnd=-1,index=state==='object'?resume:0;
+    while(index<value.length){
       if(state==='object'){
-        token+=char;
-        if(token.length>128*1024)throw invalid();
-        if(quoted){if(escaped)escaped=false;else if(char==='\\')escaped=true;else if(char==='"')quoted=false;}
-        else if(char==='"')quoted=true;
-        else if(char==='{'||char==='[')depth++;
-        else if(char==='}'||char===']')depth--;
-        if(depth===0){const item:unknown=JSON.parse(token);if(!item||typeof item!=='object'||Array.isArray(item))throw invalid();result.push(item);if(result.length>250000)throw new Error(translate('Ce catalogue Xtream dépasse 250 000 entrées. Le catalogue existant est conservé.','This Xtream catalog exceeds 250,000 entries. The existing catalog is preserved.'));token='';state='separator';}
-      }else if(/\s/.test(char))continue;
-      else if(state==='start'){if(char!=='[')throw invalid();state='value';}
-      else if(state==='value'){if(char===']'&&allowEnd){state='end';}else if(char==='{'){state='object';depth=1;token='{';}else throw invalid();}
-      else if(state==='separator'){if(char===','){state='value';allowEnd=false;}else if(char===']')state='end';else throw invalid();}
+        const pattern=quoted?STRING_MARKS:STRUCTURE_MARKS;
+        pattern.lastIndex=index;
+        const found=pattern.exec(value);
+        if(!found){index=value.length;break;}
+        index=found.index;
+        const code=value.charCodeAt(index);
+        if(quoted){if(code===92){index+=2;continue;}quoted=false;}
+        else if(code===34)quoted=true;
+        else if(code===123||code===91)depth++;
+        else depth--;
+        index++;
+        if(depth===0){if(batchStart<0)batchStart=itemStart;batchEnd=index;itemStart=-1;state='separator';}
+        else if(index-itemStart>MAX_ENTRY)throw invalid();
+        continue;
+      }
+      const code=value.charCodeAt(index++);
+      if(space(code))continue;
+      if(state==='start'){if(code!==91)throw invalid();state='value';}
+      else if(state==='value'){if(code===93&&allowEnd)state='end';else if(code===123){state='object';depth=1;itemStart=index-1;}else throw invalid();}
+      else if(state==='separator'){if(code===44){state='value';allowEnd=false;}else if(code===93)state='end';else throw invalid();}
       else throw invalid();
     }
+    if(state==='object'&&value.length-itemStart>MAX_ENTRY)throw invalid();
+    if(batchStart>=0)for(const item of JSON.parse(`[${value.slice(batchStart,batchEnd)}]`) as unknown[]){
+      if(!item||typeof item!=='object'||Array.isArray(item))throw invalid();
+      result.push(item);
+    }
+    if(result.length>MAX_ENTRIES)throw new Error(translate('Ce catalogue Xtream dépasse 250 000 entrées. Le catalogue existant est conservé.','This Xtream catalog exceeds 250,000 entries. The existing catalog is preserved.'));
+    carry=state==='object'?value.slice(itemStart):'';
+    resume=state==='object'?index-itemStart:0;
   };
   try{
     if(reader){

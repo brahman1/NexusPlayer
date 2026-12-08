@@ -22,3 +22,12 @@ it('rejects excessive announced sizes before reading and bounds individual recor
   const oversizedRecord=new Response(JSON.stringify([{name:'x'.repeat(130*1024)}]));
   await expect(readCatalogJson(oversizedRecord)).rejects.toThrow(/invalide|invalid/);
 });
+it('reads the same entries as JSON.parse whatever the size of the pieces, escapes split between two included',async()=>{
+  const rows=[{name:'A \\"quoted\\" {name}',plot:'back\\slash\\'},{name:'x',nested:{list:[1,{deep:'"]}'}],empty:{}}},{name:'Ünïcødé 📺',a:'\u00e9'}];
+  const body=`﻿ [\n ${rows.map(row=>JSON.stringify(row)).join(' ,\r\n\t')} ]\n`;
+  const bytes=new TextEncoder().encode(body);
+  for(const size of [1,2,3,5,7,16,64,bytes.length]){
+    const stream=new ReadableStream<Uint8Array>({start(c){for(let i=0;i<bytes.length;i+=size)c.enqueue(bytes.slice(i,i+size));c.close();}});
+    expect(await readCatalogJson(new Response(stream))).toEqual(JSON.parse(body.slice(1)));
+  }
+});
