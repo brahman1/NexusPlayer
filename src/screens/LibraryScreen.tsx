@@ -24,6 +24,20 @@ import { describeSourceError } from '../services/sourceError';
 import { describeSubscription } from '../services/subscriptionStatus';
 import { subscriptions } from '../storage/subscriptions';
 import { useSubscriptionsVersion } from '../hooks/useSubscriptions';
+import { mediaPlan, useMediaPlans, type MediaChoice } from '../storage/mediaPlan';
+import { chooseXtreamMedia, isLoadingXtreamMedia } from '../services/xtreamMedia';
+
+/** Where the films and series of an Xtream source stand, in one line of its card. */
+export function mediaStateText(choice: MediaChoice, loading: boolean, tx: (fr: string, en: string) => string) {
+  if (loading) return tx('Films et séries : chargement en cours', 'Movies and series: loading');
+  switch (choice) {
+    case 'loaded': return tx('Films et séries : chargés', 'Movies and series: loaded');
+    case 'tonight': return tx('Films et séries : prévus cette nuit', 'Movies and series: planned tonight');
+    case 'off': return tx('Films et séries : désactivés', 'Movies and series: turned off');
+    case 'now': return tx('Films et séries : à reprendre', 'Movies and series: to resume');
+    default: return tx('Films et séries : pas encore chargés', 'Movies and series: not loaded yet');
+  }
+}
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 const repository = new SQLitePlaylistRepository();
@@ -49,6 +63,8 @@ export function LibraryScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<Playlist | null>(null);
   const [managing, setManaging] = useState<Playlist | null>(null);
+  // The films and series line of each card follows the viewer's choice.
+  useMediaPlans();
   const [renameValue, setRenameValue] = useState('');
   const { confirm, dialog } = useConfirm();
 
@@ -76,7 +92,7 @@ export function LibraryScreen() {
             // Gone from the list at once; removing it can wait behind an import's writes.
             setPlaylists((current) => current.filter((item) => item.id !== playlist.id));
             repository.remove(playlist.id)
-              .then(() => playlist.sourceKind === 'xtream' ? removeXtreamCredentials(playlist.id) : undefined)
+              .then(() => { mediaPlan.remove(playlist.id); return playlist.sourceKind === 'xtream' ? removeXtreamCredentials(playlist.id) : undefined; })
               .then(() => {
                 setNotice(tx(`« ${playlist.name} » a été supprimée.`, `"${playlist.name}" was deleted.`));
                 return load();
@@ -174,6 +190,7 @@ export function LibraryScreen() {
                       {tx(`${item.channelCount} chaînes`, `${item.channelCount} channels`)} · {item.sourceKind === 'demo' ? tx('Démo légale', 'Legal demo') : item.sourceKind === 'm3u-file' ? tx('Fichier local', 'Local file') : item.sourceKind === 'xtream' ? 'Xtream Codes' : tx('Lien M3U', 'M3U link')}
                     </Text>
                     <Text numberOfLines={1} style={styles.endpoint}>{endpointForDisplay(item.endpoint)}</Text>
+                    {item.sourceKind === 'xtream' && <Text style={styles.meta}>{mediaStateText(mediaPlan.choice(item.id), isLoadingXtreamMedia(item.id), tx)}</Text>}
                     {plan && <Text style={[styles.plan, plan.tone === 'warning' && styles.planWarning, plan.tone === 'danger' && styles.planDanger]}>{plan.text}</Text>}
                     {item.lastError && <Text style={styles.cardError}>{item.lastError}</Text>}
                   </FocusableCard>
@@ -192,6 +209,12 @@ export function LibraryScreen() {
           <Text style={styles.modalTitle}>{managing?.name}</Text>
           <Text style={styles.endpoint}>{endpointForDisplay(managing?.endpoint ?? null)}</Text>
           <View style={styles.actions}>
+            {managing?.sourceKind === 'xtream' && mediaPlan.choice(managing.id) !== 'loaded' && !isLoadingXtreamMedia(managing.id) && <>
+              <DialogButton label={tx('Charger les films et séries', 'Load movies and series')} onPress={() => { const item = managing; setManaging(null); chooseXtreamMedia(item.id, 'now'); }} />
+              {mediaPlan.choice(managing.id) === 'tonight'
+                ? <DialogButton label={tx('Annuler le chargement de cette nuit', 'Cancel tonight’s load')} variant="secondary" onPress={() => { chooseXtreamMedia(managing.id, 'off'); setManaging(null); }} />
+                : <DialogButton label={tx('Les charger cette nuit', 'Load them tonight')} variant="secondary" onPress={() => { chooseXtreamMedia(managing.id, 'tonight'); setManaging(null); }} />}
+            </>}
             <DialogButton label={tx('Renommer', 'Rename')} variant="secondary" onPress={() => managing && openRename(managing)} />
             <DialogButton disabled={managing?.sourceKind !== 'm3u-url' && managing?.sourceKind !== 'xtream'} label={tx('Actualiser', 'Refresh')} variant="secondary" onPress={() => { const item = managing; setManaging(null); if (item) void refresh(item); }} />
             <DialogButton label={tx('Diagnostiquer', 'Diagnose')} variant="secondary" onPress={() => { if (managing) setNotice(tx(`${managing.sourceKind.toUpperCase()} · ${managing.channelCount} chaînes · dernière synchronisation ${managing.lastSyncedAt ? new Date(managing.lastSyncedAt).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-US') : 'inconnue'}. Adresse et identifiants masqués.`, `${managing.sourceKind.toUpperCase()} · ${managing.channelCount} channels · last sync ${managing.lastSyncedAt ? new Date(managing.lastSyncedAt).toLocaleString('en-US') : 'unknown'}. Address and credentials hidden.`)); setManaging(null); }} />

@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useScreenSize } from '../theme/screen';
 import * as DocumentPicker from 'expo-document-picker';
-import { useRouter } from 'expo-router';
+import { type Href, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from '../components/NexusText';
@@ -20,6 +20,7 @@ import { installDemoCatalog } from '../services/demoCatalog';
 import { isCompleteProviderLink, readProviderLink } from '../services/providerLink';
 import { CONNECTION_STEPS, connectionStep, describeImportActivity, importActivity } from '../services/importActivity';
 import { experience } from '../storage/experience';
+import { mediaAdvice } from '../services/mediaAdvice';
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 type Mode = 'chooser' | 'xtream';
@@ -87,7 +88,9 @@ export function AddPlaylistScreen() {
   // The import goes on once the viewer has left this screen: it must not pull them back here.
   const left = useRef(false);
   useEffect(() => { left.current = false; return () => { left.current = true; }; }, []);
-  const leaveFor = (href: '/welcome' | '/(tabs)/library' | '/(tabs)/live' | '/(tabs)') => { if (!left.current) { left.current = true; router.replace(href); } };
+  const leaveFor = (href: '/welcome' | '/(tabs)/library' | '/(tabs)/live' | '/(tabs)' | `/ready?playlist=${string}`) => { if (!left.current) { left.current = true; router.replace(href as Href); } };
+  // Samsung and LG load films and series with the channels; elsewhere the viewer chooses after them.
+  const askMedia = mediaAdvice().ask;
   const finish = () => setTimeout(() => leaveFor(firstSource ? '/welcome' : '/(tabs)/library'), 700);
 
   async function runImport(
@@ -164,15 +167,21 @@ export function AddPlaylistScreen() {
       const report = await importXtream(parsed.data.name, parsed.data.serverUrl, { username: parsed.data.username, password: parsed.data.password }, (progress) => {
         importActivity.set(progress);
         setConnecting(progress);
-        if (progress.stage === 'movies') {
+        if (progress.stage === 'movies' || progress.stage === 'done') {
           setLiveReady(true);
           if (firstSource) leaveFor('/welcome');
         }
         const text = progress.stage === 'connecting' ? null : describeImportActivity(progress, language, tx);
         if (text) setStatus(text);
       });
-      setStatus(tx(`${report.channels} chaînes, ${report.movies} films et ${report.series} séries importés.`, `${report.channels} channels, ${report.movies} movies and ${report.series} series imported.`));
-      finish();
+      if (!askMedia) {
+        setStatus(tx(`${report.channels} chaînes, ${report.movies} films et ${report.series} séries importés.`, `${report.channels} channels, ${report.movies} movies and ${report.series} series imported.`));
+        finish();
+      } else {
+        // The channels are classified: « My world » first for a first source, then the question on films and series.
+        setStatus(tx(`${report.channels} chaînes prêtes.`, `${report.channels} channels ready.`));
+        setTimeout(() => leaveFor(firstSource ? '/welcome' : `/ready?playlist=${report.playlistId}`), 700);
+      }
     } catch (caught) {
       if (caught instanceof XtreamPartialImportError) {
         setStatus(tx(`${caught.counts.channels} chaînes Live disponibles.`, `${caught.counts.channels} Live channels available.`));
@@ -239,7 +248,7 @@ export function AddPlaylistScreen() {
       <ScrollView ref={scrollRef} contentContainerStyle={[styles.container, compact && styles.containerCompact]} keyboardShouldPersistTaps="handled">
         <Text style={styles.eyebrow}>{tx('Nouvelle source', 'New source')}</Text>
         <Text style={[styles.title, compact && styles.titleCompact]}>{connecting ? tx('Connexion de votre abonnement', 'Connecting your subscription') : mode === 'chooser' ? tx('Ajoutez votre abonnement', 'Add your subscription') : tx('Serveur, identifiant et mot de passe', 'Server, username and password')}</Text>
-        <Text style={styles.subtitle}>{connecting ? tx('Les chaînes d’abord : vous pourrez regarder dès qu’elles sont prêtes. Les films et séries suivent en arrière-plan.', 'Channels first: you can watch as soon as they are ready. Movies and series follow in the background.') : mode === 'chooser'
+        <Text style={styles.subtitle}>{connecting ? (askMedia ? tx('Les chaînes d’abord, classées pour être trouvées tout de suite. Vous choisirez ensuite pour les films et séries.', 'Channels first, sorted so you can find them at once. You will then choose for movies and series.') : tx('Les chaînes d’abord : vous pourrez regarder dès qu’elles sont prêtes. Les films et séries suivent en arrière-plan.', 'Channels first: you can watch as soon as they are ready. Movies and series follow in the background.')) : mode === 'chooser'
           ? tx('Collez le lien ou le message reçu de votre fournisseur : l’application y trouve le serveur, l’identifiant et le mot de passe.', 'Paste the link or message from your provider: the app finds the server, username and password in it.')
           : tx('Recopiez les trois informations données par votre fournisseur.', 'Copy the three details your provider gave you.')}</Text>
 
@@ -309,10 +318,15 @@ export function ConnectionSteps({ progress }: { progress: XtreamImportProgress }
     tx('Connexion au fournisseur', 'Connecting to the provider'),
     tx('Téléchargement de la liste des chaînes', 'Downloading the channel list'),
     progress.channels ? tx(`Enregistrement de ${channels} chaînes`, `Saving ${channels} channels`) : tx('Enregistrement des chaînes', 'Saving the channels'),
+    tx('Classement pour la recherche', 'Sorting for search'),
   ];
+  // Where the import stands, the current step counting for half: it never looks stuck at zero.
+  const done = Math.min((step + 0.5) / CONNECTION_STEPS.length, 1);
   const shown = Math.min(step + 1, CONNECTION_STEPS.length);
   return <View accessibilityLiveRegion="polite" style={styles.steps}>
     <Text style={styles.stepCount}>{tx(`Étape ${shown} sur ${CONNECTION_STEPS.length}`, `Step ${shown} of ${CONNECTION_STEPS.length}`)}</Text>
+    <View accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(done * 100) }} style={styles.track}><View style={[styles.bar, { width: `${done * 100}%` }]} /></View>
+    {progress.channels > 0 && <Text style={styles.received}>{tx(`${channels} chaînes reçues`, `${channels} channels received`)}</Text>}
     {labels.map((label, index) => <View key={label} style={styles.step}>
       <View style={styles.stepIcon}>{index < step ? <Ionicons color={colors.success} name="checkmark-circle" size={26} />
         : index === step ? <ActivityIndicator color={colors.accentStrong} /> : <Ionicons color={colors.textMuted} name="ellipse-outline" size={26} />}</View>
@@ -323,6 +337,9 @@ export function ConnectionSteps({ progress }: { progress: XtreamImportProgress }
 
 const styles = StyleSheet.create({
   steps: { gap: spacing.md, marginTop: spacing.xl, maxWidth: 760 },
+  track: { backgroundColor: colors.surfaceHigh, borderRadius: radii.pill, height: 6, overflow: 'hidden' },
+  bar: { backgroundColor: colors.accent, borderRadius: radii.pill, height: 6 },
+  received: { color: colors.textMuted, fontSize: textScale.meta },
   stepCount: { color: colors.accentStrong, fontSize: textScale.body, fontWeight: '700' },
   step: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
   stepIcon: { alignItems: 'center', height: 28, justifyContent: 'center', width: 28 },

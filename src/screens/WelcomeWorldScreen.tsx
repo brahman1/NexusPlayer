@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { type Href, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
@@ -12,6 +12,7 @@ import { allContentThemes, contentThemeLabel } from '../services/contentTaxonomy
 import { describeImportActivity, importActivity, useImportActivity } from '../services/importActivity';
 import { useCatalogOrganizing } from '../services/catalogOrganizing';
 import { experience } from '../storage/experience';
+import { sourceAwaitingMedia } from './ReadyScreen';
 import { colors, spacing, typography } from '../theme/tokens';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
@@ -57,8 +58,11 @@ export function WelcomeWorldScreen() {
 
   const finish = (chosenThemes = themes) => {
     experience.set({ liveLanguages: languages, countries, themes: chosenThemes, completed: true });
-    // Films and series still on their way: the channels are what can be watched now.
-    router.replace(importActivity.get() ? '/(tabs)/live' : '/(tabs)');
+    // A source waiting for the question on films and series: « C'est prêt » asks it. Otherwise films and
+    // series still on their way leave the channels as what can be watched now.
+    const watch = () => importActivity.get() ? '/(tabs)/live' as const : '/(tabs)' as const;
+    void sourceAwaitingMedia().then((source) => router.replace(source ? `/ready?playlist=${source.id}` as Href : watch()))
+      .catch(() => router.replace(watch()));
   };
   const next = () => (step < 2 ? setStep(step + 1) : finish());
   // « Passer » leaves this question unanswered: what it suggested is not kept.

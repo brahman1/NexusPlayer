@@ -5,6 +5,7 @@ import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, TextInpu
 import { Text } from '../components/NexusText';
 import { MediaPoster, SeeAllCard } from '../components/MediaCards';
 import { ActionButton, ContentRail, EmptyState, FilterChip, IconButton, LoadingSkeleton } from '../components/NexusUI';
+import { MediaNotLoaded, usePendingMedia } from '../components/MediaPending';
 import { Screen } from '../components/Screen';
 import { cachedOverview, CatalogRepository, staleOverview, subscribeOverviewRebuilt, type CatalogCard, type CatalogFilter, type CatalogGroup, type CatalogKind, type CatalogOverview, type CatalogSort } from '../repositories/CatalogRepository';
 import { localizedLanguageName } from '../services/channelPresentation';
@@ -114,6 +115,8 @@ export function CatalogScreen({ kind, kindSwitch }: { kind: CatalogKind; kindSwi
   // An empty catalog while an import or its classification runs is one still arriving, not one without titles.
   const importing = useImportActivity() !== null, organizing = useCatalogOrganizing();
   const arriving = importing || organizing;
+  // Films and series the viewer has not loaded yet: the empty screen offers them.
+  const pending = usePendingMedia();
   const { width, compact, windowClass, gutter } = useScreenSize();
   const columns = Platform.isTV ? 5 : windowClass === 'expanded' ? 4 : windowClass === 'medium' ? 3 : 2;
   const cardWidth = Math.max(80, Math.floor((width - (Platform.isTV ? layout.tvSidebarCollapsed : 0) - gutter * 2 - spacing.sm * (columns - 1)) / columns));
@@ -299,6 +302,7 @@ export function CatalogScreen({ kind, kindSwitch }: { kind: CatalogKind; kindSwi
       {pinned && <HomeHero autoFocus feature={hero} inset={gutter} />}
       {!overview ? <View style={[styles.container, { paddingHorizontal: gutter }]}>{toolbar}{error ? <Text accessibilityRole="alert" style={styles.error}>{tx('Chargement impossible. Revenez sur cet onglet pour réessayer.', 'Unable to load. Return to this tab to try again.')}</Text> : <LoadingSkeleton />}</View>
         : overview.total === 0 ? <View style={[styles.container, { paddingHorizontal: gutter }]}>{toolbar}{arriving ? <EmptyState icon="hourglass-outline" title={tx('Films et séries en cours de chargement', 'Movies and series on their way')} detail={tx('Ils apparaissent ici dès qu’ils sont classés. Les chaînes sont déjà regardables.', 'They appear here as soon as they are sorted. Channels can already be watched.')} action={<ActionButton autoFocus icon="tv-outline" label={tx('Regarder la TV en direct', 'Watch live TV')} onPress={() => router.navigate('/(tabs)/live')} />} />
+          : pending[0] ? <MediaNotLoaded source={pending[0]} />
           : <EmptyState title={tx('Aucun titre importé', 'No titles imported')} detail={tx('Ajoutez ou actualisez une source contenant des films et séries.', 'Add or refresh a source containing movies and series.')} />}</View>
         : <RevealProvider value={reveal}><FlatList removeClippedSubviews={!Platform.isTV} data={editorialGroups} ref={list} key={`${kind}:${revision}:${preferences.getShowRawCategories()}`} keyExtractor={(group) => group.id} ListHeaderComponent={header} ListFooterComponent={footer}
           contentContainerStyle={[styles.editorial, { paddingHorizontal: gutter }, pinned && styles.pinnedRows]} initialNumToRender={3} maxToRenderPerBatch={2} windowSize={5}

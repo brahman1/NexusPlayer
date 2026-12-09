@@ -15,6 +15,7 @@ import { preferences } from '../storage/preferences';
 import { MediaPoster } from '../components/MediaCards';
 import { Text } from '../components/NexusText';
 import { ContentRail, EmptyState, FilterChip, LoadingSkeleton } from '../components/NexusUI';
+import { MediaSearchHint, usePendingMedia } from '../components/MediaPending';
 import { Screen } from '../components/Screen';
 import { ListRow } from '../components/ui';
 import { RevealProvider, useFocusReveal } from '../hooks/useFocusReveal';
@@ -90,6 +91,8 @@ export function SearchScreen() {
   const posterWidth = tv ? 112 : compact ? 116 : 140;
   const tileWidth = tv ? 200 : compact ? 168 : 200;
   const searching = query.trim().length >= 2;
+  // A search with no film or series while they are not loaded says why, once the results are in.
+  const pendingMedia = usePendingMedia()[0];
 
   const input = <TextInput accessibilityLabel={tx('Rechercher', 'Search')} autoCapitalize="none" autoCorrect={false} autoFocus={!tv} onChangeText={changeQuery} onSubmitEditing={remember}
     placeholder={tx('Titre, chaîne, sport, langue…', 'Title, channel, sport, language…')} placeholderTextColor={colors.textMuted} returnKeyType="search" style={styles.input} value={query} />;
@@ -153,6 +156,7 @@ export function SearchScreen() {
             <View ref={anchor} />
             {searching && <Text accessibilityLiveRegion="polite" style={styles.status}>{loading ? tx('Recherche…', 'Searching…') : results.length > 1 ? tx(`${results.length} résultats pour « ${query.trim()} »`, `${results.length} results for “${query.trim()}”`) : tx(`${results.length} résultat pour « ${query.trim()} »`, `${results.length} result for “${query.trim()}”`)}</Text>}
             {body}
+            {searching && !error && pendingMedia && !groups.some((group) => group.kind === 'movie' || group.kind === 'series') && <MediaSearchHint source={pendingMedia} />}
           </ScrollView>
         </RevealProvider>
       </View>
