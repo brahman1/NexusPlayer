@@ -92,6 +92,8 @@
     "verify:guide": "node scripts/verify-guide.cjs",
     "core:android": "cd modules/nexus-core && ubrn build android --and-generate --config ubrn.config.yaml --release",
     "core:ios-files": "cd modules/nexus-core && ubrn generate jsi turbo-module --config ubrn.config.yaml nexus_core",
+    "core:apple": "bash scripts/build-core-apple.sh",
+    "eas-build-pre-install": "bash scripts/eas-build-pre-install.sh",
     "validate": "npm run typecheck && npm run lint && npm test && npm run test:core && npm run bench:gate",
     "doctor": "npx expo-doctor"
   },

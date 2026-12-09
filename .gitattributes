@@ -1,0 +1,2 @@
+# Shell scripts run on the Macs of EAS (scripts/eas-build-pre-install.sh): a CR at the end of a line breaks bash.
+*.sh text eol=lf

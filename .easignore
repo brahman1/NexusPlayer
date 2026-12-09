@@ -43,3 +43,11 @@ CLAUDE.md
 /android
 # Local copies of a generated native project (several GB).
 android.bak-*/
+# Rust core build output (several GB). EAS iOS builds compile the core again (scripts/eas-build-pre-install.sh);
+# Android builds still take the libraries copied into modules/nexus-core/android/src/main/jniLibs/.
+core/target/
+modules/nexus-core/NexusCoreFramework.xcframework/
+modules/nexus-core/android/build/
+modules/nexus-core/android/.cxx/
+modules/nexus-core/android/.gradle/
+.tmp-web/

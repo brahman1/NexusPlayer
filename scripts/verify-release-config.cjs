@@ -21,7 +21,7 @@ for (const [name, tv] of [['production', '0'], ['production-tv', '1']]) {
   assert.equal(profile.env.EXPO_PUBLIC_RELEASE_EDITION, 'local');
 }
 assert.equal(eas.build['production-tv'].ios.credentialsSource, 'local', 'tvOS must not reuse and overwrite the remote iOS provisioning profile');
-for (const pattern of ['node_modules/', '.env*', '*.p8', '*.jks', '*.db', '/android', '/ios', '.tmp-tests/', 'credentials.json', '.credentials/']) {
+for (const pattern of ['node_modules/', '.env*', '*.p8', '*.jks', '*.db', '/android', '/ios', '.tmp-tests/', 'credentials.json', '.credentials/', 'core/target/']) {
   assert.ok(read('.easignore').split(/\r?\n/).includes(pattern), `EAS must exclude ${pattern}`);
 }
 for (const tv of ['0', '1']) {
