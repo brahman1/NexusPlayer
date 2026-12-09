@@ -53,6 +53,8 @@ export function installImportTimings() {
     step(name, ms) {
       const timings = read();
       if (!timings || name.startsWith('removal')) return;
+      // A second pass with nothing left to do (the classification run again at the end) is not a step.
+      if (ms < 1_000 && timings.steps.some((step) => step.name === name)) return;
       const at = Date.now() - timings.startedAt;
       if (at > KEPT_MS || timings.steps.length >= MAX_STEPS) return;
       write({ ...timings, steps: [...timings.steps, { name, ms, at }] });
