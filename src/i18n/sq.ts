@@ -993,6 +993,11 @@ const sq: Record<string, string> = {
   "Match": "Ndeshje",
   "Hide this card": "Fshih këtë kartë",
   "Add to My list": "Shto te Lista ime",
+  "No favorite channels": "Asnjë kanal i preferuar",
+  "Long-press a channel in Live to add it here.": "Shtyp gjatë një kanal te Live për ta shtuar këtu.",
+  "No movies in your list": "Asnjë film në listën tënde",
+  "No series in your list": "Asnjë serial në listën tënde",
+  "“My list” on a title page adds it here.": "«Lista ime» në faqen e një titulli e shton këtu.",
 };
 
 export default sq;

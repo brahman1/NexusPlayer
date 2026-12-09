@@ -4,10 +4,10 @@ import { type Href, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
-import { FocusableCard } from '../components/FocusableCard';
-import { PageHeader } from '../components/NexusUI';
+import { AppBar, ListRow } from '../components/ui';
+import { useRailLayout } from '../hooks/useRailLayout';
 import { Screen } from '../components/Screen';
-import { LANGUAGE_NAMES, useI18n, directionalIconStyle, type AppLanguage } from '../i18n';
+import { LANGUAGE_NAMES, useI18n, type AppLanguage } from '../i18n';
 import { LanguagePicker } from '../components/LanguagePicker';
 import { applyLanguageDirection } from '../platform/direction';
 import { preferences, type AutoSyncIntervalHours } from '../storage/preferences';
@@ -20,6 +20,8 @@ export function SettingsScreen() {
   const router = useRouter();
   const { language, setLanguage, tx } = useI18n();
   const { gutter } = useScreenSize();
+  const rail = useRailLayout();
+  const back = () => { if (router.canGoBack()) router.back(); else router.navigate('/(tabs)/more'); };
   const [contrast, setContrast] = useState(preferences.getHighContrast());
   const [catalogTools,setCatalogTools] = useState(false);
   const [motion, setMotion] = useState(preferences.getReduceMotion());
@@ -68,15 +70,13 @@ export function SettingsScreen() {
       { title: tx('Confidentialité et mentions légales', 'Privacy and legal'), detail: tx('Politique, conditions et licences', 'Policy, terms and licenses'), value: '', icon: 'document-text-outline', action: () => router.push('/legal' as Href) },
     ] },
   ];
-  return <Screen navigation><ScrollView contentContainerStyle={[styles.container, { paddingHorizontal: gutter }]}>
-    <PageHeader title={tx('Réglages', 'Settings')} subtitle={tx('Langue, contenu, affichage et accessibilité.', 'Language, content, display and accessibility.')} />
+  return <Screen navigation>
+    <AppBar onBack={rail ? undefined : back} title={tx('Réglages', 'Settings')} />
+    <ScrollView contentContainerStyle={[styles.container, { paddingHorizontal: gutter }]}>
     {sections.map((section, sectionIndex) => <View key={section.title} style={styles.section}>
       <Text accessibilityRole="header" style={styles.sectionTitle}>{section.title}</Text>
-      <View style={styles.list}>{section.rows.map((row, rowIndex) => <FocusableCard accessibilityLabel={[row.title, row.value, row.detail].filter(Boolean).join(', ')} accessibilityRole="button" autoFocus={sectionIndex === 0 && rowIndex === 0} key={row.title} onPress={row.action} still style={styles.row}>
-        <Ionicons color={colors.accent} name={row.icon} size={24} />
-        <View style={styles.rowText}><Text style={styles.title}>{row.title}</Text><Text numberOfLines={2} style={styles.detail}>{row.detail}</Text></View>
-        {row.value ? <Text style={styles.value}>{row.value}</Text> : <Ionicons color={colors.textMuted} name="chevron-forward" size={22} style={directionalIconStyle('chevron-forward')} />}
-      </FocusableCard>)}</View>
+      <View style={styles.list}>{section.rows.map((row, rowIndex) => <ListRow accessibilityLabel={[row.title, row.value, row.detail].filter(Boolean).join(', ')} autoFocus={Platform.isTV && sectionIndex === 0 && rowIndex === 0} chevron={!row.value} icon={row.icon} key={row.title} onPress={row.action} subtitle={row.detail}
+        title={row.title} trailing={row.value ? <Text style={styles.value}>{row.value}</Text> : undefined} />)}</View>
     </View>)}
   </ScrollView>{catalogTools && <CatalogTools kind="movie" onApply={()=>undefined} onClose={()=>setCatalogTools(false)} />}
     <LanguagePicker onChoose={chooseLanguage} onClose={() => setChoosingLanguage(false)} visible={choosingLanguage} /></Screen>;
@@ -84,12 +84,8 @@ export function SettingsScreen() {
 const styles = StyleSheet.create({
   container: { gap: spacing.xl, paddingBottom: 96, paddingTop: Platform.isTV ? layout.tvSafeAreaVertical : spacing.md },
   section: { gap: spacing.sm, maxWidth: 880 },
-  sectionTitle: { color: colors.textMuted, fontSize: sizes.label, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' },
+  sectionTitle: { color: colors.textMuted, fontSize: sizes.label, fontWeight: '600', paddingHorizontal: spacing.sm },
   list: { gap: spacing.xs },
-  row: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, minHeight: Platform.isTV ? 72 : 68, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  rowText: { flex: 1, minWidth: 0 },
-  title: { color: colors.text, fontSize: sizes.body, fontWeight: '600' },
-  detail: { color: colors.textMuted, fontSize: sizes.meta, marginTop: 2 },
-  value: { color: colors.accentStrong, flexShrink: 0, fontSize: sizes.label, fontWeight: '700', textAlign: 'right' },
+  value: { color: colors.textMuted, flexShrink: 0, fontSize: sizes.label, fontWeight: '600', textAlign: 'right' },
 });
 

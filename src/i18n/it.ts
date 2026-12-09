@@ -993,6 +993,11 @@ const italian: Record<string, string> = {
   "Match": "Partita",
   "Hide this card": "Nascondi questa scheda",
   "Add to My list": "Aggiungi a La mia lista",
+  "No favorite channels": "Nessun canale preferito",
+  "Long-press a channel in Live to add it here.": "Tieni premuto un canale in Diretta per aggiungerlo qui.",
+  "No movies in your list": "Nessun film nella tua lista",
+  "No series in your list": "Nessuna serie nella tua lista",
+  "“My list” on a title page adds it here.": "«La mia lista» in una scheda lo aggiunge qui.",
 };
 
 export default italian;

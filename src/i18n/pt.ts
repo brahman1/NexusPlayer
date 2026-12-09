@@ -993,6 +993,11 @@ const pt: Record<string, string> = {
   "Match": "Jogo",
   "Hide this card": "Ocultar este cartão",
   "Add to My list": "Adicionar à Minha lista",
+  "No favorite channels": "Nenhum canal favorito",
+  "Long-press a channel in Live to add it here.": "Mantenha premido um canal em Direto para o adicionar aqui.",
+  "No movies in your list": "Nenhum filme na sua lista",
+  "No series in your list": "Nenhuma série na sua lista",
+  "“My list” on a title page adds it here.": "«Minha lista» numa página de título adiciona-o aqui.",
 };
 
 export default pt;

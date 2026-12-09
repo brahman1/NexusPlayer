@@ -993,6 +993,11 @@ const ar: Record<string, string> = {
   "Match": "مباراة",
   "Hide this card": "إخفاء هذه البطاقة",
   "Add to My list": "إضافة إلى قائمتي",
+  "No favorite channels": "لا توجد قنوات مفضلة",
+  "Long-press a channel in Live to add it here.": "اضغط مطولًا على قناة في البث المباشر لإضافتها هنا.",
+  "No movies in your list": "لا توجد أفلام في قائمتك",
+  "No series in your list": "لا توجد مسلسلات في قائمتك",
+  "“My list” on a title page adds it here.": "زر «قائمتي» في صفحة العنوان يضيفه هنا.",
 };
 
 export default ar;

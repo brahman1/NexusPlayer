@@ -993,6 +993,11 @@ const el: Record<string, string> = {
   "Match": "Αγώνας",
   "Hide this card": "Απόκρυψη αυτής της κάρτας",
   "Add to My list": "Προσθήκη στη Λίστα μου",
+  "No favorite channels": "Κανένα αγαπημένο κανάλι",
+  "Long-press a channel in Live to add it here.": "Πατήστε παρατεταμένα ένα κανάλι στο Ζωντανά για να το προσθέσετε εδώ.",
+  "No movies in your list": "Καμία ταινία στη λίστα σας",
+  "No series in your list": "Καμία σειρά στη λίστα σας",
+  "“My list” on a title page adds it here.": "Το «Η λίστα μου» σε μια σελίδα τίτλου το προσθέτει εδώ.",
 };
 
 export default el;

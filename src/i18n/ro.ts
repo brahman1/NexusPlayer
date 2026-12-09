@@ -993,6 +993,11 @@ const ro: Record<string, string> = {
   "Match": "Meci",
   "Hide this card": "Ascunde acest card",
   "Add to My list": "Adaugă în Lista mea",
+  "No favorite channels": "Niciun canal favorit",
+  "Long-press a channel in Live to add it here.": "Apasă lung pe un canal din Live pentru a-l adăuga aici.",
+  "No movies in your list": "Niciun film în lista ta",
+  "No series in your list": "Niciun serial în lista ta",
+  "“My list” on a title page adds it here.": "„Lista mea” pe pagina unui titlu îl adaugă aici.",
 };
 
 export default ro;

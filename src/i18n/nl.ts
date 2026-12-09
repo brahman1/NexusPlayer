@@ -993,6 +993,11 @@ const nl: Record<string, string> = {
   "Match": "Wedstrijd",
   "Hide this card": "Deze kaart verbergen",
   "Add to My list": "Toevoegen aan Mijn lijst",
+  "No favorite channels": "Geen favoriete zenders",
+  "Long-press a channel in Live to add it here.": "Houd een zender in Live ingedrukt om hem hier toe te voegen.",
+  "No movies in your list": "Geen films in je lijst",
+  "No series in your list": "Geen series in je lijst",
+  "“My list” on a title page adds it here.": "„Mijn lijst” op een titelpagina voegt hem hier toe.",
 };
 
 export default nl;

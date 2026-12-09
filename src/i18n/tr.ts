@@ -993,6 +993,11 @@ const tr: Record<string, string> = {
   "Match": "Maç",
   "Hide this card": "Bu kartı gizle",
   "Add to My list": "Listeme ekle",
+  "No favorite channels": "Favori kanal yok",
+  "Long-press a channel in Live to add it here.": "Buraya eklemek için Canlı'da bir kanala uzun basın.",
+  "No movies in your list": "Listenizde film yok",
+  "No series in your list": "Listenizde dizi yok",
+  "“My list” on a title page adds it here.": "Başlık sayfasındaki “Listem” onu buraya ekler.",
 };
 
 export default tr;

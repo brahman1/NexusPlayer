@@ -7,7 +7,9 @@ import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
 import { ImportTimingsPanel } from '../components/ImportTimingsPanel';
 import { PrimaryButton } from '../components/PrimaryButton';
-import { ActionButton as DialogButton, EmptyState, PageHeader, StatusBanner, useConfirm } from '../components/NexusUI';
+import { ActionButton as DialogButton, EmptyState, StatusBanner, useConfirm } from '../components/NexusUI';
+import { AppBar } from '../components/ui';
+import { useRailLayout } from '../hooks/useRailLayout';
 import { Screen } from '../components/Screen';
 import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
 import { refreshM3uPlaylist } from '../services/m3uImportService';
@@ -39,6 +41,7 @@ export function LibraryScreen() {
   useSubscriptionsVersion();
   const router = useRouter();
   const { compact } = useScreenSize();
+  const rail = useRailLayout();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -141,8 +144,8 @@ export function LibraryScreen() {
 
   return (
     <Screen navigation>
+      <AppBar actions={[{ icon: 'add', label: tx('Ajouter une source', 'Add a source'), onPress: () => router.push('/add-playlist'), testID: 'library-add' }]} onBack={rail ? undefined : () => { if (router.canGoBack()) router.back(); else router.navigate('/(tabs)/more'); }} title={tx('Vos sources', 'Your sources')} />
       <View style={[styles.container, compact && styles.containerCompact]}>
-        <PageHeader eyebrow="SOURCES" title={tx('Vos sources', 'Your sources')} subtitle={playlists.length > 1 ? tx(`${playlists.length} sources configurées`, `${playlists.length} configured sources`) : tx(`${playlists.length} source configurée`, `${playlists.length} configured source`)} action={<PrimaryButton label={tx('Ajouter', 'Add')} onPress={() => router.push('/add-playlist')} />} />
 
         {notice && <StatusBanner kind="success" title={notice} />}
         {error && <StatusBanner kind="error" title={error} />}
@@ -153,7 +156,6 @@ export function LibraryScreen() {
           // Not a FlatList: on TV, react-native-tvos wraps vertical lists in an unstyled focus guide sized to
           // its content, so the list overflows the screen and never scrolls (last source out of reach).
           <ScrollView contentContainerStyle={styles.list} style={styles.listView}>
-            <ImportTimingsPanel />
             {playlists.map((item, index) => {
               const busy = busyId === item.id;
               const account = item.sourceKind === 'xtream' ? subscriptions.get(item.id) : null;
@@ -179,6 +181,8 @@ export function LibraryScreen() {
                 </View>
               );
             })}
+            {/* The last import's step durations: folded, after the sources (a diagnostic). */}
+            <ImportTimingsPanel />
           </ScrollView>
         )}
       </View>
@@ -223,8 +227,8 @@ export function LibraryScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: spacing.xl },
-  containerCompact: { padding: 20 },
+  container: { flex: 1, padding: spacing.xl, paddingTop: spacing.sm },
+  containerCompact: { padding: 20, paddingTop: spacing.sm },
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700' },
   subtitle: { color: colors.textMuted, fontSize: textScale.body, marginTop: spacing.xs },
