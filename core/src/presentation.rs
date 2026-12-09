@@ -33,6 +33,8 @@ macro_rules! patterns {
 
 patterns! {
     AMP = r"(?i)&amp;";
+    // A quality in superscript letters glued to the name (`1ᴴᴰ`): a word of its own once NFKC makes it `HD`.
+    SUPERSCRIPT_RUN = r"([^\s\x{1D2C}-\x{1D6A}\x{1D9B}-\x{1DBF}])([\x{1D2C}-\x{1D6A}\x{1D9B}-\x{1DBF}])";
     CONTROLS = r"[\x{0}-\x{1F}\x{7F}-\x{9F}\x{200B}-\x{200D}\x{FEFF}]";
     PIPES = r"\s*[|]{2,}\s*";
     SPACES = r"\s+";
@@ -151,7 +153,7 @@ fn without_marks(value: &str) -> impl Iterator<Item = char> + '_ {
 }
 
 fn base_cleanup(raw: &str) -> String {
-    let value: Cow<'_, str> = if raw.is_ascii() { Cow::Borrowed(raw) } else { Cow::Owned(raw.nfkc().collect()) };
+    let value: Cow<'_, str> = if raw.is_ascii() { Cow::Borrowed(raw) } else { Cow::Owned(SUPERSCRIPT_RUN.replace_all(raw, "$1 $2").nfkc().collect()) };
     let value = text(AMP.replace_all(&value, "&"));
     let value = text(CONTROLS.replace_all(&value, "")).replace('_', " ");
     let value = text(PIPES.replace_all(&value, " · "));
@@ -486,6 +488,8 @@ mod tests {
     fn channel_names() {
         assert_eq!(channel_display_name("FR: TF1 HD"), "TF1");
         assert_eq!(channel_display_name("|FR| BEIN SPORTS 1 FHD"), "beIN Sports 1");
+        assert_eq!(channel_display_name("AR: BEIN SPORTS 1ᴴᴰ"), "beIN Sports 1");
+        assert_eq!(channel_display_name("BEIN SPORTS 2 ᵁᴴᴰ"), "beIN Sports 2");
         assert_eq!(channel_display_name("BE: BE 1 4K"), "BE 1");
         assert_eq!(channel_display_name("★★★"), "Chaîne sans nom");
         assert_eq!(channel_display_name("CANAL + SPORT"), "Canal+ Sport");

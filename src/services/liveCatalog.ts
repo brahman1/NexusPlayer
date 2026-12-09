@@ -1,4 +1,4 @@
-import { channelDisplayName, channelLanguageTag, inferChannelMetadata, naturalSortKey } from './channelPresentation';
+import { channelDisplayName, channelLanguageTag, inferChannelMetadata, naturalSortKey, prefixLanguage } from './channelPresentation';
 import { classifyContentText, classifyLiveTheme, detectQuality, parseContentSearchIntent, type ContentQuality, type ContentThemeId } from './contentTaxonomy';
 import { correctionKey, lookupChannel, type ChannelCorrections } from './channelDirectory';
 
@@ -112,7 +112,7 @@ function restored(seed: LiveVariant | undefined, record: LiveRecord, correction:
 export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, memo?: LiveCatalogMemo, seeds?: ReadonlyMap<string, LiveVariant>) {
   const stations = new Map<string, LiveStation>();
   const seenIds = new Set<string>();
-  const categories = new Map<string, { country: string | null; language: string | null; quality: ContentQuality | null; theme: ContentThemeId; network: typeof NETWORKS[number] | undefined; search: string }>();
+  const categories = new Map<string, { country: string | null; language: string | null; prefixLanguage: string | null; quality: ContentQuality | null; theme: ContentThemeId; network: typeof NETWORKS[number] | undefined; search: string }>();
   function derive(record: LiveRecord, correction: ChannelCorrections[string] | undefined, correctionText: string): Omit<DerivedChannel, 'inputs' | 'correction'> {
     // Backup/codec labels are technical variants, while +1, regions and editions survive.
     const cleanName = channelDisplayName(record.name.replace(/\b(?:BACK[ -]?UP|HEVC|H\.?26[45])\b/gi, ' '));
@@ -122,7 +122,7 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, mem
     if (!category) {
       const categoryName = channelDisplayName(record.categoryName);
       const metadata = inferChannelMetadata('', record.categoryName);
-      category = { ...metadata, theme: classifyContentText(record.categoryName).theme,
+      category = { ...metadata, prefixLanguage: prefixLanguage(record.categoryName), theme: classifyContentText(record.categoryName).theme,
         quality: detectQuality(record.categoryName), network: networkOf(categoryName), search: liveSearchKey(record.categoryName) };
       categories.set(record.categoryName, category);
     }
@@ -132,8 +132,11 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, mem
     const country = correction?.country !== undefined ? correction.country : metadata.country ?? category.country ?? (record.country === 'AR' && category.language === 'ar' ? null : record.country);
     const storedLanguage = record.country === 'AR' && category.language === 'ar' && record.language === 'es' ? 'ar' : record.language;
     // Xtream's imported language was historically inferred from country; it is not explicit audio metadata.
+    // Last, the country code leading the group, then the name (`SE| `, `UK: `): two channels in three give
+    // their language only that way.
+    const prefixed = category.prefixLanguage ?? prefixLanguage(record.name);
     const language = correction?.language !== undefined ? correction.language
-      : namedLanguage ?? category.language ?? (record.sourceKind === 'xtream' ? null : storedLanguage) ?? metadata.language;
+      : namedLanguage ?? category.language ?? (record.sourceKind === 'xtream' ? null : storedLanguage) ?? metadata.language ?? prefixed;
     const quality = namedQuality ?? category.quality;
     const network = networkOf(name) ?? (country === 'DZ' && /^TV\s*[1-9]\b/i.test(name) ? [/./, 'EPTV', 'general'] as typeof NETWORKS[number] : category.network);
     const namedTheme = classifyLiveTheme(name);
@@ -152,7 +155,7 @@ export function createLiveCatalogIndex(corrections: ChannelCorrections = {}, mem
     const variant: LiveVariant = { ...record, country, language, quality, displayName: name,
       classification: [
         evidence(correction?.name ? 'personal' : reference ? 'directory' : 'name'),
-        evidence(correction?.language !== undefined ? 'personal' : !language ? 'unknown' : namedLanguage ? 'name' : category.language ? 'folder' : 'import'),
+        evidence(correction?.language !== undefined ? 'personal' : !language ? 'unknown' : namedLanguage ? 'name' : category.language || (language === category.prefixLanguage && !metadata.language) ? 'folder' : 'import'),
         evidence(correction?.country !== undefined ? 'personal' : !country ? 'unknown' : metadata.country ? 'name' : category.country ? 'folder' : 'import'),
         evidence(correction?.theme ? 'personal' : reference ? 'directory' : namedTheme !== 'other' ? 'name' : categoryTheme !== 'other' ? 'folder' : theme === 'other' ? 'unknown' : 'name'),
         evidence(namedQuality ? 'name' : category.quality ? 'folder' : 'unknown'),

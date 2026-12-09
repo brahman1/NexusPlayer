@@ -99,7 +99,8 @@ export function isContentThemeId(value: unknown): value is ContentThemeId {
 }
 
 export function detectQuality(value: string): ContentQuality | null {
-  const normalized = value.toUpperCase();
+  // `ᴴᴰ`, `ᶠᴴᴰ`, `ᵁᴴᴰ`: superscript letters, glued to the name or not, read as HD, FHD, UHD.
+  const normalized = (/^[\x00-\x7f]*$/.test(value) ? value : value.replace(/([^\sᴬ-ᵪᶛ-ᶿ])([ᴬ-ᵪᶛ-ᶿ])/g, '$1 $2').normalize('NFKC')).toUpperCase();
   if (/(?:^|\W)(?:4K|UHD|2160P?)(?:\W|$)/.test(normalized)) return '4k';
   if (/(?:^|\W)(?:FHD|FULL ?HD|1080P?)(?:\W|$)/.test(normalized)) return 'fhd';
   if (/(?:^|\W)(?:HD|720P?)(?:\W|$)/.test(normalized)) return 'hd';

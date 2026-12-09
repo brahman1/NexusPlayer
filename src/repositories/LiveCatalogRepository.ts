@@ -30,7 +30,8 @@ export function staleLiveCatalog() { return cached?.resolved ?? previous; }
 export function liveCatalogSaved() { return saving; }
 export function clearLiveCatalogCache() { cached = null; previous = null; staleRead = null; derived.clear(); }
 // 7: channels carry the provider's order. 11: saved in the compact format (`liveCatalogCodec.ts`).
-const INDEX_VERSION = 11;
+// 12: a language from the country leading the group or name, superscript qualities.
+const INDEX_VERSION = 12;
 /**
  * What the channels saved for the home screen must have been built with to be shown at startup: the
  * same catalog format and personal corrections, parental controls locked. Null while they are

@@ -118,8 +118,12 @@ const MEDIA_CATEGORY_RULES: [RegExp, string, number][] = [
 
 const isAscii = (value: string) => /^[\x00-\x7f]*$/.test(value);
 
+/** A quality in superscript letters glued to the name (`1ᴴᴰ`): a word of its own once NFKC makes it `HD`. */
+const SUPERSCRIPT_RUN = /([^\sᴬ-ᵪᶛ-ᶿ])([ᴬ-ᵪᶛ-ᶿ])/g;
+export const withSuperscriptWords = (raw: string) => raw.replace(SUPERSCRIPT_RUN, '$1 $2').normalize('NFKC');
+
 function baseCleanup(raw: string) {
-  return (isAscii(raw) ? raw : raw.normalize('NFKC')).replace(/&amp;/gi, '&').replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, '').replace(/_/g, ' ').replace(/\s*[|]{2,}\s*/g, ' · ').replace(/\s+/g, ' ').trim();
+  return (isAscii(raw) ? raw : withSuperscriptWords(raw)).replace(/&amp;/gi, '&').replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, '').replace(/_/g, ' ').replace(/\s*[|]{2,}\s*/g, ' · ').replace(/\s+/g, ' ').trim();
 }
 
 function normalizedToken(value: string) {
@@ -288,6 +292,36 @@ function languageTagInComparable(value: string) {
   for (let index = words.length - 1; index >= 0; index--) {
     const language = LANGUAGE_ALIASES[words[index]!];
     if (language) return language;
+  }
+  return null;
+}
+
+/**
+ * The main language of a country written as a group or name prefix (`SE| `, `UK: `, `|BR| `). Only
+ * countries with one main TV language: Belgium, Switzerland, Canada's French groups, India or the
+ * Maghreb (Arabic and French) say nothing by their code alone.
+ */
+const PREFIX_LANGUAGES: Record<string, string> = {
+  US: 'en', UK: 'en', GB: 'en', CA: 'en', AU: 'en', NZ: 'en', IE: 'en', SE: 'sv', DK: 'da', NO: 'no', FI: 'fi', IS: 'is',
+  BR: 'pt', PT: 'pt', DE: 'de', AT: 'de', AL: 'sq', KS: 'sq', XK: 'sq', HR: 'hr', BG: 'bg', MK: 'mk', RS: 'sr', SR: 'sr',
+  BA: 'bs', BH: 'bs', SI: 'sl', LA: 'es', LAT: 'es', MX: 'es', CO: 'es', CL: 'es', PE: 'es', VE: 'es', ES: 'es', IT: 'it',
+  FR: 'fr', NL: 'nl', PL: 'pl', TR: 'tr', GR: 'el', RO: 'ro', HU: 'hu', CZ: 'cs', SK: 'sk', RU: 'ru', UA: 'uk', IL: 'he',
+  IR: 'fa', KU: 'ku', KUR: 'ku', PK: 'ur', SA: 'ar', AE: 'ar', QA: 'ar', KW: 'ar', IQ: 'ar', JO: 'ar', SY: 'ar', EG: 'ar',
+  OM: 'ar', YE: 'ar', AR: 'ar', ARA: 'ar',
+};
+/** Prefixes of provider shelves and bouquets, never a language: skipped to read the next one (`VIP| FR| `). */
+export const NOT_LANGUAGE_PREFIXES = new Set(['VIP', 'TV', 'NEXT', 'GOLD', 'RK', 'VO', 'MEO', 'JOYN', 'SAT', 'TUBI', 'PPV', 'TOP', 'NEW', 'LIVE', 'HD', 'FHD', 'UHD', 'SD', '4K', '8K', 'HEVC', 'RAW', 'IPTV', 'PRIME', 'PLUS', 'MAX', 'ASIA', 'EXYU', 'WORLD', 'INT']);
+const PREFIX_TOKEN = /^[\s|★☆*#[(]*([A-Za-z\d]{2,5})\s*[|:\])\-–]+\s*/;
+
+/** The language a group or name gives by its leading country or language code, if any. */
+export function prefixLanguage(label: string): string | null {
+  let rest = label;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const match = rest.match(PREFIX_TOKEN);
+    if (!match) return null;
+    const token = match[1]!.toUpperCase();
+    if (!NOT_LANGUAGE_PREFIXES.has(token)) return PREFIX_LANGUAGES[token] ?? null;
+    rest = rest.slice(match[0].length);
   }
   return null;
 }
