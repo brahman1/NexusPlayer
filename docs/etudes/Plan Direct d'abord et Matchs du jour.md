@@ -220,6 +220,11 @@ L'essentiel existe déjà : regroupement par l'identifiant TMDB du fournisseur, 
 2. **Les détails** (résumé, genre, acteurs) sont lus à l'ouverture de la fiche, et en arrière-plan la nuit avec les films (`vodEnrichment`), plus jamais pendant l'import.
 3. **Rangée « Nouveautés »** en tête de Films & Séries, si elle n'y est pas déjà, à partir des ajouts des 7 derniers jours (30 jours si la semaine est trop maigre).
 
+**État (9 décembre 2026) :** fait.
+- **Regroupement sur la vraie liste :** 133 002 films donnent 64 134 fiches (68 868 copies rangées en versions). 28 787 séries donnent 16 143 fiches. Seuls 414 titres de films identiques restent séparés, soit 0,7 % des fiches, sans erreur évidente : les règles restent telles quelles. Détail dans l'étude de la source.
+- **Détails des films :** c'était déjà en place. Ils sont lus à l'ouverture de la fiche, puis en arrière-plan (`vodEnrichment`), en pause pendant tout import, chargement des films de la nuit compris, et pendant la lecture.
+- **Nouveautés :** la rangée « Ajoutés cette semaine » (sur 30 jours si la semaine est maigre) existait. Elle passe en tête de Films & Séries, après « Reprendre ».
+
 **Critères d'acceptation :** tests sur des listes inventées (même identifiant TMDB en FR et EN donne une fiche avec deux versions), et le comptage sur la vraie liste consigné dans l'étude.
 
 ---

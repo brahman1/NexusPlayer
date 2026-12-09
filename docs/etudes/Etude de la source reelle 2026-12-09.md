@@ -147,6 +147,21 @@ Le guide ne sait presque pas rapprocher un même match entre langues : chaque la
 
 **Doublons.** 133 002 films ne font que 96 272 titres distincts (même nom et même année) : **36 730 copies, soit 28 %**. Côté séries : 28 787 entrées pour 22 184 titres distincts.
 
+**Regroupement en fiches (mesuré le 9 décembre 2026, liste retéléchargée).** Règles actuelles : même identifiant TMDB du fournisseur, et même titre nettoyé ou même année.
+
+| | Films | Séries |
+|---|---|---|
+| Entrées | 133 002 | 28 787 |
+| Avec un identifiant TMDB | 125 264 | 27 368 |
+| Fiches après regroupement | **64 134** | **16 143** |
+| Copies rangées en versions d'une fiche | 68 868 (52 %) | 12 644 (44 %) |
+| Titres identiques (nom et année) restés en plusieurs fiches | 414 (447 fiches en trop) | 25 |
+| … dont une copie sans identifiant | 228 | 11 |
+| … dont des identifiants différents | 186 | 14 |
+
+- Le regroupement va plus loin que le nom : 96 272 titres distincts par le nom donnent 64 134 fiches, parce que les titres traduits se rejoignent par l'identifiant.
+- Les copies restées à part pèsent 0,7 % des fiches. Des identifiants différents désignent souvent un remake ou une erreur du fournisseur : les garder séparés est voulu. Fusionner les copies sans identifiant sur le seul titre ferait courir ce risque pour 228 titres. Les règles ne changent pas.
+
 **Nouveautés.** 424 films et 427 séries ajoutés depuis 7 jours ; 1 220 films et 603 séries depuis 30 jours.
 
 ## 6. Ce que ça implique pour l'organisation
