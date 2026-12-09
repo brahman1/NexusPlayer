@@ -1,4 +1,4 @@
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { type Href, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { breakpoints, screenSizeOf } from '../theme/screen';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { perfMark } from '../services/perfMarkers';
@@ -219,10 +219,12 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
   const stationsTitle = playlistId ? sourceNames.get(playlistId) ?? tx('Chaînes', 'Channels') : tx('Direct', 'Live');
   const modeOptions: { key: LiveMode; label: string }[] = [{ key: 'now', label: tx('Maintenant', 'Now') }, { key: 'tonight', label: tx('Ce soir', 'Tonight') }, { key: 'guide', label: tx('Guide', 'Guide') }];
   // One tap away on a phone: favourites, the viewer's countries and the themes watched most (sport first).
+  const openMatches = () => router.push('/matches' as Href);
   const toggleTheme = (theme: ContentThemeId) => setFilters((value) => ({ ...value, theme: value.theme === theme ? undefined : theme }));
   const quickChips: FilterChipItem[] = [
     { key: 'favorites', label: tx('Favoris', 'Favorites'), active: Boolean(filters.favorites), onPress: () => setFilters((value) => ({ ...value, favorites: value.favorites ? undefined : true })) },
     { key: 'sports', label: contentThemeLabel('sports', language), active: filters.theme === 'sports', onPress: () => toggleTheme('sports') },
+    { key: 'matches', label: tx('Matchs', 'Matches'), active: false, onPress: openMatches },
     ...(choices.countries.length > 0 ? [{ key: 'countries', label: choices.countries.length === 1 ? localizedCountryName(choices.countries[0]!, language) : tx('Mes pays', 'My countries'), active: Boolean(filters.countries?.length), onPress: () => setFilters((value) => ({ ...value, countries: value.countries?.length ? undefined : choices.countries })) }] : []),
     ...(['news', 'kids', 'cinema'] as ContentThemeId[]).map((theme) => ({ key: theme, label: contentThemeLabel(theme, language), active: filters.theme === theme, onPress: () => toggleTheme(theme) })),
   ];
@@ -260,7 +262,7 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
         <TextInput autoFocus={rows} onBlur={() => setSearchFocused(false)} onFocus={() => setSearchFocused(true)} returnKeyType="search" accessibilityLabel={tx('Rechercher dans toutes les chaînes', 'Search all channels')} autoCapitalize="none" autoCorrect={false} onChangeText={setQuery} placeholder={tx('Rechercher : beIN, TF1, Algérie, sport…', 'Search: beIN, BBC, Algeria, sports…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} />
         {searchMode && <FocusableCard accessibilityRole="button" onPress={() => { setQuery(''); setSearchFocused(false); Keyboard.dismiss(); }} still style={styles.cancel}><Text style={styles.cancelText}>{tx('Annuler', 'Cancel')}</Text></FocusableCard>}
       </View>}
-      {!rows && <LiveQuickFilters filters={filters} myCountries={choices.countries} onChange={setFilters} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />}
+      {!rows && <LiveQuickFilters filters={filters} myCountries={choices.countries} onChange={setFilters} onMatches={playlistId ? undefined : openMatches} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />}
       {connection.offline && <Text accessibilityRole="alert" style={styles.subtitle}>{tx('Hors ligne · catalogue enregistré disponible. La lecture nécessite une connexion.', 'Offline · saved catalog available. Playback requires a connection.')}</Text>}
       {error && <View accessibilityRole="alert" style={styles.errorRow}><Text style={styles.error}>{tx('Actualisation impossible. Le dernier catalogue reste disponible.', 'Unable to refresh. Your last catalog remains available.')}</Text><ActionButton variant="secondary" label={tx('Réessayer', 'Retry')} onPress={() => setGeneration((value) => value + 1)} /></View>}
     </View>

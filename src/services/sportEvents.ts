@@ -10,7 +10,9 @@
  */
 import type { GuideSlot } from '../repositories/LiveProgrammeRepository';
 import { titleKey } from '../repositories/searchIndex';
+import { prefixLanguage } from './channelPresentation';
 import { classifyContentText } from './contentTaxonomy';
+import { teamKey } from './sportTeams';
 import type { LiveStation } from './liveCatalog';
 
 export type SportEventStatus = 'empty' | 'ended' | 'live' | 'next' | null;
@@ -236,40 +238,98 @@ export function deadEventStations(events: readonly SportEventStation[], now: num
   return new Set(events.filter(({ event }) => { const timing = sportTiming(event, now); return timing === 'empty' || timing === 'over'; }).map(({ station }) => station.id));
 }
 
-/** A match as the home screen offers it: what, when, and the channel to open. */
-export type SportMatch = { key: string; title: string; detail: string | null; startsAt: number; endsAt: number | null; live: boolean; station: LiveStation };
+/** One channel showing a match: its language when known (`AR`, `FR`) and its own name (`beIN Sports 1`, `SOCCER PPV 22`). */
+export type MatchVersion = { station: LiveStation; language: string | null; channel: string };
+/**
+ * A match as the home screen and « Matchs du jour » offer it: what, when, and every channel showing it, in
+ * the viewer's languages first. `station` is the one a press opens: the first version.
+ */
+export type SportMatch = { key: string; title: string; detail: string | null; startsAt: number; endsAt: number | null; live: boolean; station: LiveStation; versions: MatchVersion[] };
 const SIDE_WORDS = new Set(['vs', 'v', 'at']);
+/** `Ligue 1 : PSG - OM` → `PSG - OM`; a guide title may name the sport, then the competition. */
+const withoutCompetition = (title: string) => title.replace(/^(?:[^:|]{1,40}:\s*){1,2}/, '').trim();
 /** The same match from the guide and from an event channel: `Ligue 1 : PSG - OM` and `PSG vs. OM`. */
-const matchKey = (title: string) => titleKey(title.replace(/^[^:]*:\s*/, '')).split(' ').filter((word) => word && !SIDE_WORDS.has(word)).join(' ');
+const matchKey = (title: string) => titleKey(withoutCompetition(title)).split(' ').filter((word) => word && !SIDE_WORDS.has(word)).join(' ');
+/**
+ * The two teams a title names, as keys from the list of teams, in a fixed order: `PSG vs. OM`,
+ * `Marseille - Paris SG` and `باريس سان جيرمان - مرسيليا` give the same. Null without two sides.
+ */
+export function matchTeams(title: string) {
+  const sides = matchSides(withoutCompetition(title));
+  return sides.length === 2 ? sides.map(teamKey).sort().join(' | ') : null;
+}
+/** Two names of one match start at most this far apart (a guide slot opens before kick-off). */
+export const SAME_MATCH_MS = 30 * MINUTE_MS;
+/** The country tag ending an event name (`… | FR: SOCCER PPV 22`), read for the language of the channel. */
+const CHANNEL_TAG = /\|\s*([A-Z]{2,3}):\s*[^|]*$/;
+
+function versionOf(station: LiveStation, channel: string | null): MatchVersion {
+  const name = station.variants[0]?.name ?? station.name;
+  const tag = CHANNEL_TAG.exec(name)?.[1];
+  const language = station.variants.find((variant) => variant.language)?.language ?? (tag ? prefixLanguage(`${tag}:`) : null);
+  return { station, language, channel: channel ?? station.name };
+}
+
+/** The versions in the viewer's languages first (in their order), then the others by language, unknown last. */
+export function orderVersions(versions: readonly MatchVersion[], languages: readonly string[]) {
+  const rank = (version: MatchVersion) => { const at = languages.indexOf(version.language ?? ''); return at >= 0 ? at : version.language ? languages.length : languages.length + 1; };
+  return [...versions].sort((a, b) => rank(a) - rank(b) || (a.language ?? '').localeCompare(b.language ?? '') || a.channel.localeCompare(b.channel));
+}
 
 /**
- * Matches on air now and in the next `hours`, from two sources: the provider's event channels of the
- * viewer's countries and the guide of sports channels (titles naming two sides or a competition). An
- * event channel counts only when its time is sure: a `Live` written without one may date from the last
- * synchronization, hours ago. Live first, then by time; one card per match.
+ * Matches on air now and in the next `hours`, from two sources: the provider's event channels and the
+ * guide of sports channels (titles naming two sides or a competition). Every match is kept, whatever its
+ * country: one card per match, its channels in every language behind it. The same match is told by its
+ * two teams (the list of teams reads names in several languages) within half an hour, else by its title.
+ * An event channel counts only when its time is sure: a `Live` written without one may date from the
+ * last synchronization, hours ago. Live first, then those the viewer can follow in their languages, then by time.
  */
 export function tonightMatches(events: readonly SportEventStation[], sports: readonly LiveStation[], schedule: ReadonlyMap<string, readonly GuideSlot[]>,
-  now: number, countries: readonly string[], size = 18, hours = 12): SportMatch[] {
-  const horizon = now + hours * HOUR_MS, wanted = new Set(countries);
-  const matches: SportMatch[] = [];
+  now: number, languages: readonly string[], size = 18, hours = 12): SportMatch[] {
+  const horizon = now + hours * HOUR_MS;
+  type Found = { key: string; title: string; detail: string | null; startsAt: number; endsAt: number; live: boolean; version: MatchVersion; slot?: true };
+  const found: Found[] = [];
   for (const { station, event } of events) {
-    if (wanted.size && !wanted.has(station.country ?? '')) continue;
     if (event.at === null || !event.exact) continue;
     // A dated slot of the provider is not always a match: `RedZone - Week 14`.
     if (!isMatchTitle(event.competition ? `${event.competition} : ${event.title}` : event.title)) continue;
     const timing = sportTiming(event, now);
     if (timing !== 'live' && !(timing === 'upcoming' && event.at <= horizon)) continue;
-    matches.push({ key: `event:${station.id}`, title: event.title, detail: [event.competition, event.channel].filter(Boolean).join(' · ') || null,
-      startsAt: event.at, endsAt: event.at + EVENT_MS, live: timing === 'live', station });
+    found.push({ key: `event:${station.id}`, title: event.title, detail: event.competition, startsAt: event.at, endsAt: event.at + EVENT_MS, live: timing === 'live', version: versionOf(station, event.channel) });
   }
   for (const station of sports) {
     for (const slot of schedule.get(station.id) ?? []) {
       const startsAt = Date.parse(slot.startsAt), endsAt = Date.parse(slot.endsAt);
       if (!(endsAt > now) || startsAt > horizon || !isMatchTitle(slot.title)) continue;
-      matches.push({ key: `guide:${station.id}:${slot.startsAt}`, title: slot.title, detail: station.name, startsAt, endsAt, live: startsAt <= now, station });
+      const competition = slot.title.includes(':') ? slot.title.slice(0, slot.title.lastIndexOf(':')).trim() || null : null;
+      found.push({ key: `guide:${station.id}:${slot.startsAt}`, title: withoutCompetition(slot.title) || slot.title, detail: competition, startsAt, endsAt, live: startsAt <= now, version: versionOf(station, null), slot: true });
     }
   }
-  matches.sort((a, b) => Number(b.live) - Number(a.live) || a.startsAt - b.startsAt);
-  const seen = new Set<string>();
-  return matches.filter((match) => { const key = matchKey(match.title); return !seen.has(key) && Boolean(seen.add(key)); }).slice(0, size);
+  found.sort((a, b) => Number(b.live) - Number(a.live) || a.startsAt - b.startsAt);
+  type Group = SportMatch & { teams: string | null; words: string; slots: [number, number][] };
+  const groups: Group[] = [];
+  // Close in time: kick-offs half an hour apart at most, or one inside a guide slot of the other (a slot
+  // opens with the build-up, an hour before at times).
+  const near = (group: Group, item: Found) => Math.abs(group.startsAt - item.startsAt) <= SAME_MATCH_MS
+    || group.slots.some(([start, end]) => item.startsAt >= start && item.startsAt < end)
+    || (item.slot === true && group.startsAt >= item.startsAt && group.startsAt < item.endsAt);
+  for (const item of found) {
+    const teams = matchTeams(item.title), words = matchKey(item.title);
+    const group = groups.find((candidate) => near(candidate, item) && (teams && candidate.teams ? teams === candidate.teams : words === candidate.words))
+      // Without two sides to compare, the same words are the same match, whatever the time written.
+      ?? (teams ? undefined : groups.find((candidate) => candidate.words === words));
+    if (!group) {
+      groups.push({ key: item.key, title: item.title, detail: item.detail, startsAt: item.startsAt, endsAt: item.endsAt, live: item.live, station: item.version.station, versions: [item.version], teams, words, slots: item.slot ? [[item.startsAt, item.endsAt]] : [] });
+      continue;
+    }
+    if (item.slot) group.slots.push([item.startsAt, item.endsAt]);
+    if (!group.versions.some((version) => version.station.id === item.version.station.id)) group.versions.push(item.version);
+    group.live ||= item.live;
+    group.detail ??= item.detail;
+  }
+  const speaks = (match: SportMatch) => match.versions.some((version) => version.language && languages.includes(version.language));
+  return groups.map((group): SportMatch => {
+    const versions = orderVersions(group.versions, languages);
+    return { key: group.key, title: group.title, detail: group.detail, startsAt: group.startsAt, endsAt: group.endsAt, live: group.live, versions, station: versions[0]!.station };
+  }).sort((a, b) => Number(b.live) - Number(a.live) || Number(speaks(b)) - Number(speaks(a)) || a.startsAt - b.startsAt).slice(0, size);
 }

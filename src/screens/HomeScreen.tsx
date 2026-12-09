@@ -1,4 +1,7 @@
 import { type Href, useFocusEffect, useRouter } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { FocusableCard } from '../components/FocusableCard';
+import { watchMatch } from '../services/matchContext';
 import { useScreenSize } from '../theme/screen';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, View } from 'react-native';
@@ -158,7 +161,8 @@ export function HomeScreen() {
     return () => { active = false; };
   }, [generation]));
   // The guide is read again every minute: programmes end, the progress bars move, matches start.
-  const countries = choices.countries;
+  // Every match is offered, whatever its country: the viewer's languages only put theirs first.
+  const matchLanguages = useMemo(() => [...new Set([...choices.liveLanguages, language])].join(','), [choices.liveLanguages, language]);
   useFocusEffect(useCallback(() => {
     let active = true;
     let events = eventsByCatalog.get(stations) ?? null;
@@ -167,7 +171,7 @@ export function HomeScreen() {
       if (!active) return;
       const now = Date.now();
       if (events) { const found = events; setHiddenEvents((current) => { const dead = deadEventStations(found, now); return dead.size === current.size && [...dead].every((id) => current.has(id)) ? current : dead; }); }
-      setMatches(tonightMatches(events ?? [], sports, matchSchedule.current, now, countries, 18, MATCH_HOURS));
+      setMatches(tonightMatches(events ?? [], sports, matchSchedule.current, now, matchLanguages.split(','), 18, MATCH_HOURS));
     };
     const refresh = () => {
       const at = new Date();
@@ -187,7 +191,7 @@ export function HomeScreen() {
     let timer: ReturnType<typeof setInterval> | undefined;
     const first = setTimeout(() => { refresh(); timer = setInterval(refresh, 60_000); }, last && fresh ? 60_000 - (Date.now() - last.at) : 60_000);
     return () => { active = false; clearTimeout(first); if (timer) clearInterval(timer); };
-  }, [stations, countries]));
+  }, [stations, matchLanguages]));
   const [personalizeClosed, setPersonalizeClosed] = useState(homeHints.personalizeClosed);
   const hasPersonalization = preferences.getPreferredCountries().length + preferences.getPreferredLanguages().length + preferences.getPreferredThemes().length > 0;
   useFocusEffect(useCallback(() => {
@@ -382,7 +386,8 @@ export function HomeScreen() {
         {/* Comes in whole like a row: else its button lands on the bottom edge, its text cut. */}
         {!hasPersonalization && !personalizeClosed && <RevealRow><Panel style={styles.welcomePanel}><View style={styles.welcomeCopy}><Text style={styles.welcomeTitle}>{tx('Créez votre univers en moins d’une minute', 'Build your world in under a minute')}</Text><Text style={styles.notice}>{tx('Choisissez vos sports, genres, langues et pays : l’accueil met en avant leurs chaînes et leurs programmes.', 'Choose your sports, genres, languages and countries: home puts their channels and programmes first.')}</Text></View><ActionButton icon="sparkles-outline" label={tx('Personnaliser', 'Personalize')} onPress={() => router.push('/(tabs)/content-preferences' as Href)} /><RoundButton icon="close" label={tx('Masquer cette carte', 'Hide this card')} onPress={() => { homeHints.closePersonalize(); setPersonalizeClosed(true); }} testID="home-personalize-close" /></Panel></RevealRow>}
         {show('matches') && <ContentRail data={matches} keyExtractor={(item) => item.key} subtitle={matches.some((item) => item.live) ? tx('En direct d’abord, puis les prochaines heures', 'Live first, then the next hours') : tx('Dans les prochaines heures', 'In the next hours')}
-          renderItem={({ item }) => <MatchCard match={item} now={clock} onFocus={feature(matchFeature(item))} onPress={() => playStation(item.station)} width={cardWidth} />} title={tx('Matchs en direct et ce soir', 'Live and upcoming matches')} />}
+          footer={<FocusableCard accessibilityLabel={tx('Tous les matchs du jour', 'All today’s matches')} accessibilityRole="button" onPress={() => router.push('/matches' as Href)} style={[styles.allMatches, { width: Math.round(cardWidth * 0.6) }]} testID="home-all-matches"><Ionicons color={colors.text} name="football-outline" size={26} /><Text style={styles.allMatchesText}>{tx('Tous les matchs du jour', 'All today’s matches')}</Text></FocusableCard>}
+          renderItem={({ item }) => <MatchCard match={item} now={clock} onFocus={feature(matchFeature(item))} onPress={() => { watchMatch(item); playStation(item.station); }} width={cardWidth} />} title={tx('Matchs en direct et ce soir', 'Live and upcoming matches')} />}
         {show('sport') && liveRow(rows.sport, tx('Sport en direct', 'Live sport'))}
         {show('mine') && liveRow(rows.mine, tx('Mes chaînes', 'My channels'))}
         {show('fromHome') && liveRow(rows.fromHome, countryNames.length ? tx(`Chaînes : ${countryNames.join(', ')}`, `Channels: ${countryNames.join(', ')}`) : tx('Chaînes de vos pays', 'Channels from your countries'))}
@@ -400,6 +405,8 @@ export function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  allMatches: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: colors.surface, gap: spacing.sm, justifyContent: 'center', padding: spacing.md },
+  allMatchesText: { color: colors.text, fontSize: textScale.label, fontWeight: '600', textAlign: 'center' },
   container: { gap: spacing.xl, paddingBottom: 96 },
   // No room below the last row: Down there scrolled into it and hid the row's name and the top of its posters.
   pinnedRows: { paddingBottom: spacing.sm, paddingTop: spacing.sm },

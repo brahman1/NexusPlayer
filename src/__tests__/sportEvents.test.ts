@@ -96,18 +96,20 @@ describe('matches tonight', () => {
     expect([...deadEventStations(events, now)]).toEqual(['ppv25', 'ppv26']);
   });
 
-  it('offers what is live, then tonight, from event channels of the viewer\'s countries and the sports guide', () => {
-    const found = tonightMatches(events, [bein], schedule, now, ['FR']);
-    expect(found.map((match) => [match.title, match.live, match.station.id])).toEqual([
-      // The same match on an event channel is offered once.
-      ['Ligue 1 : PSG - OM', true, 'bein'],
-      ['Premier League : Arsenal - Chelsea', false, 'bein'],
-      ['Lyon vs. Lens', false, 'ppv23'],
+  it('offers every match, live first, then those in the viewer\'s languages, from event channels and the sports guide', () => {
+    const found = tonightMatches(events, [bein], schedule, now, ['fr']);
+    expect(found.map((match) => [match.title, match.live, match.station.id, match.versions.map((version) => version.station.id)])).toEqual([
+      // The same match on an event channel and in the guide (whose slot opens an hour before) is one card.
+      ['PSG - OM', true, 'ppv22', ['ppv22', 'bein']],
+      // Another country's match stays: only the order follows the language.
+      ['Betis vs. Sevilla', true, 'es1', ['es1']],
+      ['Lyon vs. Lens', false, 'ppv23', ['ppv23']],
+      ['Arsenal - Chelsea', false, 'bein', ['bein']],
     ]);
-    expect(found[2]).toMatchObject({ detail: 'Ligue 1 · SOCCER PPV 23', startsAt: Date.parse('2026-12-06T21:00:00Z'), endsAt: Date.parse('2026-12-07T00:00:00Z') });
-    expect(tonightMatches(events, [], new Map(), now, ['FR'])[0]).toMatchObject({ title: 'PSG vs. OM', detail: 'Ligue 1 · SOCCER PPV 22', startsAt: Date.parse('2026-12-06T18:45:00Z') });
-    // Without countries chosen, every country's events.
-    expect(tonightMatches(events, [], new Map(), now, []).map((match) => match.station.id)).toEqual(['es1', 'ppv22', 'ppv23']);
+    expect(found[0]!.versions.map((version) => [version.language, version.channel])).toEqual([['fr', 'SOCCER PPV 22'], [null, 'beIN SPORTS 1']]);
+    expect(found[2]).toMatchObject({ detail: 'Ligue 1', startsAt: Date.parse('2026-12-06T21:00:00Z'), endsAt: Date.parse('2026-12-07T00:00:00Z') });
+    expect(found[3]).toMatchObject({ detail: 'Premier League' });
+    expect(tonightMatches(events, [], new Map(), now, ['es']).map((match) => match.station.id)).toEqual(['es1', 'ppv22', 'ppv23']);
   });
 
   it('leaves out an event channel whose title is not a match', () => {
