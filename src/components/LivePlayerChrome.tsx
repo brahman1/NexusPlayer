@@ -7,6 +7,7 @@ import { AccessibilityInfo, BackHandler, Platform, Pressable, StyleSheet, View }
 import { useTVEventHandler } from '../platform/tv';
 import { Text } from './NexusText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { livePictureInPicture } from '../services/livePictureInPicture';
 import { useI18n, directionalIconStyle } from '../i18n';
 import { colors, typography } from '../theme/tokens';
 import { focusOn } from './tvFocus';
@@ -117,7 +118,7 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
         <View style={styles.group}>{fullscreen && !narrow && action(tx('Chaîne précédente', 'Previous channel'), 'play-skip-back', onPrevious)}{action(paused ? tx('Reprendre la lecture', 'Resume playback') : tx('Mettre en pause', 'Pause playback'), paused ? 'play' : 'pause', onPause, true)}{fullscreen && !narrow && action(tx('Chaîne suivante', 'Next channel'), 'play-skip-forward', onNext)}{behindLive && onLive ? <Pressable accessibilityRole="button" accessibilityLabel={tx('Revenir au direct', 'Back to live')} onFocus={reveal} onPress={() => { onLive(); reveal(); }}
           style={({ focused }) => [styles.live, styles.liveButton, tightBar && styles.liveButtonTight, focused && styles.focused]}><View style={[styles.dot, styles.dotBehind]} />{!tightBar && <Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text>}</Pressable>
           : <View accessible={tightBar} accessibilityLabel={tx('DIRECT', 'LIVE')} style={styles.live}><View style={styles.dot} />{!tightBar && <Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text>}</View>}</View>
-        <View style={styles.group}>{fullscreen && onFavorite && action(isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite'), isFavorite ? 'heart' : 'heart-outline', onFavorite, false, { selected: !!isFavorite })}{fullscreen && onChannels && action(tx('Liste des chaînes', 'Channel list'), 'list-outline', onChannels)}{action(muted ? tx('Activer le son', 'Unmute') : tx('Couper le son', 'Mute'), muted ? 'volume-mute-outline' : 'volume-high-outline', onMute)}{action(tx('Langues et qualités', 'Languages and qualities'), 'options-outline', onVersions)}{action(fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen'), fullscreen ? 'contract-outline' : 'expand-outline', onFullscreen)}</View>
+        <View style={styles.group}>{fullscreen && onFavorite && action(isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite'), isFavorite ? 'heart' : 'heart-outline', onFavorite, false, { selected: !!isFavorite })}{fullscreen && onChannels && action(tx('Liste des chaînes', 'Channel list'), 'list-outline', onChannels)}{action(muted ? tx('Activer le son', 'Unmute') : tx('Couper le son', 'Mute'), muted ? 'volume-mute-outline' : 'volume-high-outline', onMute)}{action(tx('Langues et qualités', 'Languages and qualities'), 'options-outline', onVersions)}{!Platform.isTV && action(tx('Image dans l’image', 'Picture in Picture'), 'albums-outline', () => { void livePictureInPicture.start(); })}{action(fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen'), fullscreen ? 'contract-outline' : 'expand-outline', onFullscreen)}</View>
       </View>
     </View>}
   </View>;

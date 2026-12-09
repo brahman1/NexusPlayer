@@ -17,6 +17,7 @@ import { experience } from '../storage/experience';
 import { preferredTrack, trackDisplayName } from '../services/trackPreferences';
 import type { PictureFit, PlaybackTrackOptions } from './PlaybackTrackOptions';
 import { setNativeAudio, setNativeSubtitle } from '../services/nativeTrackSelection';
+import { livePictureInPicture } from '../services/livePictureInPicture';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -73,6 +74,8 @@ function PlaybackProblem({ message, retry, reconnect }: { message: string; retry
 export function NativeLiveSurface({ channel, paused, muted, onAutomaticRetry, onRetry, onEngineFailure, onEngineReady, retryAttempt, onProblem, onStall, onSystemPause, onReopen, reconnecting, onTracks, onViewed, contentFit = 'contain' }: Props) {
   const { tx } = useI18n();
   const [firstFrame, setFirstFrame] = useState(false);
+  const view = useRef<VideoView>(null);
+  useEffect(() => livePictureInPicture.register(() => view.current?.startPictureInPicture()), []);
   const source: VideoSource = channel.streamUrl.toLowerCase().includes('.m3u8') ? { uri: channel.streamUrl, contentType: 'hls' } : { uri: channel.streamUrl };
   const player = useVideoPlayer(source, (instance) => {
     instance.timeUpdateEventInterval = 0.5;
@@ -122,7 +125,7 @@ export function NativeLiveSurface({ channel, paused, muted, onAutomaticRetry, on
     return () => clearTimeout(timer);
   }, [onAutomaticRetry, onEngineFailure, onEngineReady, paused, reconnectPending, retryAttempt, status]);
   return <View style={styles.surface}>
-    <VideoView allowsPictureInPicture contentFit={contentFit} fullscreenOptions={{ enable: false }} nativeControls={false} onFirstFrameRender={() => { setFirstFrame(true); onEngineReady(); }} player={player} startsPictureInPictureAutomatically={!Platform.isTV} style={styles.video} />
+    <VideoView ref={view} allowsPictureInPicture contentFit={contentFit} fullscreenOptions={{ enable: false }} nativeControls={false} onFirstFrameRender={() => { setFirstFrame(true); onEngineReady(); }} player={player} startsPictureInPictureAutomatically={!Platform.isTV} style={styles.video} />
     {((status === 'loading' && activity.buffering) || watchdog.stalled) && !paused && <Loading reconnecting={reconnecting || watchdog.stalled} />}
     {status === 'error' && <PlaybackProblem message={error?.message ?? tx('Lecture impossible', 'Playback failed')} retry={onRetry} reconnect={reconnectPending ? tx(`Reconnexion ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS}…`, `Reconnecting ${retryAttempt + 1}/${MAX_LIVE_RECONNECT_ATTEMPTS}…`) : undefined} />}
   </View>;
@@ -137,6 +140,7 @@ export function VlcLiveSurface({ channel, paused, muted, onEngineFailure, onEngi
   // VLC stops right after an error: that stop is the error's, already handled, not a stream that ended.
   const failed = useRef(false);
   const playing = useRef(false);
+  useEffect(() => livePictureInPicture.register(() => player.current?.startPictureInPicture()), []);
   const watchdog = useLiveStallWatchdog(ready && !paused && !error, { onStall, onSystemPause, onResume: (away) => { if (away > LIVE_RESUME_MAX_AWAY_MS) onReopen(); else void player.current?.play().catch(() => undefined); } });
   const [audio, setAudio] = useState<MediaTrack[]>([]);
   const [subtitles, setSubtitles] = useState<MediaTrack[]>([]);
