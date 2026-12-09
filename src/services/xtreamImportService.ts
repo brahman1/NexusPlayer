@@ -166,10 +166,6 @@ async function refreshXtreamPlaylistNow(playlist: Playlist, onStep?: (step: Refr
   }
 }
 
-export async function resolveXtreamChannel(channel: Channel): Promise<Channel> {
-  return (await resolveXtreamChannelCandidates(channel))[0]!;
-}
-
 export async function resolveXtreamChannelCandidates(channel: Channel): Promise<Channel[]> {
   if (!channel.streamUrl.startsWith('xtream://')) return [channel];
   const { endpoint, credentials } = await loadXtreamAccess(channel.playlistId);

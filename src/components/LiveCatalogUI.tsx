@@ -24,21 +24,6 @@ export function LiveLogo({ name, uri, compact = false }: { name: string; uri: st
     : <Text style={[styles.logoText, compact && { fontSize: textScale.label }]}>{name.slice(0, 3).toUpperCase()}</Text>}</View>;
 }
 
-export function LiveStationCard({ station, width, onPress }: { station: LiveStation; width: number; onPress: () => void }) {
-  const { language, tx } = useI18n();
-  const languages = [...new Set(station.variants.map((v) => v.language).filter((v): v is string => Boolean(v)))];
-  const qualities = [...new Set(station.variants.map((v) => v.quality).filter(Boolean))];
-  return <FocusableCard focusKey={`station:${station.id}`} accessibilityLabel={`${station.name}, ${station.variants.length} ${tx('versions', 'versions')}`} accessibilityRole="button" onPress={onPress} style={[styles.card, { width }]}>
-    <View style={styles.cardTop}><Text style={styles.live}>{tx('● DIRECT', '● LIVE')}</Text>{station.isFavorite && <Ionicons name="heart" color={colors.accent} size={17} />}</View>
-    <LiveLogo name={station.name} uri={station.logoUrl} />
-    <Text numberOfLines={2} style={styles.cardTitle}>{localizePresentationName(station.name, language)}</Text>
-    <Text numberOfLines={1} style={styles.caption}>{station.network ?? contentThemeLabel(station.theme, language)}</Text>
-    <Text numberOfLines={2} style={styles.caption}>{[station.country ? localizedCountryName(station.country, language) : null,
-      languages.length === 1 ? localizedLanguageName(languages[0]!, language) : languages.length ? tx(`${languages.length} langues`, `${languages.length} languages`) : null].filter(Boolean).join(' · ')}</Text>
-    <View style={styles.cardBottom}><Text style={styles.quality}>{qualities.map((quality) => quality!.toUpperCase()).join(' / ') || tx('Qualité non précisée', 'Quality unspecified')}</Text><Text style={styles.versionCount}>{station.variants.length > 1 ? tx(`${station.variants.length} versions`, `${station.variants.length} versions`) : tx(`${station.variants.length} version`, `${station.variants.length} version`)}</Text></View>
-  </FocusableCard>;
-}
-
 export function LiveModal({ title, onClose, children }: PropsWithChildren<{ title: string; onClose: () => void }>) {
   const { tx } = useI18n();
   return <Modal animationType="fade" onRequestClose={onClose} transparent supportedOrientations={['portrait', 'landscape-left', 'landscape-right']} visible>
@@ -136,12 +121,8 @@ export function LiveStationSheet({ station, preferredLanguages, onPlay, onFavori
 }
 
 const styles = StyleSheet.create({
-  card: { gap: 7, padding: 14, minHeight: 240, overflow: 'hidden' },
-  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 22 },
-  cardTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '900', minHeight: 42 },
-  cardBottom: { gap: 5, marginTop: 'auto' }, live: { color: colors.live, fontWeight: '900', fontSize: textScale.badge, letterSpacing: 1 },
-  caption: { color: colors.textMuted, fontSize: textScale.meta, lineHeight: 19 }, quality: { color: colors.accentStrong, fontSize: textScale.badge, fontWeight: '800' },
-  versionCount: { color: colors.textMuted, fontSize: textScale.badge },
+  live: { color: colors.live, fontWeight: '900', fontSize: textScale.badge, letterSpacing: 1 },
+  caption: { color: colors.textMuted, fontSize: textScale.meta, lineHeight: 19 },
   logo: { backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', width: 86, height: 60, overflow: 'hidden' },
   logoImage: { height: 48, width: 72 }, logoText: { color: colors.text, fontWeight: '900', fontSize: textScale.pageTitle },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', alignItems: 'center', justifyContent: 'center', padding: 12 },

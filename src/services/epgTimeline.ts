@@ -1,4 +1,3 @@
-export const EPG_WINDOW_HOURS = 4;
 export const EPG_SLOT_MINUTES = 30;
 export const EPG_PIXELS_PER_MINUTE = 4;
 

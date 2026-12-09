@@ -25,7 +25,6 @@ export type MatchDecision = { level: 'HIGH' | 'MEDIUM' | 'LOW'; score: number; a
 export type UserOverride = { title?: string; genres?: string[]; language?: string | null;
   country?: string | null; adult?: boolean; hidden?: boolean };
 export type Category = { id: string; fr: string; en: string; axis: 'theme' | 'genre' | 'custom' | 'platform' | 'system' };
-export type CategoryAssignment = { canonicalId: string; categoryId: string; origin: Origin; confidence: number };
 export type Season = { seriesId: string; number: number | null; episodeIds: string[] };
 export type Episode = { id: string; seriesId: string; season: number | null; number: number | null; endNumber: number | null; sources: ContentSource[] };
 export type AggregationConfig = { version: number; high: number; medium: number;

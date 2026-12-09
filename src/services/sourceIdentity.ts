@@ -22,7 +22,3 @@ export function normalizeRemoteEndpoint(endpoint: string) {
 export function fingerprintRemoteEndpoint(endpoint: string) {
   return stableId('source', normalizeRemoteEndpoint(endpoint));
 }
-
-export function fingerprintLocalContent(content: string) {
-  return stableId('source', content);
-}

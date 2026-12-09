@@ -24,5 +24,3 @@ export const xtreamInputSchema = z.object({
   password: z.string().min(1, 'Le mot de passe est obligatoire'),
 });
 
-export type M3uUrlInput = z.infer<typeof m3uUrlInputSchema>;
-export type XtreamInput = z.infer<typeof xtreamInputSchema>;

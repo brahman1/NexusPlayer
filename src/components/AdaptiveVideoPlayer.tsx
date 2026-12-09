@@ -116,7 +116,6 @@ function LocalVideoPlayer(props: TrackedVideoPlayerProps) {
   </View>;
 }
 
-export function preferredEngineLabel(engine: PlaybackEngine) { return engine === 'native' ? translate('Natif', 'Native') : 'VLC'; }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },

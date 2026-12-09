@@ -54,8 +54,3 @@ export function runAutomaticSourceSync(now = Date.now()) {
   });
   return currentRun;
 }
-
-export function resetAutomaticSyncStateForTests() {
-  currentRun = null;
-  lastAttemptAt = 0;
-}

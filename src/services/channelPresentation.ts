@@ -243,7 +243,6 @@ export function episodeDisplayName(raw: string, season?: number, episode?: numbe
 }
 
 export function naturalSortKey(value: string) { return (isAscii(value) ? value : value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')).toLowerCase().replace(/\d+/g, (digits) => digits.padStart(12, '0')); }
-export function mediaSortKey(raw: string) { return naturalSortKey(mediaDisplayName(raw)); }
 
 function categoryPresentation(raw: string, kind: CategoryKind) {
   const cleaned = baseCleanup(raw);
