@@ -24,7 +24,7 @@ jest.mock('../repositories/WatchProgressRepository', () => ({ WatchProgressRepos
 jest.mock('../repositories/RecommendationRepository', () => ({ recommendationRepository: { similar: async () => [] } }));
 jest.mock('../services/xtreamImportService', () => ({ syncXtreamSeriesEpisodes: jest.fn(), syncXtreamMovieDetails: jest.fn(), prefetchXtreamMedia: jest.fn() }));
 jest.mock('../repositories/AggregationRepository', () => ({ aggregationRepository: {
-  presentation: async () => null, sources: jest.fn(async () => []), enrich: async () => ({ status: 'skipped' }), ensure: jest.fn(() => new Promise(() => {})),
+  presentation: async () => null, sources: jest.fn(async () => []), ensure: jest.fn(() => new Promise(() => {})),
 } }));
 jest.mock('../services/perfMarkers', () => ({ perfMark: jest.fn() }));
 

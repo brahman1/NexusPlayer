@@ -547,8 +547,6 @@ const el: Record<string, string> = {
   "Demo mode credits": "Συντελεστές λειτουργίας επίδειξης",
   "Demo mode exclusively uses the following open works. They are included only to verify the player.": "Η λειτουργία επίδειξης χρησιμοποιεί αποκλειστικά τα παρακάτω ανοιχτά έργα. Περιλαμβάνονται μόνο για τον έλεγχο του προγράμματος αναπαραγωγής.",
   "View license and credits": "Προβολή άδειας και συντελεστών",
-  "Metadata and credits": "Μεταδεδομένα και συντελεστές",
-  "When enrichment is enabled, the title, year and public content hints are sent to TMDB for identification. IPTV credentials and playback URLs are not sent.": "Όταν ο εμπλουτισμός είναι ενεργός, ο τίτλος, το έτος και δημόσιες ενδείξεις περιεχομένου αποστέλλονται στο TMDB για αναγνώριση. Τα διαπιστευτήρια IPTV και τα URL αναπαραγωγής δεν αποστέλλονται.",
   "Support": "Υποστήριξη",
   "For a privacy question, technical issue, or legal request: {0}.": "Για ερώτηση σχετικά με το απόρρητο, τεχνικό πρόβλημα ή νομικό αίτημα: {0}.",
   "Contact support": "Επικοινωνία με την υποστήριξη",

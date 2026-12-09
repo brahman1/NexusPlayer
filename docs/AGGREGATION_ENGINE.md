@@ -46,17 +46,17 @@ jamais une fusion ; les suggestions moyennes attendent une validation. Les remak
 années contradictoires, éditions régionales et +1 sont des barrières.
 
 Les étapes sont séparées : ingestion, parsing, normalisation tracée, identification,
-enrichissement facultatif, déduplication conservatrice, classification multiaxe,
+déduplication conservatrice, classification multiaxe,
 indexation SQLite et adaptation minimale des lecteurs de catalogue.
 
 Normalisation lourde sur runtime Worklets dédié sur appareils natifs, SQL asynchrone
 et lots bornés. Le parcours Node de test utilise un exécuteur pur ; il ne valide
 pas à lui seul le threading iOS/tvOS/Android réel.
 
-TMDB est facultatif, avec cache persistant, concurrence bornée, backoff, absence
-d’identifiants fournisseur/URLs privés dans les requêtes et aucun accès sans
-configuration/licence autorisée. Références :
-https://developer.themoviedb.org/docs/faq et https://developer.themoviedb.org/reference/search-movie.
+Aucune base de métadonnées externe (décision du 3 déc. 2026) : identification, classement
+et suggestions viennent seulement des données de la source (noms, dossiers, champs Xtream
+comme `tmdb`, genre, résumé) et de l'historique de l'appareil. Le client TMDB facultatif,
+jamais activé, a été retiré le 9 déc. 2026 (R5).
 
 Les rapports n’exportent ni noms bruts privés, ni URLs, ni identifiants d’abonnement.
 Le design et la palette ne sont pas refaits. FR/EN et commandes tactiles/D-pad conservés.
@@ -71,7 +71,6 @@ flowchart LR
   D --> E[Identités canoniques et décisions explicables]
   E --> F[Sources disponibles et priorités]
   E --> G[Favoris, corrections, reprises persistantes]
-  E --> H[TMDB facultatif et cache local]
   F --> I[Catalogues, recherche et lecteurs existants]
 ```
 
@@ -90,14 +89,10 @@ flowchart LR
 - `AggregationRepository` : ingestion paginée par clés indexées, empreintes,
   checkpoints, transactions exclusives lorsque disponibles, reprise, projections
   vers les lecteurs existants, variantes, choix de source et diagnostics.
-- `enrichment.ts` / `storage/metadataAccess.ts` : intégration TMDB facultative.
-  Deux requêtes concurrentes au maximum, budget de 40 requêtes réelles par session,
-  timeout de 8 s, trois tentatives bornées sur 429/5xx, réponses plafonnées à 2 Mo.
-  Cache positif 7 jours, négatif 6 heures, requêtes identiques mutualisées.
 
 Une nouvelle entrée sans preuve est marquée LOW/non identifiée. Elle reste accessible.
-Les IDs fournisseur ne sont pas des IDs TMDB. Un indice TMDB n'est accepté qu'après
-validation de la ressource, du titre/alias et de l'année lorsqu'elle est connue.
+Les IDs fournisseur ne sont pas des IDs TMDB. La référence `tmdb` d'une entrée Xtream
+n'est qu'un indice local de regroupement, jamais vérifiée auprès d'un service.
 Les métadonnées vérifiées survivent aux rafraîchissements ; les corrections utilisateur
 priment, y compris sur les genres vérifiés, et peuvent être réinitialisées.
 
@@ -177,9 +172,7 @@ n'est pas une certification des âges ni une analyse du contenu vidéo.
   de ce corpus n'était joint : il ne s'agit pas de la précision sur des playlists réelles.
 - 16 couples synthétiques de rapprochement : 4 rapprochements appliqués et corrects,
   **0 faux regroupement sur 12 cas négatifs**. Cela ne démontre pas un taux réel de 95 %.
-- TMDB : tests avec transport simulé, indisponibilité, résultats ambigus, conflit
-  d'année, cache, mutualisation, limite de concurrence/budget et backoff. L'application
-  réelle n'a émis **aucune requête externe de métadonnées** pendant ces mesures.
+- L'application n'émet **aucune requête externe de métadonnées**.
 - Compilations Hermes iOS, Android, Android TV et tvOS : contrôlées par export Expo.
   Un export de bundle n'est ni une compilation native signée ni un test sur appareil.
 
@@ -261,22 +254,14 @@ ajouter uniquement des alias revus, préciser l'édition nationale lorsqu'elle e
 ajouter les cas régionaux/+1/langues contradictoires, et incrémenter la version du
 référentiel. Ne pas baisser les seuils pour masquer des faux regroupements.
 
-**Activer TMDB** : obtenir l'accès/licence adapté à l'usage de l'application et une
-attribution/logo approuvés. Le point d'entrée propriétaire est
-`configureMetadataAccess(token, authorized, approvedLogoUrl)`, qui conserve l'accès dans
-SecureStore, jamais dans `EXPO_PUBLIC`. Tant qu'il n'est pas configuré, le système reste
-local. Les crédits apparaissent dans les informations légales lorsque l'accès approuvé
-est configuré. Aucun catalogue central obligatoire n'est introduit.
-
 Restent à valider ou à configurer explicitement :
 
 1. Qualité réelle ≥95 % : **non démontrée**. Il faut un corpus autorisé anonymisé,
    étiqueté et revu humainement, notamment les homonymes, remakes sans année, dossiers
    trompeurs et éditions internationales. Les cas incertains sont conservés, sans fusion
    forcée ; des doublons non résolus peuvent donc subsister.
-2. TMDB réel/licence/logo non configurés : enrichissement réel **désactivé**, couverture
-   externe de cette mesure **0 %**. Les affiches/logos fournis par les playlists restent
-   des informations fournisseur et ne sont pas présentés comme vérifiés.
+2. Aucune base externe : les affiches et logos fournis par les playlists restent des
+   informations fournisseur et ne sont pas présentés comme vérifiés.
 3. Catalogue M3U privé d'année, d'ID externe ou de coordonnées : aucune méthode locale
    ne peut garantir l'identité ou reconstruire des épisodes absents. Le rattachement
    initial d'une famille M3U est limité à la source, au dossier et au titre/année parsés.

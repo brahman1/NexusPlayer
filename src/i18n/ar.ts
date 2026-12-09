@@ -547,8 +547,6 @@ const ar: Record<string, string> = {
   "Demo mode credits": "اعتمادات الوضع التجريبي",
   "Demo mode exclusively uses the following open works. They are included only to verify the player.": "يستخدم الوضع التجريبي حصريًا الأعمال المفتوحة التالية. وهي مُدرجة فقط للتحقّق من المشغّل.",
   "View license and credits": "عرض الترخيص والاعتمادات",
-  "Metadata and credits": "البيانات الوصفية والاعتمادات",
-  "When enrichment is enabled, the title, year and public content hints are sent to TMDB for identification. IPTV credentials and playback URLs are not sent.": "عند تفعيل الإثراء، يُرسَل العنوان والسنة والتلميحات العامة عن المحتوى إلى TMDB للتعرّف عليه. لا تُرسَل بيانات اعتماد IPTV ولا روابط التشغيل.",
   "Support": "الدعم",
   "For a privacy question, technical issue, or legal request: {0}.": "لسؤال عن الخصوصية أو مشكلة تقنية أو طلب قانوني: {0}.",
   "Contact support": "التواصل مع الدعم",

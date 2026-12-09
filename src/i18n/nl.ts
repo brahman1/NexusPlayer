@@ -547,8 +547,6 @@ const nl: Record<string, string> = {
   "Demo mode credits": "Credits van de demomodus",
   "Demo mode exclusively uses the following open works. They are included only to verify the player.": "De demomodus gebruikt uitsluitend de volgende open werken. Ze zijn er alleen om de speler te testen.",
   "View license and credits": "Licentie en credits bekijken",
-  "Metadata and credits": "Metadata en credits",
-  "When enrichment is enabled, the title, year and public content hints are sent to TMDB for identification. IPTV credentials and playback URLs are not sent.": "Als verrijking is ingeschakeld, worden de titel, het jaar en openbare contentaanwijzingen naar TMDB gestuurd voor identificatie. IPTV-inloggegevens en afspeel-URL's worden niet verzonden.",
   "Support": "Support",
   "For a privacy question, technical issue, or legal request: {0}.": "Voor een privacyvraag, technisch probleem of juridisch verzoek: {0}.",
   "Contact support": "Contact opnemen met support",

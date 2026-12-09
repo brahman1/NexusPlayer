@@ -43,12 +43,9 @@ La sauvegarde automatique Android est désactivée. Le comportement du trousseau
 Apple après désinstallation dépend du système. Ne transmettez jamais de mot de
 passe, de lien IPTV complet ou de base locale à l'assistance.
 
-L'enrichissement TMDB est désactivé sans configuration autorisée de l'éditeur et
-attribution approuvée. S'il est activé, seuls le titre nettoyé, l'année, les indices
-publics de l'œuvre et la langue de recherche sont transmis à TMDB, qui reçoit
-également l'adresse IP. Les liens de lecture, comptes IPTV et historiques ne sont
-pas transmis. Le cache de métadonnées est local. Le code parental et l'accès
-facultatif aux métadonnées utilisent le stockage sécurisé du système. Les rapports
+L'application n'interroge aucune base de métadonnées externe : titres, affiches,
+genres et résumés viennent de vos sources et restent sur l'appareil. Le code
+parental utilise le stockage sécurisé du système. Les rapports
 de qualité exportés contiennent des compteurs et durées, sans noms ni URL de sources.
 
 Si vous contactez Brainfor, votre adresse e-mail, votre message et les pièces
@@ -89,11 +86,9 @@ without deleting favorites or resume positions. Android automatic backup is
 disabled; Apple's keychain behavior after uninstallation depends on the system.
 Never send passwords, complete IPTV URLs or your local database to support.
 
-TMDB enrichment is disabled without publisher-authorized configuration and approved
-attribution. When enabled, only the cleaned title, year, public work identifiers
-and search language are sent to TMDB, which also receives the IP address. Playback
-URLs, IPTV credentials and viewing history are not sent. Metadata is cached locally.
-The parental PIN and optional metadata access use system secure storage. Exported
+The app queries no external metadata database: titles, artwork, genres and plots
+come from your sources and stay on the device. The parental PIN uses system secure
+storage. Exported
 quality reports contain counters and timings, without source names or URLs.
 
 If you contact Brainfor, your email address, message and selected attachments are

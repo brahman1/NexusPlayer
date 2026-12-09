@@ -547,8 +547,6 @@ const pl: Record<string, string> = {
   "Demo mode credits": "Podziękowania trybu demo",
   "Demo mode exclusively uses the following open works. They are included only to verify the player.": "Tryb demo korzysta wyłącznie z poniższych otwartych utworów. Są dołączone tylko po to, by sprawdzić odtwarzacz.",
   "View license and credits": "Zobacz licencję i autorów",
-  "Metadata and credits": "Metadane i autorzy",
-  "When enrichment is enabled, the title, year and public content hints are sent to TMDB for identification. IPTV credentials and playback URLs are not sent.": "Gdy wzbogacanie jest włączone, tytuł, rok i publiczne wskazówki o treści są wysyłane do TMDB w celu identyfikacji. Dane logowania IPTV i adresy odtwarzania nie są wysyłane.",
   "Support": "Pomoc",
   "For a privacy question, technical issue, or legal request: {0}.": "W sprawie prywatności, problemu technicznego lub wniosku prawnego: {0}.",
   "Contact support": "Skontaktuj się z pomocą",

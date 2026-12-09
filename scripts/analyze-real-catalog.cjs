@@ -38,7 +38,6 @@ function load(file) {
     require(request) {
       if (request.includes('storage/database')) return { getDatabase: async () => adapter };
       if (request.includes('storage/catalogParental')) return { catalogParental: { allowed: () => true } };
-      if (request.includes('storage/metadataAccess')) return { enrichMetadata: async () => ({ status: 'disabled' }), metadataRequestCount: () => 0 };
       if (request.includes('storage/liveCatalogPreferences')) return { liveCatalogPreferences: { read: () => ({}), revision: () => 0 } };
       if (request.includes('catalogInvalidation')) return { invalidateCatalogData() {} };
       if (request.endsWith('/i18n')) return { translate: fr => fr, getAppLanguage: () => 'fr' };

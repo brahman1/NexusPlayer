@@ -547,8 +547,6 @@ const tr: Record<string, string> = {
   "Demo mode credits": "Demo modu katkıları",
   "Demo mode exclusively uses the following open works. They are included only to verify the player.": "Demo modu yalnızca aşağıdaki açık eserleri kullanır. Bunlar yalnızca oynatıcıyı doğrulamak için dahil edilmiştir.",
   "View license and credits": "Lisansı ve katkıları gör",
-  "Metadata and credits": "Meta veriler ve katkılar",
-  "When enrichment is enabled, the title, year and public content hints are sent to TMDB for identification. IPTV credentials and playback URLs are not sent.": "Zenginleştirme etkinleştirildiğinde, tanımlama için içerik başlığı, yıl ve herkese açık içerik ipuçları TMDB'ye gönderilir. IPTV kimlik bilgileri ve oynatma URL'leri gönderilmez.",
   "Support": "Destek",
   "For a privacy question, technical issue, or legal request: {0}.": "Gizlilik sorusu, teknik sorun veya yasal talep için: {0}.",
   "Contact support": "Desteğe ulaş",

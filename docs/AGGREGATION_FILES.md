@@ -15,14 +15,12 @@ src/aggregation/pipeline.ts
 src/aggregation/matching.ts
 src/aggregation/encoding.ts
 src/aggregation/parse.ts
-src/aggregation/enrichment.ts
 src/aggregation/worker.ts
 src/aggregation/worker.native.ts
 src/aggregation/referenceFixtures.ts
 src/aggregation/matchingReference.ts
 src/repositories/AggregationRepository.ts
 src/storage/catalogParental.ts
-src/storage/metadataAccess.ts
 src/hooks/useCatalogPlaybackAccess.ts
 ```
 

@@ -1,8 +1,7 @@
-import { Platform, Image, Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import type { PropsWithChildren } from 'react';
-import { useEffect, useState } from 'react';
-import { metadataAttribution } from '../storage/metadataAccess';
+import { useState } from 'react';
 
 import { ActionButton, PageHeader, Panel, StatusBanner } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
@@ -18,8 +17,6 @@ function Section({ title, children }: PropsWithChildren<{ title: string }>) {
 export function LegalScreen() {
   const { tx } = useI18n();
   const [linkError, setLinkError] = useState(false);
-  const [metadataLogo,setMetadataLogo]=useState<string|null>(null);
-  useEffect(()=>{let active=true;void metadataAttribution().then(value=>{if(active)setMetadataLogo(value);}).catch(()=>undefined);return()=>{active=false;};},[]);
   const open = async (url: string) => {
     setLinkError(false);
     try { await Linking.openURL(url); }
@@ -65,7 +62,6 @@ export function LegalScreen() {
       {OPEN_MEDIA_CREDITS.map((credit) => <View key={credit.title} style={styles.credit}><Text style={styles.creditTitle}>{credit.title}</Text><Text style={styles.body}>{credit.author}</Text><Text style={styles.license}>{credit.license}</Text><ActionButton label={tx('Voir la licence et les crédits', 'View license and credits')} onPress={() => void open(credit.url)} variant="secondary" /></View>)}
     </Section>
 
-    {metadataLogo&&<Section title={tx('Métadonnées et crédits','Metadata and credits')}><Image accessibilityLabel="TMDB" resizeMode="contain" source={{uri:metadataLogo}} style={{width:160,height:60}}/><Text style={styles.body}>This product uses the TMDB API but is not endorsed or certified by TMDB.</Text><Text style={styles.body}>{tx('Lorsque l’enrichissement est activé, le titre, l’année et les indices publics du contenu sont transmis à TMDB pour identification. Les identifiants IPTV et les URL de lecture ne sont pas transmis.','When enrichment is enabled, the title, year and public content hints are sent to TMDB for identification. IPTV credentials and playback URLs are not sent.')}</Text></Section>}
     <Section title={tx('Assistance', 'Support')}>
       <Text style={styles.body}>{tx(`Pour une question de confidentialité, un problème technique ou une demande légale : ${PUBLISHER.supportEmail}.`, `For a privacy question, technical issue, or legal request: ${PUBLISHER.supportEmail}.`)}</Text>
       <ActionButton icon="mail-outline" label={tx('Contacter l’assistance', 'Contact support')} onPress={() => void open(`mailto:${PUBLISHER.supportEmail}`)} />

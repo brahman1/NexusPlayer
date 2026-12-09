@@ -9,25 +9,29 @@ const adapter = {
   getAllAsync: async (sql, ...args) => db.prepare(sql).all(...args),
   getFirstAsync: async (sql, ...args) => db.prepare(sql).get(...args) ?? null,
   runAsync: async (sql, ...args) => db.prepare(sql).run(...args),
+  execAsync: async sql => { db.exec(sql); },
   withTransactionAsync: async fn => { db.exec('BEGIN'); try { const result = await fn(); db.exec('COMMIT'); return result; } catch (e) { db.exec('ROLLBACK'); throw e; } },
 };
 const modules = new Map();
-let metadataResult=null;
 function load(file) {
   const filename = path.resolve(__dirname, '..', file);
   if (modules.has(filename)) return modules.get(filename);
   const exports = {}; modules.set(filename, exports);
   const code = ts.transpileModule(readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   vm.runInNewContext(code, { exports, console, setTimeout, clearTimeout, URL, AbortSignal, __DEV__: false,
-    require(request) {
-      if (request.includes('storage/database')) return { getDatabase: async () => adapter };
+    require(specifier) {
+      // Relative imports are matched by the module they resolve to (`./database` from storage/).
+      const request = specifier.startsWith('.') ? `./${path.relative(path.resolve(__dirname, '..'), path.resolve(path.dirname(filename), specifier)).split(path.sep).join('/')}` : specifier;
+      if (request.includes('storage/database')) return { getDatabase: async () => adapter, openBatchWriter: async () => ({ transaction: task => adapter.withTransactionAsync(() => task(adapter)), close: async () => {} }) };
+      // A React hook lives beside the flag: the screens' part is not needed here.
+      if (request.includes('storage/preferences')) return { preferences: { getPreferredLanguages: () => [] } };
       if (request.includes('storage/catalogParental')) return { catalogParental: { allowed: () => false } };
-      if (request.includes('storage/metadataAccess')) return { enrichMetadata: async () => metadataResult??({status:'disabled'}),metadataRequestCount: () => 0 };
       if (request.includes('storage/liveCatalogPreferences')) return { liveCatalogPreferences: {read:()=>({}),revision:()=>0} };
       if (request.includes('catalogInvalidation')) return { invalidateCatalogData() {} };
-      if (request.endsWith('/i18n')) return { translate: fr => fr, getAppLanguage: () => 'fr' };
+      if (request.includes('services/catalogOrganizing')) return { catalogOrganizing: { get: () => false, set() {}, subscribe: () => () => undefined } };
+      if (request.endsWith('/i18n')) return { translate: fr => fr, getAppLanguage: () => 'fr', localize: (language, fr, en) => language === 'fr' ? fr : en };
       if (!request.startsWith('.')) throw new Error(`Unmocked external dependency: ${request}`);
-      return load(path.relative(path.resolve(__dirname, '..'), path.resolve(path.dirname(filename), request + '.ts')));
+      return load(path.relative(path.resolve(__dirname, '..'), path.resolve(path.dirname(filename), specifier + '.ts')));
     } }, { filename });
   return exports;
 }
@@ -120,15 +124,6 @@ function load(file) {
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM canonical_contents WHERE title='Rollback fixture'").get().n,0);
   db.exec('DROP TRIGGER fail_aggregation');await repository.ensure();
   assert.equal((await repository.presentation('movie','provider-new-id')).isFavorite,1);
-  metadataResult={status:'verified',kind:'movie',externalId:'991',reasons:['mocked-verified-resource'],metadata:{title:'Dune',year:1984,genres:[{id:878}],posterPath:'/fixture.jpg',adult:false}};
-  assert.equal((await repository.enrich('movie','provider-new-id','en-US')).status,'verified');
-  db.exec("UPDATE movies SET name='Dune REMUX (1984)' WHERE id='provider-new-id'");await repository.ensure();
-  assert.equal((await repository.presentation('movie','provider-new-id')).title,'Dune','Verified title survives provider renames');
-  await repository.override('movie','provider-new-id',{genres:['action']});
-  assert.deepEqual(Array.from((await repository.details('movie','provider-new-id')).genres),['action'],'Manual genre override takes precedence over verified external genres');
-  await repository.override('movie','provider-new-id',null);
-  assert.ok((await repository.details('movie','provider-new-id')).genres.includes('scifi'),'Restoring automatic classification restores verified genres');
-  metadataResult=null;
   await repository.progress('episode',episodeRows[1].id,null,null);
   assert.equal((await repository.continuing()).filter(x=>x.mediaKind==='episode'&&x.title==='My Breaking Bad').length,0,'A completed latest episode must not resurrect an older unfinished one');
   assert.equal((await repository.presentation('movie','dune-copy')).title,'Dune');

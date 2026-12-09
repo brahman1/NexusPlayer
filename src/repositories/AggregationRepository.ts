@@ -11,8 +11,6 @@ import { invalidateCatalogData } from '../services/catalogInvalidation';
 import { backgroundTurn, foregroundWork } from '../services/foregroundWork';
 import { catalogOrganizing } from '../services/catalogOrganizing';
 import { catalogParental } from '../storage/catalogParental';
-import { enrichMetadata, metadataRequestCount } from '../storage/metadataAccess';
-import type { EnrichmentResult } from '../aggregation/enrichment';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import type { CatalogOverview } from './CatalogRepository';
 import { parseContentSearchIntent } from '../services/contentTaxonomy';
@@ -62,8 +60,8 @@ export function sameSource(stored: { fingerprint: string; raw_hash: number | nul
 }
 
 export type AggregationMetrics = { processed: number; unchanged: number; created: number; merged: number; proposed: number; unresolved: number;
-  externalRequests: number; elapsedMs: number; stages: Record<string, number>; complete: boolean };
-const emptyMetrics = (): AggregationMetrics => ({ processed: 0, unchanged: 0, created: 0, merged: 0, proposed: 0, unresolved: 0, externalRequests: 0, elapsedMs: 0, stages: {}, complete: false });
+  elapsedMs: number; stages: Record<string, number>; complete: boolean };
+const emptyMetrics = (): AggregationMetrics => ({ processed: 0, unchanged: 0, created: 0, merged: 0, proposed: 0, unresolved: 0, elapsedMs: 0, stages: {}, complete: false });
 type EpisodeRow = { id: string; season_number: number; episode_number: number; name: string; duration_seconds: number | null };
 let pending: Promise<AggregationMetrics> | null = null;
 // Asked again during a pass: a change it may have missed (it gave up after three restarts) is taken in after it.
@@ -128,9 +126,6 @@ async function joinedTitleIndexReady(db: DB) {
   return joinedTitles;
 }
 const tmdbGenreIds:Record<number,string>={28:'action',12:'adventure',16:'animation',35:'comedy',80:'crime',99:'documentary',18:'drama',10751:'family',14:'fantasy',36:'history',27:'horror',10402:'music',9648:'thriller',10749:'romance',878:'scifi',53:'thriller',10752:'war',10759:'action',10762:'kids',10765:'scifi',10768:'war'};
-async function assignVerifiedGenres(db:DB,id:string,genres:unknown){
-  if(Array.isArray(genres))for(const genre of genres)if(genre&&typeof genre==='object'&&'id'in genre){const category=tmdbGenreIds[Number(genre.id)];if(category)await db.runAsync("INSERT OR IGNORE INTO canonical_assignments VALUES(?,?,'tmdb',100)",id,category);}
-}
 
 /**
  * A copy in the app language goes first among equals. Xtream episodes carry no language of their own:
@@ -1534,40 +1529,6 @@ export class AggregationRepository {
     }
     invalidateCatalogData();
   }
-  async enrich(kind: 'movie' | 'series', legacyId: string, language: 'fr-FR' | 'en-US'): Promise<EnrichmentResult> {
-    const db = await getDatabase();
-    const row = await db.getFirstAsync<{ id: string; status: string; metadata_json: string }>(`SELECT c.id,c.status,c.metadata_json FROM canonical_contents c JOIN aggregation_sources s ON s.canonical_id=c.id WHERE s.legacy_kind=? AND s.legacy_id=? LIMIT 1`, kind, legacyId);
-    if (!row) return { status: 'unresolved', reasons: ['catalog-index-not-ready'] };
-    if (row.status === 'verified') return { status: 'verified', reasons: ['persisted-verification'] };
-    const normalized = JSON.parse(row.metadata_json) as NormalizedContent;
-    const outcome = await enrichMetadata(normalized, language);
-    if (outcome.status !== 'verified' || !outcome.externalId || !outcome.metadata || outcome.kind !== kind) return outcome;
-    const existing = await db.getFirstAsync<{ canonical_id: string }>(`SELECT canonical_id FROM canonical_external_ids WHERE namespace='tmdb' AND external_id=? AND kind=? AND verified=1`, outcome.externalId, kind);
-    let id = row.id;
-    if (existing && existing.canonical_id !== id) { await this.mergeValidated(id, existing.canonical_id, 'external'); id = existing.canonical_id; }
-    const override = await db.getFirstAsync<{ value_json: string }>('SELECT value_json FROM canonical_overrides WHERE canonical_id=?', id);
-    const personal = override ? JSON.parse(override.value_json) as UserOverride : {};
-    const metadata = outcome.metadata;
-    const title = personal.title ?? (typeof metadata.title === 'string' ? metadata.title : normalized.title);
-    const year = typeof metadata.year === 'number' ? metadata.year : normalized.year;
-    const adult=personal.adult??(normalized.adult||metadata.adult===true);
-    const enriched = { ...normalized, title, year,adult, metadata: { ...normalized.metadata,
-      title:{value:title,origin:personal.title?'user':'tmdb',confidence:100,verified:!personal.title},
-      year:{value:year,origin:'tmdb',confidence:100,verified:true},
-      enrichment: { value: metadata, origin: 'tmdb', confidence: 100, verified: true } } };
-    await db.runAsync(`UPDATE canonical_contents SET title=?,search_key=?,release_year=?,metadata_json=?,status='verified',adult=? WHERE id=?`, title,
-      title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), year, JSON.stringify(enriched), adult ? 1 : 0, id);
-    await db.runAsync(`INSERT INTO canonical_external_ids(namespace,external_id,kind,canonical_id,verified) VALUES('tmdb',?,?,?,1) ON CONFLICT(namespace,external_id,kind,canonical_id) DO UPDATE SET verified=1`, outcome.externalId, kind, id);
-    if(!personal.genres)await assignVerifiedGenres(db,id,metadata.genres);
-    await refreshSearchTerms(db, [id]);
-    const artwork = (path: unknown, size: string) => typeof path === 'string' && /^\/[\w-]+\.(jpg|png|webp)$/.test(path) ? `https://image.tmdb.org/t/p/${size}${path}` : null;
-    const table = kind === 'movie' ? 'movies' : 'series';
-    await db.runAsync(`UPDATE ${table} SET poster_url=COALESCE(?,poster_url),backdrop_url=COALESCE(?,backdrop_url),plot=COALESCE(?,plot),rating=COALESCE(?,rating) WHERE id IN(SELECT legacy_id FROM aggregation_sources WHERE canonical_id=? AND legacy_kind=?)`,
-      artwork(metadata.posterPath, 'w500'), artwork(metadata.backdropPath, 'w780'), typeof metadata.plot === 'string' ? metadata.plot : null,
-      typeof metadata.rating === 'number' ? metadata.rating : null, id, kind);
-    invalidateCatalogData();
-    return outcome;
-  }
   async favorite(kind: string, legacyId: string, value: boolean) {
     const db = await getDatabase();
     const item = await this.presentation(kind, legacyId);
@@ -1670,7 +1631,7 @@ export class AggregationRepository {
   async qualityReport() {
     const db = await getDatabase();
     // Deliberate whitelist: no titles, provider IDs, URLs or raw payloads.
-    return { schema: 1, rules: aggregationRules.version, metrics: { ...lastMetrics, externalRequests: metadataRequestCount() },
+    return { schema: 1, rules: aggregationRules.version, metrics: lastMetrics,
       contents: await db.getAllAsync('SELECT kind,status,COUNT(*) AS count FROM canonical_contents GROUP BY kind,status'),
       decisions: await db.getAllAsync(`SELECT json_extract(decision_json,'$.level') AS level,COUNT(*) AS count FROM aggregation_sources GROUP BY level`),
       availableSources: (await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM aggregation_sources WHERE available=1'))?.count ?? 0 };

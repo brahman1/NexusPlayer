@@ -125,10 +125,8 @@ export function MediaDetailScreen() {
       setItem(media);
     };
     load().catch(() => undefined).finally(() => {if(active)setLoading(false);});
-    // Optional enrichment never delays local details/playback and stays disabled without approved access.
-    void aggregationRepository.enrich(kind,id,language==='fr'?'fr-FR':'en-US').then(async outcome=>{if(!active||outcome.status!=='verified')return;const value=kind==='movie'?await discovery.movieById(id):await discovery.seriesById(id);if(active&&value){setItem(value);setIdentity(await aggregationRepository.presentation(kind,id));}}).catch(()=>undefined);
     return ()=>{active=false;};
-  }, [id, kind,language,revision]);
+  }, [id, kind, revision]);
 
   // The episodes, read apart: the page shows at once. A series never opened before downloads them first;
   // they are shown as the source lists them, the catalog's classification taking them in afterwards.

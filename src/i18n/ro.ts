@@ -547,8 +547,6 @@ const ro: Record<string, string> = {
   "Demo mode credits": "Mențiuni pentru modul demo",
   "Demo mode exclusively uses the following open works. They are included only to verify the player.": "Modul demo folosește exclusiv lucrările deschise de mai jos. Ele sunt incluse doar pentru a verifica playerul.",
   "View license and credits": "Vezi licența și mențiunile",
-  "Metadata and credits": "Metadate și mențiuni",
-  "When enrichment is enabled, the title, year and public content hints are sent to TMDB for identification. IPTV credentials and playback URLs are not sent.": "Când îmbogățirea este activată, titlul, anul și indiciile publice despre conținut sunt trimise către TMDB pentru identificare. Datele de conectare IPTV și URL-urile de redare nu sunt trimise.",
   "Support": "Asistență",
   "For a privacy question, technical issue, or legal request: {0}.": "Pentru o întrebare despre confidențialitate, o problemă tehnică sau o solicitare legală: {0}.",
   "Contact support": "Contactează asistența",

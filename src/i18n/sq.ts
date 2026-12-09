@@ -547,8 +547,6 @@ const sq: Record<string, string> = {
   "Demo mode credits": "Kreditet e modalitetit demo",
   "Demo mode exclusively uses the following open works. They are included only to verify the player.": "Modaliteti demo përdor ekskluzivisht veprat e hapura të mëposhtme. Ato përfshihen vetëm për të verifikuar luajtësin.",
   "View license and credits": "Shiko licencën dhe kreditet",
-  "Metadata and credits": "Metadatat dhe kreditet",
-  "When enrichment is enabled, the title, year and public content hints are sent to TMDB for identification. IPTV credentials and playback URLs are not sent.": "Kur pasurimi është aktivizuar, titulli, viti dhe të dhënat publike të përmbajtjes dërgohen te TMDB për identifikim. Kredencialet IPTV dhe URL-të e luajtjes nuk dërgohen.",
   "Support": "Mbështetja",
   "For a privacy question, technical issue, or legal request: {0}.": "Për një pyetje mbi privatësinë, një problem teknik ose një kërkesë ligjore: {0}.",
   "Contact support": "Kontakto mbështetjen",

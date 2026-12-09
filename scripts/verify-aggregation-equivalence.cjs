@@ -36,7 +36,6 @@ function instance(source, shared) {
       const request = specifier.startsWith('.') ? `./${path.relative(root, path.resolve(path.dirname(filename), specifier)).split(path.sep).join('/')}` : specifier;
       if (request.includes('storage/database')) return { getDatabase: async () => adapter, openBatchWriter: async () => ({ transaction: task => adapter.withTransactionAsync(() => task(adapter)), close: async () => {} }) };
       if (request.includes('storage/catalogParental')) return { catalogParental: { allowed: () => false } };
-      if (request.includes('storage/metadataAccess')) return { enrichMetadata: async () => ({ status: 'disabled' }), metadataRequestCount: () => 0 };
       if (request.includes('storage/liveCatalogPreferences')) return { liveCatalogPreferences: { read: () => ({}), revision: () => 0 } };
       if (request.includes('catalogInvalidation')) return { invalidateCatalogData() {} };
       // A React hook lives beside the flag: the screens' part is not needed here.

@@ -36,7 +36,6 @@ function load(relative) {
   vm.runInNewContext(code, { exports, console, setTimeout, clearTimeout, require(request) {
     if (request.includes('storage/database')) return { getDatabase: async () => adapter };
     if (request.includes('storage/catalogParental')) return {catalogParental:{allowed:()=>false}};
-    if (request.includes('storage/metadataAccess')) return {enrichMetadata:async()=>({status:'disabled'}),metadataRequestCount:()=>0};
     if (request.includes('storage/liveCatalogPreferences')) return {liveCatalogPreferences:{read:()=>({}),revision:()=>0}};
     if (request.endsWith('/i18n')) return { translate: (fr) => fr, getAppLanguage: () => 'fr' };
     if (!request.startsWith('.')) throw new Error(`Unexpected native dependency: ${request}`);
