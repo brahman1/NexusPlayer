@@ -18,7 +18,7 @@ const contrast = (a: string, b: string) => {
   return (light! + 0.05) / (dark! + 0.05);
 };
 
-describe('the Ambre cinéma colours', () => {
+describe('the Salle obscure colours', () => {
   it('keep small text readable from the sofa', () => {
     for (const ground of [colors.background, colors.surface, colors.surfaceRaised]) {
       expect(contrast(colors.text, ground)).toBeGreaterThanOrEqual(7);
@@ -27,6 +27,12 @@ describe('the Ambre cinéma colours', () => {
     expect(contrast(colors.onAccent, colors.accent)).toBeGreaterThanOrEqual(7);
     expect(contrast(colors.accent, colors.background)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colors.live, colors.background)).toBeGreaterThanOrEqual(4.5);
+    // A chosen chip or segment: dark text on the light selection.
+    expect(contrast(colors.onSelected, colors.selected)).toBeGreaterThanOrEqual(7);
+    // The import pill and the « ⋯ » sheet sit on the highest surface.
+    expect(contrast(colors.text, colors.surfaceHigh)).toBeGreaterThanOrEqual(7);
+    expect(contrast(colors.textMuted, colors.surfaceHigh)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(colors.live, colors.surface)).toBeGreaterThanOrEqual(4.5);
     // The focus outline stands out from a focused card.
     expect(contrast(colors.focus, colors.surfaceRaised)).toBeGreaterThanOrEqual(3);
   });

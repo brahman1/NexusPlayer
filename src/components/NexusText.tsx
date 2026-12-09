@@ -2,6 +2,7 @@ import { forwardRef } from 'react';
 import { Platform, StyleSheet, Text as NativeText, type TextProps, type TextStyle } from 'react-native';
 
 import { colors, typography } from '../theme/tokens';
+import { useAppTextScale } from '../theme/textScale';
 
 // Inter is linked into the app (expo-font plugin, app.json). Android groups its weights in one family;
 // iOS knows each weight by its own name, so the weight picks the file there.
@@ -19,9 +20,12 @@ export function fontFor(fontWeight: TextStyle['fontWeight']): Pick<TextStyle, 'f
 }
 
 /** React Native's Text, set in Inter. A style that names its own font family keeps it. */
+// The size chosen in Réglages (100 to 135 %) multiplies every text, on top of the system's own setting.
 export const Text = forwardRef<NativeText, TextProps>(function Text({ style, ...props }, ref) {
   const flat = StyleSheet.flatten(style) ?? {};
-  return <NativeText ref={ref} {...props} style={flat.fontFamily ? style : [style, fontFor(flat.fontWeight)]} />;
+  const scale = useAppTextScale();
+  const larger = scale !== 1 && flat.fontSize ? { fontSize: Math.round(flat.fontSize * scale), ...(flat.lineHeight ? { lineHeight: Math.round(flat.lineHeight * scale) } : null) } : null;
+  return <NativeText ref={ref} {...props} style={[style, flat.fontFamily ? null : fontFor(flat.fontWeight), larger]} />;
 });
 
 const scale = Platform.isTV ? typography.tv : typography.mobile;

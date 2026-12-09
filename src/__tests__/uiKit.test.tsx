@@ -1,6 +1,7 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import { AppBar, FilterBar, ListRow, LiveDot, RoundButton, Segmented } from '../components/ui';
 import { initializeAppLanguage } from '../i18n';
+import { appTextScale } from '../theme/textScale';
 import { colors } from '../theme/tokens';
 
 beforeAll(() => { initializeAppLanguage('fr'); });
@@ -63,4 +64,14 @@ it('says what an icon button does, including how many filters are on', async () 
 it('marks live with a red dot only', async () => {
   const dot = await render(<LiveDot label="Direct" />);
   expect(dot.getByText('Direct')).toBeTruthy();
+});
+
+it('enlarges every text to the size chosen in Réglages, up to 135 %', async () => {
+  const dot = await render(<LiveDot label="Direct" />);
+  const size = () => flat(dot.getByText('Direct').props.style).fontSize as number;
+  const base = size();
+  await act(async () => { appTextScale.set(1.35); });
+  expect(size()).toBe(Math.round(base * 1.35));
+  await act(async () => { appTextScale.set(appTextScale.next()); });
+  expect(size()).toBe(base);
 });

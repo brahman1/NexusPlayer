@@ -12,6 +12,7 @@ import { LanguagePicker } from '../components/LanguagePicker';
 import { applyLanguageDirection } from '../platform/direction';
 import { preferences, type AutoSyncIntervalHours } from '../storage/preferences';
 import { colors, layout, spacing, typography } from '../theme/tokens';
+import { appTextScale, useAppTextScale } from '../theme/textScale';
 import { configuredSubscriptionClient } from '../services/subscriptionClient';
 import { CatalogTools } from '../components/CatalogTools';
 const sizes = Platform.isTV ? typography.tv : typography.mobile;
@@ -25,14 +26,14 @@ export function SettingsScreen() {
   const [contrast, setContrast] = useState(preferences.getHighContrast());
   const [catalogTools,setCatalogTools] = useState(false);
   const [motion, setMotion] = useState(preferences.getReduceMotion());
-  const [textScale, setTextScale] = useState(preferences.getTextScale());
+  const textScale = useAppTextScale();
   const [subtitleSize, setSubtitleSize] = useState(preferences.getSubtitleSize());
   const [syncInterval, setSyncInterval] = useState(preferences.getAutoSyncIntervalHours());
   const [contentPreferenceCount, setContentPreferenceCount] = useState(() => preferences.getPreferredCountries().length + preferences.getPreferredLanguages().length + preferences.getPreferredThemes().length);
   useFocusEffect(useCallback(() => { setContentPreferenceCount(preferences.getPreferredCountries().length + preferences.getPreferredLanguages().length + preferences.getPreferredThemes().length); }, []));
   const toggleContrast = () => { const value = !contrast; setContrast(value); preferences.setHighContrast(value); };
   const toggleMotion = () => { const value = !motion; setMotion(value); preferences.setReduceMotion(value); };
-  const cycleText = () => { const value = textScale >= 1.25 ? 1 : textScale + 0.25; setTextScale(value); preferences.setTextScale(value); };
+  const cycleText = () => appTextScale.set(appTextScale.next());
   const cycleSubtitles = () => { const value = subtitleSize >= 1.5 ? 1 : subtitleSize + 0.25; setSubtitleSize(value); preferences.setSubtitleSize(value); };
   const cycleSyncInterval = () => {
     const values: AutoSyncIntervalHours[] = [0, 1, 6, 12, 24];
