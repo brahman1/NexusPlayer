@@ -36,7 +36,9 @@ async function readSection(playlistId: string, endpoint: string, credentials: Xt
     const created = new XtreamSectionReader(section, playlistId, JSON.stringify(categories) ?? 'null', viewerRegion() ?? undefined, new Date().getTimezoneOffset());
     reader = created;
     opened.push(created);
-    return { push: (bytes) => created.push(arrayBuffer(bytes)), finish: () => created.finish() };
+    // A stalled list is read again into a new reader: the half-fed one is freed at once.
+    const abandon = () => { const at = opened.indexOf(created); if (at >= 0) opened.splice(at, 1); created.uniffiDestroy(); };
+    return { push: (bytes) => created.push(arrayBuffer(bytes)), finish: () => created.finish(), abandon };
   });
   return { reader: reader!, count };
 }

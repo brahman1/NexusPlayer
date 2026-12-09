@@ -127,7 +127,26 @@ async function apiAttempt<T>(serverUrl: string, credentials: XtreamCredentials, 
     const text = await readResponseTextProgressively(response, maxBytes);
     try { return JSON.parse(text) as T; }
     catch { throw new Error(translate('Réponse Xtream invalide. Le catalogue existant est conservé.', 'Invalid Xtream response. The existing catalog is preserved.')); }
-  }, { headers: { Accept: 'application/json' },timeoutMs:largeCatalog?300000:30000,idleTimeoutMs:largeCatalog?60000:undefined,timeoutMessage:largeCatalog?translate(`${label} : import interrompu après une minute sans données ou cinq minutes au total. Réessayez.`,`${label}: import stopped after one minute without data or five minutes in total. Retry.`):undefined });
+  }, { headers: { Accept: 'application/json' },timeoutMs:largeCatalog?listDeadlines.totalMs:30000,idleTimeoutMs:largeCatalog?listDeadlines.idleMs:undefined,
+    timeoutMessage:largeCatalog?translate(`${label} : import interrompu après une minute sans données ou cinq minutes au total. Réessayez.`,`${label}: import stopped after one minute without data or five minutes in total. Retry.`):undefined });
+}
+
+/**
+ * A large list's deadlines: one minute without a byte (a response that stopped on the way: the server took the
+ * request, then went silent), five minutes in all. The native transport has no read timeout of its own.
+ */
+const listDeadlines = { idleMs: 60_000, totalMs: 300_000 };
+export function setXtreamListDeadlinesForTests(idleMs: number, totalMs: number) { Object.assign(listDeadlines, { idleMs, totalMs }); }
+/** Tries a stalled list once more, from its first byte: two attempts at most. A list that ran out of time is not tried again. */
+const LIST_ATTEMPTS = 2;
+async function retryStalledList<T>(attempt: (retry: number) => Promise<T>): Promise<T> {
+  for (let retry = 0; ; retry++) {
+    try { return await attempt(retry); }
+    catch (error) {
+      if (!(error instanceof HttpTimeoutError && error.stalled) || retry + 1 >= LIST_ATTEMPTS) throw error;
+      console.warn(`xtream: list stalled, read again (${error.message})`);
+    }
+  }
 }
 
 /** The server's offset from UTC in minutes, read from the account answer (0 when it says nothing). */
@@ -174,19 +193,29 @@ const sectionActions = { live: ['get_live_categories', 'get_live_streams', 'stre
 export async function fetchXtreamSection<S extends XtreamSection>(serverUrl: string, credentials: XtreamCredentials, section: S): Promise<XtreamSectionCatalog<S>> {
   const [categoryAction, itemAction, idKey] = sectionActions[section];
   const categories = readCatalogItems(await apiRequest<unknown[]>(serverUrl, credentials, categoryAction), 'category_id');
-  const items = readCatalogItems(await apiRequest<unknown[]>(serverUrl, credentials, itemAction), idKey);
+  const items = readCatalogItems(await retryStalledList(() => apiRequest<unknown[]>(serverUrl, credentials, itemAction)), idKey);
   return { categories, items } as unknown as XtreamSectionCatalog<S>;
 }
 
-/** Where a section's list goes as it downloads (Android: the Rust core), opened once its categories are read. */
-export type XtreamListSink<T> = { push(bytes: Uint8Array): void; finish(): T };
+/**
+ * Where a section's list goes as it downloads (Android: the Rust core), opened once its categories are read.
+ * `abandon`: the list stalled and is read again into a new sink; this one, half fed, is dropped.
+ */
+export type XtreamListSink<T> = { push(bytes: Uint8Array): void; finish(): T; abandon?(): void };
 /** A section downloaded into `open`'s sink rather than parsed here: JavaScript never holds the list. */
 export async function streamXtreamSection<T>(serverUrl: string, credentials: XtreamCredentials, section: XtreamSection, open: (categories: unknown) => XtreamListSink<T>): Promise<T> {
   const [categoryAction, itemAction] = sectionActions[section];
-  const sink = open(await apiRequest<unknown>(serverUrl, credentials, categoryAction));
-  return apiRequest<T>(serverUrl, credentials, itemAction, {}, async (response, progress) => {
-    await pumpCatalogBytes(response, (bytes) => sink.push(bytes), undefined, progress);
-    return sink.finish();
+  const categories = await apiRequest<unknown>(serverUrl, credentials, categoryAction);
+  let sink: XtreamListSink<T> | undefined;
+  return retryStalledList((retry) => {
+    if (retry) sink?.abandon?.();
+    const current = open(categories);
+    sink = current;
+    return apiRequest<T>(serverUrl, credentials, itemAction, {}, async (response, progress) => {
+      // The stalled attempt's last bytes must not reach the next sink, nor a sink already dropped.
+      await pumpCatalogBytes(response, (bytes) => { if (sink !== current) throw new Error('Xtream list read again'); current.push(bytes); }, undefined, progress);
+      return current.finish();
+    });
   });
 }
 

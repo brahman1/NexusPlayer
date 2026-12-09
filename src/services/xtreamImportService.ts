@@ -99,6 +99,8 @@ async function importXtreamNow(name: string, serverUrl: string, credentials: Xtr
     counts.series = await (await downloadXtreamSection(playlistId, endpoint, credentials, 'series')).save();
   } catch (error) {
     const partial = new XtreamPartialImportError(playlistId, { ...counts }, error);
+    // The first import has already left its screen for the welcome one: the log is where a failure shows at once.
+    console.warn(`import:xtream: ${partial.message} ${error instanceof Error ? error.message : String(error)}`);
     // The source row keeps the error for the Sources screen; a failure here must not hide the original one.
     try { await finishXtreamStagedImport(playlistId, partial.message); } catch { /* keep the import error */ }
     invalidateCatalogData();
