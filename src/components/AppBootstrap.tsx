@@ -5,6 +5,7 @@ import { Text } from './NexusText';
 
 import { runAutomaticSourceSync } from '../services/automaticSourceSync';
 import { startupMark, watchMemory } from '../services/perfMarkers';
+import { installImportTimings } from '../services/importTimings';
 import { getAppLanguage, initializeAppLanguage, useI18n } from '../i18n';
 import { applyLanguageDirection } from '../platform/direction';
 import { initializeDatabase } from '../storage/database';
@@ -22,6 +23,9 @@ import { watchBackgroundWork } from '../services/backgroundWork';
 import { checkXtreamSubscriptions } from '../services/xtreamImportService';
 import { vodEnrichment } from '../services/vodEnrichment';
 import { checkNativeCore } from '../services/nativeCore';
+
+// The steps of each import, kept for the Sources screen from the very first one.
+installImportTimings();
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 

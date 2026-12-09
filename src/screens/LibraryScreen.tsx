@@ -5,6 +5,7 @@ import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, TextInput, 
 import { Text } from '../components/NexusText';
 
 import { FocusableCard } from '../components/FocusableCard';
+import { ImportTimingsPanel } from '../components/ImportTimingsPanel';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ActionButton as DialogButton, EmptyState, PageHeader, StatusBanner, useConfirm } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
@@ -152,6 +153,7 @@ export function LibraryScreen() {
           // Not a FlatList: on TV, react-native-tvos wraps vertical lists in an unstyled focus guide sized to
           // its content, so the list overflows the screen and never scrolls (last source out of reach).
           <ScrollView contentContainerStyle={styles.list} style={styles.listView}>
+            <ImportTimingsPanel />
             {playlists.map((item, index) => {
               const busy = busyId === item.id;
               const account = item.sourceKind === 'xtream' ? subscriptions.get(item.id) : null;

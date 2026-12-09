@@ -32,10 +32,25 @@ export function memoryCounts(): Record<string, number> | undefined {
   return { heapMb: Math.round(stats.js_heapSize / MB), liveMb: Math.round((stats.js_allocatedBytes ?? 0) / MB), externalMb: Math.round((stats.js_externalBytes ?? 0) / MB), ...nativeCounts() };
 }
 
+export type ImportMarkKind = 'xtream' | 'm3u' | 'refresh';
+type ImportListener = { begin(kind: ImportMarkKind, startedAt: number): void; step(name: string, ms: number): void };
+let importListener: ImportListener | undefined;
+/** Where import marks also go (`importTimings.ts`: the steps shown on the Sources screen). */
+export function setImportListener(listener: ImportListener | undefined) {
+  importListener = listener;
+}
+
+/** An import or a refresh starts: the import marks from now on are its steps. */
+export function beginImportMarks(kind: ImportMarkKind, startedAt: number) {
+  try { importListener?.begin(kind, startedAt); } catch { /* Timings never stop an import. */ }
+}
+
 export function perfMark(name: string, startedAt: number, counts?: Record<string, number>, area: PerfArea = 'import') {
+  const ms = Date.now() - startedAt;
   // Import marks carry the heap: a large source is what fills a 1 to 2 GB box.
   const all = area === 'import' ? { ...counts, ...memoryCounts() } : counts;
-  console.info(`perf:${area}:${name} ${Date.now() - startedAt}ms${all && Object.keys(all).length ? ` ${JSON.stringify(all)}` : ''}`);
+  console.info(`perf:${area}:${name} ${ms}ms${all && Object.keys(all).length ? ` ${JSON.stringify(all)}` : ''}`);
+  if (area === 'import') try { importListener?.step(name, ms); } catch { /* Timings never stop an import. */ }
 }
 
 const marked = new Set<string>();

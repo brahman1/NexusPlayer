@@ -20,7 +20,7 @@ import { fingerprintRemoteEndpoint } from './sourceIdentity';
 import { importXmltv } from './epgService';
 import { translate } from '../i18n';
 import { safeErrorMessage } from './safeError';
-import { perfMark } from './perfMarkers';
+import { beginImportMarks, perfMark } from './perfMarkers';
 
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 
@@ -93,6 +93,7 @@ export async function importM3uFromUrl(name: string, url: string, signal?: Abort
 
 async function importM3uFromUrlNow(name: string, url: string, signal?: AbortSignal) {
   const startedAt = Date.now();
+  beginImportMarks('m3u', startedAt);
   const playlistId = createId('playlist');
   const download = await downloadM3u(url, playlistId, signal);
   if (download.kind === 'not-modified') {
@@ -110,7 +111,8 @@ async function importM3uFromUrlNow(name: string, url: string, signal?: AbortSign
   });
   perfMark('m3u-ready', startedAt, { channels: playlist.channelCount });
   if (playlist.epgUrls[0]) {
-    try { await importXmltv(playlistId, playlist.epgUrls[0], signal); } catch { /* La playlist reste utilisable sans guide. */ }
+    const guideAt = Date.now();
+    try { await importXmltv(playlistId, playlist.epgUrls[0], signal); perfMark('guide', guideAt); } catch { /* La playlist reste utilisable sans guide. */ }
   }
   return reportOf(playlistId, playlist);
 }
@@ -121,6 +123,8 @@ export async function importM3uFromFile(name: string, uri: string, size?: number
 
 async function importM3uFromFileNow(name: string, uri: string, size?: number) {
   if (size && size > MAX_PLAYLIST_BYTES) throw new Error(translate('Le fichier dépasse la taille maximale de 25 Mo.', 'The file exceeds the maximum size of 25 MB.'));
+  const startedAt = Date.now();
+  beginImportMarks('m3u', startedAt);
   const file=pickedFile(uri);
   if(file.size>MAX_PLAYLIST_BYTES)throw new Error(translate('Le fichier dépasse la taille maximale de 25 Mo.','The file exceeds the maximum size of 25 MB.'));
   const content = await file.bytes();
@@ -128,6 +132,7 @@ async function importM3uFromFileNow(name: string, uri: string, size?: number) {
   if(content.byteLength>MAX_PLAYLIST_BYTES)throw new Error(translate('Le fichier dépasse la taille maximale de 25 Mo.','The file exceeds the maximum size of 25 MB.'));
   const playlistId = createId('playlist');
   const playlist = usable(await readM3uBytes(playlistId, content));
+  perfMark('m3u-read', startedAt, { channels: playlist.channelCount });
   await playlist.store({
     playlistId,
     name,
@@ -135,8 +140,10 @@ async function importM3uFromFileNow(name: string, uri: string, size?: number) {
     endpoint: uri,
     sourceFingerprint: playlist.fingerprint,
   });
+  perfMark('m3u-ready', startedAt, { channels: playlist.channelCount });
   if (playlist.epgUrls[0]) {
-    try { await importXmltv(playlistId, playlist.epgUrls[0]); } catch { /* Import EPG relançable séparément. */ }
+    const guideAt = Date.now();
+    try { await importXmltv(playlistId, playlist.epgUrls[0]); perfMark('guide', guideAt); } catch { /* Import EPG relançable séparément. */ }
   }
   return reportOf(playlistId, playlist);
 }
@@ -151,6 +158,7 @@ async function refreshM3uPlaylistNow(playlist: Playlist, signal?: AbortSignal) {
   }
 
   const startedAt = Date.now();
+  beginImportMarks('refresh', startedAt);
   await setPlaylistSyncing(playlist.id);
   try {
     const download = await downloadM3u(playlist.endpoint, playlist.id, signal, {

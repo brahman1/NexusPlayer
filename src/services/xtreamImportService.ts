@@ -15,7 +15,7 @@ import type { Channel, Playlist, XtreamCredentials } from '../types/domain';
 import { episodeDisplayName, naturalSortKey } from './channelPresentation';
 import { translate } from '../i18n';
 import { invalidateCatalogData } from './catalogInvalidation';
-import { perfMark } from './perfMarkers';
+import { beginImportMarks, perfMark } from './perfMarkers';
 import { sumXtreamSyncReport } from './xtreamSync';
 import { syncXtreamGuides } from './xtreamGuide';
 import { aggregationRepository, providerPayloadConflict, providerPayloadHead, serializeProviderPayload } from '../repositories/AggregationRepository';
@@ -73,6 +73,7 @@ async function importXtreamNow(name: string, serverUrl: string, credentials: Xtr
   const counts = { channels: 0, movies: 0, series: 0 };
   const report = (stage: XtreamImportStage, id?: string) => onProgress?.({ stage, playlistId: id, ...counts });
   const startedAt = Date.now();
+  beginImportMarks('xtream', startedAt);
   report('connecting');
   const account = await verifyXtreamAccount(endpoint, credentials);
   perfMark('account', startedAt);
@@ -130,6 +131,7 @@ async function refreshXtreamPlaylistNow(playlist: Playlist, onStep?: (step: Refr
   const database = await getDatabase();
   await database.runAsync(`UPDATE playlists SET sync_status = 'syncing', last_error = NULL WHERE id = ?`, playlist.id);
   const startedAt = Date.now();
+  beginImportMarks('refresh', startedAt);
   try {
     onStep?.({ stage: 'download' });
     const catalog = await downloadXtreamCatalog(playlist.id, playlist.endpoint, credentials, (status) => subscriptions.set(playlist.id, status));
