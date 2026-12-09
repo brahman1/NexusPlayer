@@ -109,9 +109,24 @@ async function legacyList<T>(table:'channels'|'movies'|'series',kind:'channel'|'
   const db=await getDatabase();return db.getAllAsync<T>(`SELECT m.* FROM ${table} m WHERE (${condition}) AND ${legacyCatalogVisibility('m',kind)} ORDER BY ${order} LIMIT ?`,limit);
 }
 
+/** The first channel of each name, case and spaces aside. */
+export function onePerName<T extends { name: string }>(channels: T[]) {
+  const seen = new Set<string>();
+  return channels.filter((item) => { const key = item.name.trim().replace(/\s+/g, ' ').toLocaleLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; });
+}
+
 export class DiscoveryRepository {
   async recentChannels(limit = 12) { if(await aggregationRepository.ready())return(await aggregationRepository.channelRows<ChannelRow>({recent:true},limit)).map(channel);return(await legacyList<ChannelRow>('channels','channel','m.last_watched_at DESC',limit,'m.last_watched_at IS NOT NULL')).map(channel); }
-  async favoriteChannels(limit = 24) { if(await aggregationRepository.ready())return(await aggregationRepository.channelRows<ChannelRow>({favorites:true},limit)).map(channel);return(await legacyList<ChannelRow>('channels','channel','m.sort_name COLLATE NOCASE',limit,'m.is_favorite=1')).map(channel); }
+  /**
+   * A favorite marks every stream of its channel (sources, qualities): the list names each channel once,
+   * by its name, where it showed « beIN Sports 1 » twice.
+   */
+  async favoriteChannels(limit = 24) {
+    const rows = await aggregationRepository.ready()
+      ? await aggregationRepository.channelRows<ChannelRow>({ favorites: true }, limit * 2)
+      : await legacyList<ChannelRow>('channels', 'channel', 'm.sort_name COLLATE NOCASE', limit * 2, 'm.is_favorite=1');
+    return onePerName(rows.map(channel)).slice(0, limit);
+  }
   async liveNow(limit = 16) { if(await aggregationRepository.ready())return(await aggregationRepository.channelRows<ChannelRow>({},limit)).map(channel);return(await legacyList<ChannelRow>('channels','channel',"COALESCE(m.last_watched_at,'') DESC,m.sort_name COLLATE NOCASE",limit)).map(channel); }
   /**
    * Channels in the viewer's languages or countries straight from the imported table, otherwise in the
