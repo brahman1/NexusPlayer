@@ -1,10 +1,10 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useScreenSize } from '../theme/screen';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from '../components/NexusText';
 import { MediaPoster, SeeAllCard } from '../components/MediaCards';
-import { ActionButton, ContentRail, EmptyState, FilterChip, LoadingSkeleton } from '../components/NexusUI';
+import { ActionButton, ContentRail, EmptyState, FilterChip, IconButton, LoadingSkeleton } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
 import { cachedOverview, CatalogRepository, staleOverview, subscribeOverviewRebuilt, type CatalogCard, type CatalogFilter, type CatalogGroup, type CatalogKind, type CatalogOverview, type CatalogSort } from '../repositories/CatalogRepository';
 import { localizedLanguageName } from '../services/channelPresentation';
@@ -107,7 +107,8 @@ function CatalogGrid({ kind, filter, columns, width }: { kind: CatalogKind; filt
     ListFooterComponent={error ? <ActionButton label={tx('Réessayer', 'Try again')} onPress={() => void fetchPage(items.length)} /> : loading ? <ActivityIndicator color={colors.accentStrong} /> : null} />;
 }
 
-export function CatalogScreen({ kind }: { kind: CatalogKind }) {
+/** `kindSwitch`: the Films / Séries switch of the phone tab, shown in place of the title. */
+export function CatalogScreen({ kind, kindSwitch }: { kind: CatalogKind; kindSwitch?: ReactNode }) {
   const { language, tx } = useI18n();
   const router = useRouter();
   // An empty catalog while an import or its classification runs is one still arriving, not one without titles.
@@ -221,12 +222,22 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.facetRow}>{facets.map((facet) => <FilterChip active={false} key={facet.id} label={`${facet.name} · ${facet.count}`} onPress={() => setBrowse({ title: facet.name, filter: { categoryIds: facet.categoryIds } })} />)}</ScrollView>
   </RevealRow>;
 
-  const toolbar = <View style={styles.toolbar}>
+  const searchField = <TextInput accessibilityLabel={tx('Rechercher dans tout le catalogue', 'Search the entire catalog')} autoCorrect={false} placeholder={tx('Rechercher un titre…', 'Search for a title…')} placeholderTextColor={colors.textMuted} style={[styles.search, compact && styles.searchCompact]} value={query} onChangeText={setQuery} />;
+  // A phone: the switch (or the title) with two round buttons, then the search on its own line.
+  const toolbar = compact ? <View style={styles.compactBar}>
+    <View style={styles.compactRow}>
+      {kindSwitch ?? <Text accessibilityRole="header" style={[styles.pageTitle, styles.compactTitle]}>{kind === 'movie' ? tx('Films', 'Movies') : tx('Séries', 'Series')}</Text>}
+      <View style={styles.spacer} />
+      <IconButton icon="grid-outline" label={tx('Tous les titres', 'All titles')} onPress={allTitles} />
+      <IconButton icon="options-outline" label={tx('Filtres', 'Filters')} onPress={() => setTools(true)} />
+    </View>
+    {searchField}
+  </View> : <View style={styles.toolbar}>
     <View style={styles.titleBlock}>
-      <Text accessibilityRole="header" style={styles.pageTitle}>{kind === 'movie' ? tx('Films', 'Movies') : tx('Séries', 'Series')}</Text>
+      {kindSwitch ?? <Text accessibilityRole="header" style={styles.pageTitle}>{kind === 'movie' ? tx('Films', 'Movies') : tx('Séries', 'Series')}</Text>}
       <Text style={styles.muted}>{overview ? tx(`${overview.total} titres`, `${overview.total} titles`) : tx('Chargement du catalogue…', 'Loading catalog…')}</Text>
     </View>
-    <TextInput accessibilityLabel={tx('Rechercher dans tout le catalogue', 'Search the entire catalog')} autoCorrect={false} placeholder={tx('Rechercher un titre…', 'Search for a title…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} onChangeText={setQuery} />
+    {searchField}
     <ActionButton icon="grid-outline" label={tx('Tous les titres', 'All titles')} onPress={allTitles} variant="secondary" />
     <ActionButton icon="options-outline" label={tx('Filtres', 'Filters')} onPress={() => setTools(true)} variant="secondary" />
   </View>;
@@ -262,7 +273,16 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
 
   return <Screen navigation>
     {showGrid ? <View style={[styles.container, { paddingHorizontal: gutter }]}>
-      <View style={styles.toolbar}>
+      {compact ? <View style={styles.compactBar}>
+        <View style={styles.compactRow}>
+          <IconButton icon="arrow-back" label={kind === 'movie' ? tx('Films', 'Movies') : tx('Séries', 'Series')} onPress={() => { setBrowse(null); setQuery(''); }} />
+          <Text accessibilityRole="header" numberOfLines={1} style={[styles.pageTitle, styles.compactTitle, styles.spacer]}>{browse?.title ?? tx('Résultats de recherche', 'Search results')}</Text>
+          <IconButton icon="options-outline" label={tx('Filtres', 'Filters')} onPress={() => setTools(true)} />
+        </View>
+        {searchField}
+        {order !== 'rating' && <View style={styles.compactRow}>{([['recent', tx('Récents', 'Latest')], ['title', tx('A à Z', 'A to Z')]] as const).map(([value, label]) =>
+          <FilterChip active={order === value || (value === 'recent' && order === 'added')} key={value} label={label} onPress={() => setSorted({ browse, sort: value })} />)}</View>}
+      </View> : <View style={styles.toolbar}>
         <ActionButton autoFocus={Platform.isTV} icon="arrow-back" label={kind === 'movie' ? tx('Films', 'Movies') : tx('Séries', 'Series')} onPress={() => { setBrowse(null); setQuery(''); }} variant="secondary" />
         <Text numberOfLines={1} style={[styles.pageTitle, styles.gridTitle]}>{browse?.title ?? tx('Résultats de recherche', 'Search results')}</Text>
         {/* A ranking (best rated) keeps its order; any other selection can be read latest first or A to Z. */}
@@ -270,7 +290,7 @@ export function CatalogScreen({ kind }: { kind: CatalogKind }) {
           <FilterChip active={order === value || (value === 'recent' && order === 'added')} key={value} label={label} onPress={() => setSorted({ browse, sort: value })} />)}
         <TextInput accessibilityLabel={tx('Rechercher dans tout le catalogue', 'Search the entire catalog')} autoCorrect={false} placeholder={tx('Rechercher un titre…', 'Search for a title…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} onChangeText={setQuery} />
         <ActionButton icon="options-outline" label={tx('Filtres', 'Filters')} onPress={() => setTools(true)} variant="secondary" />
-      </View>
+      </View>}
       <CatalogGrid key={`${kind}:${revision}:${JSON.stringify(filter)}`} kind={kind} filter={filter} columns={columns} width={cardWidth} />
     </View>
     : <>
@@ -291,6 +311,11 @@ const styles = StyleSheet.create({
   toolbar: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   titleBlock: { marginRight: spacing.md },
   pageTitle: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700' },
+  compactBar: { gap: spacing.sm },
+  searchCompact: { flex: 0, minWidth: 0 },
+  compactRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
+  compactTitle: { flexShrink: 1, fontSize: textScale.sectionTitle + 4 },
+  spacer: { flex: 1 },
   gridTitle: { flexShrink: 1, fontSize: textScale.sectionTitle, marginHorizontal: spacing.sm },
   search: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.text, flex: 1, fontSize: textScale.body, minHeight: Platform.isTV ? layout.tvTargetHeight : 48, minWidth: 180, paddingHorizontal: spacing.md },
   editorial: { gap: spacing.lg, paddingBottom: 112, paddingTop: spacing.lg },

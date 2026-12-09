@@ -12,11 +12,20 @@ import { RevealRow } from '../hooks/useFocusReveal';
 
 export function PageHeader({ eyebrow, title, subtitle, action }: { eyebrow?: string; title: string; subtitle?: string; action?: ReactNode }) {
   const { compact } = useScreenSize();
-  return <View style={[styles.header, compact && styles.headerCompact]}><View style={styles.headerText}>{eyebrow && <Text style={styles.eyebrow}>{eyebrow}</Text>}<Text style={[styles.title, compact && styles.titleCompact]}>{title}</Text>{subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}</View>{action && <View style={[styles.headerAction, compact && styles.headerActionCompact]}>{action}</View>}</View>;
+  // A phone shows the title and its action on one line, nothing else: the content starts right under it.
+  if (compact) return <View style={styles.headerCompact}><Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.titleCompact]}>{title}</Text>{action}</View>;
+  return <View style={styles.header}><View style={styles.headerText}>{eyebrow && <Text style={styles.eyebrow}>{eyebrow}</Text>}<Text style={styles.title}>{title}</Text>{subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}</View>{action && <View style={styles.headerAction}>{action}</View>}</View>;
 }
 
 export function ActionButton({ label, icon, variant = 'primary', ...props }: { label: string; icon?: keyof typeof Ionicons.glyphMap; variant?: 'primary' | 'secondary' | 'danger' } & React.ComponentProps<typeof FocusableCard>) {
   return <FocusableCard accessibilityLabel={label} accessibilityRole="button" focusedStyle={variant === 'primary' ? styles.primaryFocused : undefined} {...props} style={[styles.button, variant === 'primary' && styles.primary, variant === 'danger' && styles.danger, props.style]}>{icon && <Ionicons color={variant === 'primary' ? colors.onAccent : colors.text} name={icon} size={20} style={directionalIconStyle(icon)} />}<Text maxFontSizeMultiplier={1.35} numberOfLines={2} style={[styles.buttonText, variant === 'primary' && styles.primaryText]}>{label}</Text></FocusableCard>;
+}
+
+/** A round icon button for phone toolbars (search, filters, all titles): the label is read aloud. */
+export function IconButton({ icon, label, onPress, active = false }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; active?: boolean }) {
+  return <FocusableCard accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} still style={[styles.iconButton, active && styles.chipActive]}>
+    <Ionicons color={active ? colors.text : colors.textMuted} name={icon} size={22} style={directionalIconStyle(icon)} />
+  </FocusableCard>;
 }
 
 export function FilterChip({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) {
@@ -74,10 +83,11 @@ export function Panel({ children, style }: PropsWithChildren<{ style?: StyleProp
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 const styles = StyleSheet.create({
-  header: { alignItems: 'flex-end', flexDirection: 'row', gap: spacing.lg, justifyContent: 'space-between' }, headerCompact: { alignItems: 'stretch', flexDirection: 'column', gap: spacing.md },
-  headerAction: { flexShrink: 1 }, headerActionCompact: { width: '100%' },
+  header: { alignItems: 'flex-end', flexDirection: 'row', gap: spacing.lg, justifyContent: 'space-between' }, headerCompact: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between', minHeight: layout.touchTarget },
+  headerAction: { flexShrink: 1 },
+  iconButton: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: layout.touchTarget / 2, height: layout.touchTarget, justifyContent: 'center', padding: 0, width: layout.touchTarget },
   headerText: { flex: 1, minWidth: 0 }, eyebrow: { color: colors.accent, fontSize: textScale.meta, fontWeight: '700', letterSpacing: 2 },
-  title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700', letterSpacing: -1, marginTop: spacing.xs }, titleCompact: { fontSize: textScale.sectionTitle, lineHeight: 33 },
+  title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700', letterSpacing: -1, marginTop: spacing.xs }, titleCompact: { flexShrink: 1, fontSize: textScale.sectionTitle + 4, lineHeight: 34, marginTop: 0 },
   subtitle: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 24, marginTop: spacing.sm },
   button: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: spacing.sm, maxWidth: '100%', minHeight: Platform.isTV ? layout.tvTargetHeight : layout.touchTarget, overflow: 'hidden', paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   primary: { backgroundColor: colors.accent }, primaryText: { color: colors.onAccent }, primaryFocused: { backgroundColor: colors.accentStrong }, danger: { backgroundColor: '#351720', borderColor: colors.danger },
