@@ -159,3 +159,20 @@ it('leaves the heart to the side panel beside it', async () => {
   expect(screen.getByLabelText('Mettre en pause')).toBeTruthy();
   expect(screen.queryByLabelText('Retirer des favoris')).toBeNull();
 });
+
+it('keeps five buttons at most on a phone picture, the rest in the « ⋯ » menu', async () => {
+  jest.spyOn(Platform, 'isTV', 'get').mockReturnValue(false);
+  const onFavorite = jest.fn();
+  const { callbacks, screen } = await setup({ onFavorite, isFavorite: false });
+  const touch = screen.getByTestId('live-video-touch');
+  // Back, pause, the channel list, « ⋯ » and full screen (the live badge is not a button while on live).
+  expect(screen.getAllByRole('button').filter((button) => button !== touch).length).toBeLessThanOrEqual(5);
+  expect(screen.queryByLabelText('Couper le son')).toBeNull();
+  const tap = async (element: Parameters<typeof fireEvent.press>[0]) => { await act(async () => { fireEvent.press(element); }); };
+  await tap(screen.getByLabelText('Plus d’options'));
+  await tap(screen.getByTestId('sheet-mute'));
+  expect(callbacks.onMute).toHaveBeenCalledTimes(1);
+  await tap(screen.getByLabelText('Plus d’options'));
+  await tap(screen.getByTestId('sheet-favorite'));
+  expect(onFavorite).toHaveBeenCalledTimes(1);
+});

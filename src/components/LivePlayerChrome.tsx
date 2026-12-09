@@ -11,6 +11,7 @@ import { livePictureInPicture } from '../services/livePictureInPicture';
 import { useI18n, directionalIconStyle } from '../i18n';
 import { colors, overlays, typography, radii } from '../theme/tokens';
 import { focusOn } from './tvFocus';
+import { ActionSheet, type SheetAction } from './ui';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -39,8 +40,11 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
   const { tx } = useI18n();
   const insets = useSafeAreaInsets();
   const { narrow } = useScreenSize();
-  // A small phone in full screen has seven buttons to fit: the live badge keeps its dot only.
+  // A small phone in full screen: the live badge keeps its dot only.
   const tightBar = narrow && fullscreen;
+  // Phones keep five buttons at most on the picture (a swipe changes channel); the rest is in the « ⋯ » menu.
+  const [menu, setMenu] = useState(false);
+  const phone = !Platform.isTV;
   const swipe = useSwipeToZap(onZap, fullscreen && !Platform.isTV && !blocked && !suppressed);
   const [visible, setVisible] = useState(true);
   const [screenReader, setScreenReader] = useState(false);
@@ -97,6 +101,12 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
     if (fullscreen && onRecall && type === 'longSelect') { onRecall(); return; }
     if (!visible) reveal();
   });
+  const moreActions: SheetAction[] = [
+    ...(onFavorite ? [{ key: 'favorite', icon: isFavorite ? 'heart' : 'heart-outline', label: isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite'), onPress: onFavorite, selected: !!isFavorite } as SheetAction] : []),
+    { key: 'versions', icon: 'language-outline', label: tx('Langues, sous-titres et qualité', 'Languages, subtitles and quality'), onPress: onVersions },
+    { key: 'pip', icon: 'albums-outline', label: tx('Image dans l’image', 'Picture in Picture'), onPress: () => { void livePictureInPicture.start(); } },
+    { key: 'mute', icon: muted ? 'volume-high-outline' : 'volume-mute-outline', label: muted ? tx('Activer le son', 'Unmute') : tx('Couper le son', 'Mute'), onPress: onMute },
+  ];
   const action = (label: string, icon: keyof typeof Ionicons.glyphMap, onPress: () => void, primary = false, state?: { selected: boolean }) => <Pressable
     accessibilityRole="button" accessibilityLabel={label} accessibilityState={state && { selected: state.selected }} disabled={disabled && primary}
     hasTVPreferredFocus={Platform.isTV && primary}
@@ -115,12 +125,14 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
         {action(Platform.isTV ? tx('Retour', 'Back') : tx('Quitter le plein écran', 'Exit full screen'), 'chevron-back', onBack)}<Text numberOfLines={1} style={styles.title}>{title}</Text>
       </View>}
       <View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: fullscreen ? Math.max(10, insets.bottom) : 10, paddingLeft: fullscreen ? Math.max(12, insets.left) : 12, paddingRight: fullscreen ? Math.max(12, insets.right) : 12 }]}>
-        <View style={styles.group}>{fullscreen && !narrow && action(tx('Chaîne précédente', 'Previous channel'), 'play-skip-back', onPrevious)}{action(paused ? tx('Reprendre la lecture', 'Resume playback') : tx('Mettre en pause', 'Pause playback'), paused ? 'play' : 'pause', onPause, true)}{fullscreen && !narrow && action(tx('Chaîne suivante', 'Next channel'), 'play-skip-forward', onNext)}{behindLive && onLive ? <Pressable accessibilityRole="button" accessibilityLabel={tx('Revenir au direct', 'Back to live')} onFocus={reveal} onPress={() => { onLive(); reveal(); }}
+        <View style={styles.group}>{fullscreen && !narrow && !phone && action(tx('Chaîne précédente', 'Previous channel'), 'play-skip-back', onPrevious)}{action(paused ? tx('Reprendre la lecture', 'Resume playback') : tx('Mettre en pause', 'Pause playback'), paused ? 'play' : 'pause', onPause, true)}{fullscreen && !narrow && !phone && action(tx('Chaîne suivante', 'Next channel'), 'play-skip-forward', onNext)}{behindLive && onLive ? <Pressable accessibilityRole="button" accessibilityLabel={tx('Revenir au direct', 'Back to live')} onFocus={reveal} onPress={() => { onLive(); reveal(); }}
           style={({ focused }) => [styles.live, styles.liveButton, tightBar && styles.liveButtonTight, focused && styles.focused]}><View style={[styles.dot, styles.dotBehind]} />{!tightBar && <Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text>}</Pressable>
           : <View accessible={tightBar} accessibilityLabel={tx('DIRECT', 'LIVE')} style={styles.live}><View style={styles.dot} />{!tightBar && <Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text>}</View>}</View>
-        <View style={styles.group}>{fullscreen && onFavorite && action(isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite'), isFavorite ? 'heart' : 'heart-outline', onFavorite, false, { selected: !!isFavorite })}{fullscreen && onChannels && action(tx('Liste des chaînes', 'Channel list'), 'list-outline', onChannels)}{action(muted ? tx('Activer le son', 'Unmute') : tx('Couper le son', 'Mute'), muted ? 'volume-mute-outline' : 'volume-high-outline', onMute)}{action(tx('Langues et qualités', 'Languages and qualities'), 'options-outline', onVersions)}{!Platform.isTV && action(tx('Image dans l’image', 'Picture in Picture'), 'albums-outline', () => { void livePictureInPicture.start(); })}{action(fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen'), fullscreen ? 'contract-outline' : 'expand-outline', onFullscreen)}</View>
+        {phone ? <View style={styles.group}>{fullscreen && onChannels && action(tx('Liste des chaînes', 'Channel list'), 'list-outline', onChannels)}{action(tx('Plus d’options', 'More options'), 'ellipsis-horizontal', () => setMenu(true))}{action(fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen'), fullscreen ? 'contract-outline' : 'expand-outline', onFullscreen)}</View>
+        : <View style={styles.group}>{fullscreen && onFavorite && action(isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite'), isFavorite ? 'heart' : 'heart-outline', onFavorite, false, { selected: !!isFavorite })}{fullscreen && onChannels && action(tx('Liste des chaînes', 'Channel list'), 'list-outline', onChannels)}{action(muted ? tx('Activer le son', 'Unmute') : tx('Couper le son', 'Mute'), muted ? 'volume-mute-outline' : 'volume-high-outline', onMute)}{action(tx('Langues et qualités', 'Languages and qualities'), 'options-outline', onVersions)}{!Platform.isTV && action(tx('Image dans l’image', 'Picture in Picture'), 'albums-outline', () => { void livePictureInPicture.start(); })}{action(fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen'), fullscreen ? 'contract-outline' : 'expand-outline', onFullscreen)}</View>}
       </View>
     </View>}
+    {phone && <ActionSheet actions={moreActions} onClose={() => setMenu(false)} title={title} visible={menu} />}
   </View>;
 }
 

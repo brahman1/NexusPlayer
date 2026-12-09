@@ -14,7 +14,8 @@ import { colors, overlays, radii, typography } from '../theme/tokens';
 import { Screen } from './Screen';
 import { FocusableCard } from './FocusableCard';
 import { LiveLogo } from './LiveCatalogUI';
-import { ActionButton, FilterChip } from './NexusUI';
+import { ActionButton } from './NexusUI';
+import { LiveDot, Segmented } from './ui';
 import { LivePlayerChrome } from './LivePlayerChrome';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
@@ -48,7 +49,7 @@ export function LiveWatchLayout(props: Props) {
   const facts = [channel.language ? localizedLanguageName(channel.language, language) : null, channel.country ? localizedCountryName(channel.country, language) : null, channel.quality?.toUpperCase()].filter(Boolean);
   return <Screen fullscreen={fullscreen}>
     <Stack.Screen options={{ headerShown: false, title }} /><StatusBar hidden={fullscreen} style="light" />
-    {!fullscreen && <View style={styles.header}><FocusableCard accessibilityRole="button" accessibilityLabel={tx('Retour au catalogue', 'Back to catalog')} onPress={props.onBack} style={styles.icon}><Ionicons name="chevron-back" color={colors.text} size={23} style={directionalIconStyle('chevron-back')} /></FocusableCard><Text style={styles.headerTitle}>{tx('Votre direct', 'Your live TV')}</Text><View style={styles.livePill}><View style={styles.dot} /><Text style={styles.liveText}>{tx('DIRECT', 'LIVE')}</Text></View>{props.headerAccessory}</View>}
+    {!fullscreen && <View style={styles.header}><FocusableCard accessibilityRole="button" accessibilityLabel={tx('Retour au catalogue', 'Back to catalog')} onPress={props.onBack} style={styles.icon}><Ionicons name="chevron-back" color={colors.text} size={23} style={directionalIconStyle('chevron-back')} /></FocusableCard><View style={styles.headerTitle}><LiveDot label={tx('Direct', 'Live')} /></View>{props.headerAccessory}</View>}
     <View testID="live-watch-body" style={[styles.body, wide && styles.wideBody, fullscreen && styles.fullBody]}>
       <View style={[styles.watchColumn, (wide || fullscreen) && styles.wideWatch]}>
         <View testID="live-watch-stage" onLayout={(event) => setStageWidth(event.nativeEvent.layout.width)} style={[styles.stage, !fullscreen && { height: Math.min(stageWidth * 9 / 16, height * (wide ? 0.7 : 0.48)) }, fullscreen && styles.fullStage]}>
@@ -66,10 +67,10 @@ export function LiveWatchLayout(props: Props) {
           </View>
           {props.switching && <Text accessibilityLiveRegion="polite" style={styles.notice}>{tx('Changement de chaîne…', 'Changing channel…')}</Text>}
           {props.error && <Text accessibilityRole="alert" style={styles.error}>{props.error}</Text>}
-          {!wide && <View style={styles.tabs}><FilterChip active={tab === 'programme'} label={tx('Programme', 'Programme')} onPress={() => setTab('programme')} /><FilterChip active={tab === 'channels'} label={tx('Chaînes', 'Channels')} onPress={() => setTab('channels')} /></View>}
+          {!wide && <Segmented onChange={setTab} options={[{ key: 'programme', label: tx('Programme', 'Programme') }, { key: 'channels', label: tx('Chaînes', 'Channels') }]} testID="live-watch-tabs" value={tab} />}
           {(wide || tab === 'programme') && <View testID="live-programme-panel" style={[styles.programme, !current && styles.emptyProgramme]}>
-            {current ? <><Text style={styles.eyebrow}>{tx('EN CE MOMENT', 'ON NOW')}</Text><Text style={styles.programmeTitle}>{current.title}</Text><View style={styles.timeRow}><Text style={styles.metadata}>{time(current.startsAt)}</Text><Text style={styles.metadata}>{time(current.endsAt)}</Text></View><View accessibilityRole="progressbar" accessibilityLabel={tx('Avancement du programme', 'Programme progress')} accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }} style={styles.progressTrack}><View style={[styles.progressFill, { width: `${progress * 100}%` }]} /></View>{current.description && <Text style={styles.description}>{current.description}</Text>}</> : <Text style={styles.metadata}>{tx('Votre source ne fournit pas de programme TV pour le moment.', 'Your source does not currently provide programme information.')}</Text>}
-            {next && <View style={styles.next}><Text style={styles.nextTime}>{time(next.startsAt)}</Text><View style={styles.identityCopy}><Text style={styles.metadata}>{tx('À SUIVRE', 'UP NEXT')}</Text><Text style={styles.nextTitle}>{next.title}</Text></View></View>}
+            {current ? <><Text style={styles.eyebrow}>{tx('En ce moment', 'On now')}</Text><Text style={styles.programmeTitle}>{current.title}</Text><View style={styles.timeRow}><Text style={styles.metadata}>{time(current.startsAt)}</Text><Text style={styles.metadata}>{time(current.endsAt)}</Text></View><View accessibilityRole="progressbar" accessibilityLabel={tx('Avancement du programme', 'Programme progress')} accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }} style={styles.progressTrack}><View style={[styles.progressFill, { width: `${progress * 100}%` }]} /></View>{current.description && <Text style={styles.description}>{current.description}</Text>}</> : <Text style={styles.metadata}>{tx('Votre source ne fournit pas de programme TV pour le moment.', 'Your source does not currently provide programme information.')}</Text>}
+            {next && <View style={styles.next}><Text style={styles.nextTime}>{time(next.startsAt)}</Text><View style={styles.identityCopy}><Text style={styles.metadata}>{tx('À suivre', 'Up next')}</Text><Text style={styles.nextTitle}>{next.title}</Text></View></View>}
           </View>}
           {(wide || tab === 'channels') && <View testID="live-channels-panel" style={styles.related}>
             <View style={styles.zapRow}><ActionButton icon="play-skip-back" disabled={props.switching} label={tx('Précédente', 'Previous')} variant="secondary" onPress={props.onPrevious} /><ActionButton icon="play-skip-forward" disabled={props.switching} label={tx('Suivante', 'Next')} variant="secondary" onPress={props.onNext} /></View>
@@ -85,15 +86,12 @@ export function LiveWatchLayout(props: Props) {
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 6 },
   icon: { padding: 8, width: touchTarget(44), minHeight: touchTarget(44), alignItems: 'center', justifyContent: 'center', borderRadius: touchTarget(44) / 2, backgroundColor: overlays.glassFaint },
-  eyebrow: { color: colors.accent, fontSize: textScale.badge, fontWeight: '900', letterSpacing: 1.4 },
-  headerTitle: { color: colors.text, fontSize: textScale.body, fontWeight: '700', flex: 1 },
-  livePill: { flexDirection: 'row', gap: 5, alignItems: 'center', backgroundColor: overlays.liveGlow, borderRadius: radii.lg, paddingVertical: 7, paddingHorizontal: 9 },
-  dot: { width: 6, height: 6, borderRadius: radii.xs, backgroundColor: colors.live }, liveText: { color: colors.live, fontSize: textScale.badge, fontWeight: '900' },
+  eyebrow: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600' },
+  headerTitle: { flex: 1 },
   body: { flex: 1, minHeight: 0 }, wideBody: { flexDirection: 'row', paddingHorizontal: 24, gap: 24 }, fullBody: { backgroundColor: colors.video },
   watchColumn: { flexShrink: 0 }, wideWatch: { flex: 1, minWidth: 0 }, stage: { width: '100%', backgroundColor: colors.video, overflow: 'hidden', position: 'relative' }, fullStage: { flex: 1 },
   informationViewport: { flex: 1, minHeight: 0, minWidth: 0 }, informationContent: { padding: 16, paddingBottom: 48, gap: 16 }, wideInformation: { padding: 0, paddingBottom: 32 },
   identity: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }, identityCopy: { flex: 1, minWidth: 100, gap: 4 }, stationTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '800' }, metadata: { color: colors.textMuted, fontSize: textScale.badge, lineHeight: 18 },
-  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   programme: { backgroundColor: overlays.scrimSoft, borderRadius: radii.lg, borderColor: colors.border, borderWidth: 1, padding: 16, gap: 10 }, emptyProgramme: { padding: 10, borderWidth: 0, backgroundColor: 'transparent' },
   programmeTitle: { color: colors.text, fontSize: textScale.sectionTitle, lineHeight: 29, fontWeight: '800' }, timeRow: { flexDirection: 'row', justifyContent: 'space-between' },
   progressTrack: { height: 3, backgroundColor: colors.border, borderRadius: radii.xs, overflow: 'hidden' }, progressFill: { height: 3, backgroundColor: colors.accent }, description: { color: colors.textMuted, fontSize: textScale.label, lineHeight: 21 },

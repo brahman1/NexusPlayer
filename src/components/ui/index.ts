@@ -6,3 +6,4 @@ export { LiveDot } from './LiveDot';
 export { RoundButton, type IconName } from './RoundButton';
 export { Segmented, type SegmentOption } from './Segmented';
 export { iconSize, textScale } from './kitStyles';
+export { ActionSheet, type SheetAction } from './ActionSheet';
