@@ -12,7 +12,8 @@ type Option = Exclude<Choice, 'loaded' | 'ask'>;
 
 /**
  * « Films and series? » in three answers: now, tonight, or only live TV. The one advised for this device
- * is in amber and has the focus; each says in one line what it means.
+ * is in amber and has the focus, and stays amber when focused (the shared focused surface would hide its dark text);
+ * each says in one line what it means.
  */
 export function MediaChoiceOptions({ onChoose, include = ['now', 'tonight', 'off'] }: { onChoose: (choice: Option) => void; include?: readonly Option[] }) {
   const { tx } = useI18n();
@@ -27,7 +28,7 @@ export function MediaChoiceOptions({ onChoose, include = ['now', 'tonight', 'off
     {include.map((key) => {
       const option = options[key], isAdvised = key === advised;
       return <FocusableCard accessibilityLabel={`${option.title}. ${option.detail}${isAdvised ? ` ${reason}` : ''}`} accessibilityRole="button" autoFocus={isAdvised} key={key}
-        onPress={() => onChoose(key)} style={[styles.option, isAdvised && styles.advised]} testID={`media-choice-${key}`}>
+        focusedStyle={isAdvised ? styles.advised : undefined} onPress={() => onChoose(key)} style={[styles.option, isAdvised && styles.advised]} testID={`media-choice-${key}`}>
         <Ionicons color={isAdvised ? colors.onAccent : colors.text} name={option.icon} size={24} />
         <View style={styles.texts}>
           <Text style={[styles.title, isAdvised && styles.onAdvised]}>{option.title}</Text>

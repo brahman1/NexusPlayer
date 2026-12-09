@@ -1,11 +1,12 @@
 import { fireEvent, render } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import { MediaChoiceOptions } from '../components/MediaChoice';
 import { HomeMediaCard } from '../components/MediaPending';
 import { initializeAppLanguage } from '../i18n';
 import { ReadyScreen } from '../screens/ReadyScreen';
 import { chooseXtreamMedia } from '../services/xtreamMedia';
 import { mediaPlan } from '../storage/mediaPlan';
+import { colors } from '../theme/tokens';
 
 const mockReplace = jest.fn();
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
@@ -32,6 +33,16 @@ describe('« C’est prêt » and the question on films and series', () => {
     const tv = await render(<MediaChoiceOptions onChoose={jest.fn()} />);
     expect(tv.getByTestId('media-choice-now').props.accessibilityLabel).toMatch(/Conseillé sur une TV/);
     await tv.unmount();
+  });
+
+  it('keeps the advised answer amber once it has the focus, so its dark text stays readable', async () => {
+    setTV(true);
+    const view = await render(<MediaChoiceOptions onChoose={jest.fn()} />);
+    await fireEvent(view.getByTestId('media-choice-now'), 'focus');
+    expect(StyleSheet.flatten(view.getByTestId('media-choice-now').props.style).backgroundColor).toBe(colors.accent);
+    await fireEvent(view.getByTestId('media-choice-tonight'), 'focus');
+    expect(StyleSheet.flatten(view.getByTestId('media-choice-tonight').props.style).backgroundColor).toBe(colors.surfaceRaised);
+    await view.unmount();
   });
 
   it('asks at the first install, then « only live TV » keeps films and series off and opens live TV', async () => {

@@ -20,7 +20,8 @@ export function RoundButton({ icon, label, onPress, active = false, badge, testI
 }
 
 const styles = StyleSheet.create({
-  button: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radii.pill, height: touchTarget(48), justifyContent: 'center', width: touchTarget(48) },
+  // No padding: the card's own (24 + a 3 border on each side) is wider than the button and left the icon no room.
+  button: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radii.pill, height: touchTarget(48), justifyContent: 'center', padding: 0, width: touchTarget(48) },
   active: { backgroundColor: colors.selected },
   // A plain dot: the count is in the spoken label, the dot only says « something is on ».
   badge: { backgroundColor: colors.accent, borderRadius: radii.pill, height: 8, position: 'absolute', right: 8, top: 8, width: 8 },

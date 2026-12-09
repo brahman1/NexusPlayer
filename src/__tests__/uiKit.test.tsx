@@ -1,4 +1,5 @@
 import { act, fireEvent, render } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import { AppBar, FilterBar, ListRow, LiveDot, RoundButton, Segmented } from '../components/ui';
 import { initializeAppLanguage } from '../i18n';
 import { appTextScale } from '../theme/textScale';
@@ -59,6 +60,12 @@ it('says what an icon button does, including how many filters are on', async () 
   const button = await render(<RoundButton active badge={3} icon="options-outline" label="Filtres" onPress={jest.fn()} />);
   expect(button.getByLabelText('Filtres (3)')).toBeTruthy();
   expect(button.getByTestId('round-button-badge')).toBeTruthy();
+});
+
+it('leaves the icon room inside a round button: no padding wider than the button', async () => {
+  const button = await render(<RoundButton icon="chevron-back" label="Retour" onPress={jest.fn()} testID="back" />);
+  const style = StyleSheet.flatten(button.getByTestId('back').props.style);
+  expect(style.padding).toBe(0);
 });
 
 it('marks live with a red dot only', async () => {
