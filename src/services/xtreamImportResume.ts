@@ -7,6 +7,7 @@ import { invalidateCatalogData } from './catalogInvalidation';
 import { perfMark } from './perfMarkers';
 import type { XtreamSection } from './xtreamClient';
 import { downloadXtreamSection } from './xtreamSectionDownload';
+import { mediaPlan } from '../storage/mediaPlan';
 
 /** Tries of one unfinished import: past that, a refresh from the Sources screen is the way back. */
 export const MAX_IMPORT_RESUMES = 3;
@@ -41,6 +42,12 @@ export async function resumeInterruptedXtreamImports({ download = downloadXtream
         await finishXtreamStagedImport(item.playlistId, unfinished(), true);
         continue;
       }
+      // Films and series not chosen (or chosen for tonight): the channels are in, the import is over.
+      const choice = mediaPlan.choice(item.playlistId);
+      if (choice === 'ask' || choice === 'tonight' || choice === 'off') {
+        await finishXtreamStagedImport(item.playlistId, null);
+        continue;
+      }
       await beginXtreamImportResume(item.playlistId);
       const startedAt = Date.now();
       try {
@@ -50,6 +57,7 @@ export async function resumeInterruptedXtreamImports({ download = downloadXtream
           invalidateCatalogData();
         }
         await finishXtreamStagedImport(item.playlistId, null);
+        if (choice === 'now') mediaPlan.set(item.playlistId, 'loaded');
         resumed.push(item.playlistId);
         perfMark('import-resumed', startedAt, { sections: LATER_SECTIONS.length - item.sections.filter(section => section !== 'live').length });
       } catch (error) {

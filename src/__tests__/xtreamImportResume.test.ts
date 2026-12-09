@@ -2,6 +2,7 @@ import { migrate, openSqlite, sqliteConnection, type Sqlite } from '../testSuppo
 import { finishXtreamStagedImport, storeXtreamLiveSource, storeXtreamSection } from '../repositories/XtreamImportRepository';
 import { MAX_IMPORT_RESUMES, resumeInterruptedXtreamImports } from '../services/xtreamImportResume';
 import type { XtreamSection } from '../services/xtreamClient';
+import { mediaPlan } from '../storage/mediaPlan';
 
 let mockDatabase: unknown;
 jest.mock('../storage/database', () => ({ getDatabase: async () => mockDatabase }));
@@ -64,6 +65,30 @@ it('resumes a killed first import after its last saved section, without download
   // Nothing left to resume at the next start.
   expect(await resumeInterruptedXtreamImports({ download: fakeDownload(asked), credentialsOf: async () => credentials, before: later() })).toEqual([]);
   expect(asked).toEqual(['series']);
+});
+
+it('ends without films or series an import cut short before the viewer chose for them', async () => {
+  await storeXtreamLiveSource('p', 'Source', endpoint, 'f', live);
+  mediaPlan.set('p', 'ask');
+  db.exec(`UPDATE playlists SET sync_status = 'idle'`);
+  const asked: XtreamSection[] = [];
+  await resumeInterruptedXtreamImports({ download: fakeDownload(asked), credentialsOf: async () => credentials, before: later() });
+  expect(asked).toEqual([]);
+  expect(counts()).toEqual({ channels: 2, movies: 0, series: 0, status: 'ready' });
+  expect(checkpoint()).toBeUndefined();
+  mediaPlan.remove('p');
+});
+
+it('marks films and series loaded once a load chosen « now » is resumed', async () => {
+  await storeXtreamLiveSource('p', 'Source', endpoint, 'f', live);
+  await storeXtreamSection('p', 'vod', vod);
+  mediaPlan.set('p', 'now');
+  db.exec(`UPDATE playlists SET sync_status = 'idle'`);
+  const asked: XtreamSection[] = [];
+  await resumeInterruptedXtreamImports({ download: fakeDownload(asked), credentialsOf: async () => credentials, before: later() });
+  expect(asked).toEqual(['series']);
+  expect(mediaPlan.choice('p')).toBe('loaded');
+  mediaPlan.remove('p');
 });
 
 it('keeps trying a failing section a few starts only, then leaves it to a refresh', async () => {

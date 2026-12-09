@@ -221,14 +221,15 @@ export async function streamXtreamSection<T>(serverUrl: string, credentials: Xtr
 }
 
 /** `onAccount` receives the account answer read before the catalog. */
-export async function fetchXtreamCatalog(serverUrl: string, credentials: XtreamCredentials, onAccount?: (status: SubscriptionStatus) => void): Promise<XtreamCatalog> {
+export async function fetchXtreamCatalog(serverUrl: string, credentials: XtreamCredentials, onAccount?: (status: SubscriptionStatus) => void, liveOnly = false): Promise<XtreamCatalog> {
   // Read first, then handed over: an optional call would skip reading the account when nobody listens.
   const account = await verifyXtreamAccount(serverUrl, credentials);
   onAccount?.(account);
   // Sequential on purpose: avoid downloading and parsing large catalogs simultaneously on TV.
   const live = await fetchXtreamSection(serverUrl, credentials, 'live');
-  const vod = await fetchXtreamSection(serverUrl, credentials, 'vod');
-  const series = await fetchXtreamSection(serverUrl, credentials, 'series');
+  const none = { categories: [], items: [] };
+  const vod = liveOnly ? none : await fetchXtreamSection(serverUrl, credentials, 'vod');
+  const series = liveOnly ? none : await fetchXtreamSection(serverUrl, credentials, 'series');
   return { liveCategories: live.categories, liveStreams: live.items, vodCategories: vod.categories, vodStreams: vod.items, seriesCategories: series.categories, series: series.items };
 }
 

@@ -125,6 +125,13 @@ async function markSectionStored(database: DB, playlistId: string, section: Xtre
   );
 }
 
+/** The sections of a source already saved by an import not finished yet (none once it is). */
+export async function storedXtreamSections(playlistId: string) {
+  const database = await getDatabase();
+  const row = await database.getFirstAsync<{ sections: string }>('SELECT sections FROM import_checkpoints WHERE playlist_id = ?', playlistId);
+  return (row?.sections ?? '').split(',').filter(Boolean) as XtreamSection[];
+}
+
 /** First imports a closed app or a failure left unfinished before `before` (an ISO time), oldest first. */
 export async function interruptedXtreamImports(before: string) {
   const database = await getDatabase();

@@ -44,6 +44,14 @@ async function readSection(playlistId: string, endpoint: string, credentials: Xt
   return { reader: reader!, count };
 }
 
+/** A list left empty on purpose: films and series of a source that has only its channels. */
+function emptySection(playlistId: string, section: XtreamSection, opened: XtreamSectionReader[]) {
+  const reader = new XtreamSectionReader(section, playlistId, '[]', viewerRegion() ?? undefined, new Date().getTimezoneOffset());
+  opened.push(reader);
+  reader.push(arrayBuffer(new TextEncoder().encode('[]')));
+  return { reader, count: reader.finish() };
+}
+
 export async function downloadXtreamSection(playlistId: string, endpoint: string, credentials: XtreamCredentials, section: XtreamSection): Promise<DownloadedXtreamSection> {
   const opened: XtreamSectionReader[] = [];
   try {
@@ -65,15 +73,16 @@ export async function downloadXtreamSection(playlistId: string, endpoint: string
  * Android, iOS and Apple TV: a refresh's three lists go to the core as they download, one after the other. The core keeps
  * their rows; `save` has it compare them with the stored catalog and write only what changed.
  */
-export async function downloadXtreamCatalog(playlistId: string, endpoint: string, credentials: XtreamCredentials, onAccount?: (status: SubscriptionStatus) => void): Promise<DownloadedXtreamCatalog> {
+export async function downloadXtreamCatalog(playlistId: string, endpoint: string, credentials: XtreamCredentials, onAccount?: (status: SubscriptionStatus) => void, liveOnly = false): Promise<DownloadedXtreamCatalog> {
   const account = await verifyXtreamAccount(endpoint, credentials);
   onAccount?.(account);
   const opened: XtreamSectionReader[] = [];
   const release = () => opened.splice(0).forEach((reader) => reader.uniffiDestroy());
   try {
     const live = await readSection(playlistId, endpoint, credentials, 'live', opened);
-    const movies = await readSection(playlistId, endpoint, credentials, 'vod', opened);
-    const series = await readSection(playlistId, endpoint, credentials, 'series', opened);
+    // Films and series not chosen yet: the refresh keeps the channels up to date, and downloads nothing else.
+    const movies = liveOnly ? emptySection(playlistId, 'vod', opened) : await readSection(playlistId, endpoint, credentials, 'vod', opened);
+    const series = liveOnly ? emptySection(playlistId, 'series', opened) : await readSection(playlistId, endpoint, credentials, 'series', opened);
     const listedSeries = new Map(series.reader.listedSeries().map((item) => [item.id, item.addedAt ?? null]));
     return {
       counts: { channels: live.count, movies: movies.count, series: series.count },

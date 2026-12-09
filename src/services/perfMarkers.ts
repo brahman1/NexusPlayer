@@ -32,7 +32,7 @@ export function memoryCounts(): Record<string, number> | undefined {
   return { heapMb: Math.round(stats.js_heapSize / MB), liveMb: Math.round((stats.js_allocatedBytes ?? 0) / MB), externalMb: Math.round((stats.js_externalBytes ?? 0) / MB), ...nativeCounts() };
 }
 
-export type ImportMarkKind = 'xtream' | 'm3u' | 'refresh';
+export type ImportMarkKind = 'xtream' | 'm3u' | 'refresh' | 'media';
 type ImportListener = { begin(kind: ImportMarkKind, startedAt: number): void; step(name: string, ms: number): void };
 let importListener: ImportListener | undefined;
 /** Where import marks also go (`importTimings.ts`: the steps shown on the Sources screen). */

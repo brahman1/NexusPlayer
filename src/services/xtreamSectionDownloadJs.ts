@@ -23,8 +23,9 @@ export type DownloadedXtreamCatalog = {
 };
 
 /** iOS, the web and the tests: the catalog is parsed in JavaScript, then compared by `syncXtreamCatalog`. */
-export async function downloadXtreamCatalogInJs(playlistId: string, endpoint: string, credentials: XtreamCredentials, onAccount?: (status: SubscriptionStatus) => void): Promise<DownloadedXtreamCatalog> {
-  const catalog = await fetchXtreamCatalog(endpoint, credentials, onAccount);
+export async function downloadXtreamCatalogInJs(playlistId: string, endpoint: string, credentials: XtreamCredentials, onAccount?: (status: SubscriptionStatus) => void, liveOnly = false): Promise<DownloadedXtreamCatalog> {
+  // Films and series not chosen yet: the refresh keeps the channels up to date, and downloads nothing else.
+  const catalog = await fetchXtreamCatalog(endpoint, credentials, onAccount, liveOnly);
   return {
     counts: { channels: catalog.liveStreams.length, movies: catalog.vodStreams.length, series: catalog.series.length },
     listedSeries: listedXtreamSeries(playlistId, catalog.series),

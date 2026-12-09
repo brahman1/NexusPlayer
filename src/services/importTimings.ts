@@ -75,9 +75,11 @@ const LABELS: Record<string, [string, string]> = {
   account: ['Connexion au compte', 'Account check'],
   'live-downloaded': ['Chaînes téléchargées', 'Channels downloaded'],
   'live-ready': ['Chaînes enregistrées', 'Channels saved'],
+  'live-organized': ['Chaînes classées et cherchables', 'Channels sorted and searchable'],
   'movies-downloaded': ['Films téléchargés', 'Movies downloaded'],
   'movies-ready': ['Films enregistrés', 'Movies saved'],
   'catalog-ready': ['Séries enregistrées, catalogue prêt', 'Series saved, catalog ready'],
+  'media-ready': ['Films et séries prêts', 'Movies and series ready'],
   'm3u-read': ['Liste téléchargée et lue', 'List downloaded and read'],
   'm3u-ready': ['Liste enregistrée', 'List saved'],
   guide: ['Guide TV', 'TV guide'],
@@ -96,6 +98,7 @@ export function importStepLabel(name: string, tx: (french: string, english: stri
 
 export function importKindLabel(kind: ImportMarkKind, tx: (french: string, english: string) => string) {
   if (kind === 'refresh') return tx('Dernière actualisation', 'Last refresh');
+  if (kind === 'media') return tx('Dernier chargement des films et séries', 'Last movies and series load');
   return kind === 'm3u' ? tx('Dernier import M3U', 'Last M3U import') : tx('Dernier import Xtream', 'Last Xtream import');
 }
 

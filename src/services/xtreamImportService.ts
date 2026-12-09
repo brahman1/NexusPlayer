@@ -21,6 +21,8 @@ import { syncXtreamGuides } from './xtreamGuide';
 import { aggregationRepository, providerPayloadConflict, providerPayloadHead, serializeProviderPayload } from '../repositories/AggregationRepository';
 import { insertRows } from '../storage/preparedStatements';
 import { movieDetails, type MovieDetails } from '../repositories/movieDetails';
+import { mediaPlan } from '../storage/mediaPlan';
+import { mediaAdvice } from './mediaAdvice';
 
 type XtreamAccess = { endpoint: string; credentials: XtreamCredentials };
 const xtreamAccessCache = new Map<string, Promise<XtreamAccess>>();
@@ -31,7 +33,7 @@ function cacheXtreamAccess(playlistId: string, endpoint: string, credentials: Xt
   xtreamAccessCache.set(playlistId, Promise.resolve({ endpoint, credentials }));
 }
 
-async function loadXtreamAccess(playlistId: string): Promise<XtreamAccess> {
+export async function loadXtreamAccess(playlistId: string): Promise<XtreamAccess> {
   const cached = xtreamAccessCache.get(playlistId);
   if (cached) return cached;
   const pending = Promise.all([
@@ -48,7 +50,7 @@ async function loadXtreamAccess(playlistId: string): Promise<XtreamAccess> {
   return pending;
 }
 
-export type XtreamImportStage = 'connecting' | 'live' | 'live-saving' | 'movies' | 'series' | 'done';
+export type XtreamImportStage = 'connecting' | 'live' | 'live-saving' | 'live-organizing' | 'movies' | 'series' | 'done';
 export type XtreamImportProgress = { stage: XtreamImportStage; playlistId?: string; channels: number; movies: number; series: number };
 /** Raised when Live is installed but a later section failed: the source stays usable and can be refreshed. */
 export class XtreamPartialImportError extends Error {
@@ -59,18 +61,40 @@ export class XtreamPartialImportError extends Error {
 }
 
 /**
- * Staged import: Live is committed first and browsable while movies, then series,
- * download and commit one after another. Sections are fetched sequentially so a TV
- * never holds two large provider bodies at once.
+ * First import: the channels, classified and indexed, then the guide in the background. Films and series
+ * follow only when the viewer chose them (`loadXtreamMedia`), except on Samsung and LG, where they follow
+ * at once (`media`). Sections are fetched one after another so a TV never holds two large bodies at once.
  */
-export async function importXtream(name: string, serverUrl: string, credentials: XtreamCredentials, onProgress?: (progress: XtreamImportProgress) => void) {
-  return withBackgroundWork(() => importXtreamNow(name, serverUrl, credentials, onProgress));
+export async function importXtream(name: string, serverUrl: string, credentials: XtreamCredentials, onProgress?: (progress: XtreamImportProgress) => void, options: { media?: boolean } = {}) {
+  return withBackgroundWork(() => importXtreamNow(name, serverUrl, credentials, onProgress, options.media ?? !mediaAdvice().ask));
 }
 
-async function importXtreamNow(name: string, serverUrl: string, credentials: XtreamCredentials, onProgress?: (progress: XtreamImportProgress) => void) {
+type Counts = { channels: number; movies: number; series: number };
+
+/**
+ * The films, then the series of an installed source, skipping a section already saved (an import cut short).
+ * The films wait for the pass on what came before: written during it, they would make it start over.
+ */
+export async function saveXtreamMediaSections(playlistId: string, endpoint: string, credentials: XtreamCredentials, counts: Counts, report: (stage: XtreamImportStage) => void, stored: readonly string[] = [], startedAt = Date.now()) {
+  if (!stored.includes('vod')) {
+    report('movies');
+    const movies = await downloadXtreamSection(playlistId, endpoint, credentials, 'vod');
+    perfMark('movies-downloaded', startedAt, { movies: movies.count });
+    await aggregationRepository.idle();
+    counts.movies = await movies.save();
+    perfMark('movies-ready', startedAt, { movies: counts.movies });
+  }
+  // No pass between the movies and the series: one pass classifies both, once the series are written.
+  if (!stored.includes('series')) {
+    report('series');
+    counts.series = await (await downloadXtreamSection(playlistId, endpoint, credentials, 'series')).save();
+  }
+}
+
+async function importXtreamNow(name: string, serverUrl: string, credentials: XtreamCredentials, onProgress: ((progress: XtreamImportProgress) => void) | undefined, media: boolean) {
   const endpoint = normalizeXtreamServer(serverUrl);
   const playlistId = createId('playlist2');
-  const counts = { channels: 0, movies: 0, series: 0 };
+  const counts: Counts = { channels: 0, movies: 0, series: 0 };
   const report = (stage: XtreamImportStage, id?: string) => onProgress?.({ stage, playlistId: id, ...counts });
   const startedAt = Date.now();
   beginImportMarks('xtream', startedAt);
@@ -83,38 +107,37 @@ async function importXtreamNow(name: string, serverUrl: string, credentials: Xtr
   // Saving tens of thousands of channels takes a while: the viewer sees how many came.
   counts.channels = live.count;
   report('live-saving');
+  // Decided before the channels are written: an app closed now does not load films and series at the next start.
+  mediaPlan.set(playlistId, media ? 'now' : 'ask');
   counts.channels = await live.save({ name, endpoint, fingerprint: stableId('xtream-source', `${endpoint}\0${credentials.username}`) });
   perfMark('live-ready', startedAt, { channels: counts.channels });
   subscriptions.set(playlistId, account);
   try { await saveCredentials(playlistId, credentials); cacheXtreamAccess(playlistId, endpoint, credentials); }
-  catch (error) { await getDatabase().then((db) => db.runAsync('DELETE FROM playlists WHERE id = ?', playlistId)); throw error; }
-  // The channels show at once and their pass starts (classification, then the word index): a channel can be
-  // searched before the movies arrive.
+  catch (error) { mediaPlan.remove(playlistId); await getDatabase().then((db) => db.runAsync('DELETE FROM playlists WHERE id = ?', playlistId)); throw error; }
+  // The channels show at once and their pass starts (classification, then the word index).
   invalidateCatalogData();
-  try {
-    report('movies', playlistId);
-    const movies = await downloadXtreamSection(playlistId, endpoint, credentials, 'vod');
-    perfMark('movies-downloaded', startedAt, { movies: movies.count });
-    // Written while the Live pass runs, the movies would change the catalog under it and make it start over.
+  if (media) {
+    // Samsung and LG: films and series follow; the channels can be watched meanwhile.
+    try { await saveXtreamMediaSections(playlistId, endpoint, credentials, counts, (stage) => report(stage, playlistId), [], startedAt); }
+    catch (error) {
+      const partial = new XtreamPartialImportError(playlistId, { ...counts }, error);
+      // The first import has already left its screen for the welcome one: the log is where a failure shows at once.
+      console.warn(`import:xtream: ${partial.message} ${error instanceof Error ? error.message : String(error)}`);
+      // The source row keeps the error for the Sources screen; a failure here must not hide the original one.
+      try { await finishXtreamStagedImport(playlistId, partial.message); } catch { /* keep the import error */ }
+      invalidateCatalogData();
+      throw partial;
+    }
+    mediaPlan.set(playlistId, 'loaded');
+  } else {
+    // The viewer waits for the channels to be classified and searchable, then chooses for films and series.
+    report('live-organizing', playlistId);
     await aggregationRepository.idle();
-    counts.movies = await movies.save();
-    perfMark('movies-ready', startedAt, { movies: counts.movies });
-    // No pass between the movies and the series: one pass classifies both, once the series are written.
-    report('series', playlistId);
-    counts.series = await (await downloadXtreamSection(playlistId, endpoint, credentials, 'series')).save();
-  } catch (error) {
-    const partial = new XtreamPartialImportError(playlistId, { ...counts }, error);
-    // The first import has already left its screen for the welcome one: the log is where a failure shows at once.
-    console.warn(`import:xtream: ${partial.message} ${error instanceof Error ? error.message : String(error)}`);
-    // The source row keeps the error for the Sources screen; a failure here must not hide the original one.
-    try { await finishXtreamStagedImport(playlistId, partial.message); } catch { /* keep the import error */ }
-    invalidateCatalogData();
-    throw partial;
+    perfMark('live-organized', startedAt, { channels: counts.channels });
   }
   await finishXtreamStagedImport(playlistId, null);
-  perfMark('catalog-ready', startedAt, { series: counts.series });
-  invalidateCatalogData();
-  // The guide comes last: one more download, after the catalog the user is waiting for.
+  if (media) { perfMark('catalog-ready', startedAt, { series: counts.series }); invalidateCatalogData(); }
+  // The guide comes last, in the background: one more download, after what the viewer is waiting for.
   void syncXtreamGuides().catch(() => undefined);
   report('done', playlistId);
   return { playlistId, ...counts };
@@ -138,7 +161,10 @@ async function refreshXtreamPlaylistNow(playlist: Playlist, onStep?: (step: Refr
   beginImportMarks('refresh', startedAt);
   try {
     onStep?.({ stage: 'download' });
-    const catalog = await downloadXtreamCatalog(playlist.id, playlist.endpoint, credentials, (status) => subscriptions.set(playlist.id, status));
+    // A source whose films and series are not chosen (or not yet loaded) refreshes its channels only.
+    const choice = mediaPlan.choice(playlist.id);
+    const liveOnly = choice === 'ask' || choice === 'tonight' || choice === 'off';
+    const catalog = await downloadXtreamCatalog(playlist.id, playlist.endpoint, credentials, (status) => subscriptions.set(playlist.id, status), liveOnly);
     perfMark('refresh-downloaded', startedAt, catalog.counts);
     const episodeCatalogs = new Map<string, Awaited<ReturnType<typeof fetchXtreamSeriesEpisodes>>>();
     try {
@@ -157,6 +183,7 @@ async function refreshXtreamPlaylistNow(playlist: Playlist, onStep?: (step: Refr
     const result = await catalog.save(episodeCatalogs);
     // A whole catalog is now saved: an unfinished first import has nothing left to resume.
     await database.runAsync('DELETE FROM import_checkpoints WHERE playlist_id = ?', playlist.id);
+    if (choice === 'now') mediaPlan.set(playlist.id, 'loaded');
     const changes = sumXtreamSyncReport(result);
     perfMark('refresh-saved', savingAt, { added: changes.added, modified: changes.modified, removed: changes.removed, unchanged: changes.unchanged });
     perfMark('refresh-done', startedAt);

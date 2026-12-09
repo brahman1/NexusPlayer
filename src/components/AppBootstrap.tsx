@@ -23,6 +23,7 @@ import { onGuideNetwork } from '../services/guideNetwork';
 import { watchBackgroundWork } from '../services/backgroundWork';
 import { checkXtreamSubscriptions } from '../services/xtreamImportService';
 import { resumeInterruptedXtreamImports } from '../services/xtreamImportResume';
+import { runDueMediaLoads, watchDueMediaLoads } from '../services/xtreamMedia';
 import { vodEnrichment } from '../services/vodEnrichment';
 import { checkNativeCore } from '../services/nativeCore';
 
@@ -72,6 +73,8 @@ export function AppBootstrap({ children }: PropsWithChildren) {
     void aggregationRepository.ensure().then(async () => {
       // A first import the app was closed during goes on from its last saved section.
       await resumeInterruptedXtreamImports().catch(() => undefined);
+      // Films and series chosen « now » and cut short, or « tonight » once 3 a.m. has passed.
+      await runDueMediaLoads().catch(() => undefined);
       // Upgrades from a build without it: the live catalog's channel index is built once, in the background.
       void buildChannelIdentityIndex().catch(() => undefined);
       return runAutomaticSourceSync();
@@ -79,6 +82,8 @@ export function AppBootstrap({ children }: PropsWithChildren) {
       // Plot, genre and cast of the movies, read in the background once the catalog is in place.
       vodEnrichment.start();
     });
+    // « Tonight » at 3 a.m. if the app is open then, or on the return to the app after it.
+    const stopMediaWatch = watchDueMediaLoads();
     const unsubscribe = subscribeCatalogInvalidation(() => { void aggregationRepository.ensure().catch(() => undefined); });
     // A guide held back on mobile data is downloaded once the phone is back on Wi-Fi.
     const stopNetwork = onGuideNetwork(() => void syncXtreamGuides().catch(() => undefined));
@@ -101,7 +106,7 @@ export function AppBootstrap({ children }: PropsWithChildren) {
         else if (nextState === 'background') catalogParental.lock();
       },
     );
-    return () => { unsubscribe(); stopNetwork(); stopBackgroundWork(); stopMemory(); appStateSubscription.remove(); };
+    return () => { unsubscribe(); stopMediaWatch(); stopNetwork(); stopBackgroundWork(); stopMemory(); appStateSubscription.remove(); };
   }, [status]);
 
   const retry = async () => {
