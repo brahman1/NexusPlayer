@@ -1,6 +1,17 @@
-const { AndroidConfig, withAndroidManifest, withMainActivity } = require('expo/config-plugins');
+const { AndroidConfig, withAndroidManifest, withMainActivity, withProjectBuildGradle } = require('expo/config-plugins');
 
 const FOCUS_NET = 'nexus-remote-focus';
+const CAST_VERSION = 'nexus-cast-version';
+/**
+ * react-native-google-cast asks for `play-services-cast-framework:+`: the newest release came to require
+ * an unreleased mediarouter (1.9.0-beta01, compile SDK 37 and Android Gradle plugin 9.1), and every build
+ * failed the day it was published. The version is fixed, raised on purpose.
+ */
+function pinCastFramework(contents) {
+  if (contents.includes(CAST_VERSION)) return contents;
+  return `${contents.replace(/\s*$/, '\n')}\n// @generated ${CAST_VERSION}: a known Cast release rather than the newest one.\next.castFrameworkVersion = '22.1.0'\n`;
+}
+
 /**
  * A remote key pressed while no view holds the focus reaches no view: Android TV hands it to nobody and
  * the app never sees CH+ or the arrows until OK is pressed. MainActivity gives the focus back first.
@@ -48,5 +59,12 @@ const withRemoteFocusNet = (config) => withMainActivity(config, (result) => {
   return result;
 });
 
-module.exports = (config) => withRemoteFocusNet(withManifest(config));
+const withCastVersion = (config) => withProjectBuildGradle(config, (result) => {
+  if (result.modResults.language !== 'groovy') throw new Error('build.gradle: Groovy expected');
+  result.modResults.contents = pinCastFramework(result.modResults.contents);
+  return result;
+});
+
+module.exports = (config) => withCastVersion(withRemoteFocusNet(withManifest(config)));
 module.exports.addRemoteFocusNet = addRemoteFocusNet;
+module.exports.pinCastFramework = pinCastFramework;

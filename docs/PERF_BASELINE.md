@@ -901,3 +901,4 @@ La première ouverture après la mise à jour reconstruit le catalogue Live une 
 
 Le critère de 240 s n'est pas encore tenu : le classement finit à lui seul vers 223 s, ralenti par le guide qui se lit en même temps en JavaScript (128 s). Le guide passe à son tour dans le cœur.
 
+**Version Cast fixée.** `react-native-google-cast` demandait la dernière version de `play-services-cast-framework`. La 23.0.0 exige mediarouter 1.9.0-beta01 (SDK 37, plugin Android 9.1) : plus aucune compilation ne passait. `plugins/withNexusPlayback.js` fixe la 22.1.0.
