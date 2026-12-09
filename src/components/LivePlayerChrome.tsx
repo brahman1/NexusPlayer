@@ -31,12 +31,14 @@ type Props = {
   onDigit?: (digit: string) => void;
   /** Full screen hides the side panel and its heart: the controls carry it instead. */
   isFavorite?: boolean; onFavorite?: () => void;
+  /** The language watched (`AR`) as a button: the other versions of the channel and of the match, without leaving. */
+  languages?: { label: string; onPress: () => void };
 };
 
 /** Controls hide after this long without a key press. */
 export const CONTROLS_HIDE_MS = 4_000;
 
-export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, blocked, channelId, onFullscreen, onPause, onMute, onBack, onVersions, onPrevious, onNext, suppressed, behindLive, onLive, onZap, onChannels, onRecall, onDigit, isFavorite, onFavorite }: Props) {
+export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, blocked, channelId, onFullscreen, onPause, onMute, onBack, onVersions, onPrevious, onNext, suppressed, behindLive, onLive, onZap, onChannels, onRecall, onDigit, isFavorite, onFavorite, languages }: Props) {
   const { tx } = useI18n();
   const insets = useSafeAreaInsets();
   const { narrow } = useScreenSize();
@@ -127,7 +129,10 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
       <View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: fullscreen ? Math.max(10, insets.bottom) : 10, paddingLeft: fullscreen ? Math.max(12, insets.left) : 12, paddingRight: fullscreen ? Math.max(12, insets.right) : 12 }]}>
         <View style={styles.group}>{fullscreen && !narrow && !phone && action(tx('Chaîne précédente', 'Previous channel'), 'play-skip-back', onPrevious)}{action(paused ? tx('Reprendre la lecture', 'Resume playback') : tx('Mettre en pause', 'Pause playback'), paused ? 'play' : 'pause', onPause, true)}{fullscreen && !narrow && !phone && action(tx('Chaîne suivante', 'Next channel'), 'play-skip-forward', onNext)}{behindLive && onLive ? <Pressable accessibilityRole="button" accessibilityLabel={tx('Revenir au direct', 'Back to live')} onFocus={reveal} onPress={() => { onLive(); reveal(); }}
           style={({ focused }) => [styles.live, styles.liveButton, tightBar && styles.liveButtonTight, focused && styles.focused]}><View style={[styles.dot, styles.dotBehind]} />{!tightBar && <Text style={styles.liveText}>{tx('Direct', 'Live')}</Text>}</Pressable>
-          : <View accessible={tightBar} accessibilityLabel={tx('Direct', 'Live')} style={styles.live}><View style={styles.dot} />{!tightBar && <Text style={styles.liveText}>{tx('Direct', 'Live')}</Text>}</View>}</View>
+          : <View accessible={tightBar} accessibilityLabel={tx('Direct', 'Live')} style={styles.live}><View style={styles.dot} />{!tightBar && <Text style={styles.liveText}>{tx('Direct', 'Live')}</Text>}</View>}
+          {languages && <Pressable accessibilityLabel={tx(`Langue : ${languages.label}. Autres versions`, `Language: ${languages.label}. Other versions`)} accessibilityRole="button" onBlur={reveal} onFocus={reveal}
+            onPress={() => { languages.onPress(); reveal(); }} style={({ focused }) => [styles.live, styles.liveButton, focused && styles.focused]} testID="live-languages">
+            <Ionicons color={colors.text} name="language-outline" size={18} /><Text style={styles.liveText}>{languages.label}</Text></Pressable>}</View>
         {phone ? <View style={styles.group}>{fullscreen && onChannels && action(tx('Liste des chaînes', 'Channel list'), 'list-outline', onChannels)}{action(tx('Plus d’options', 'More options'), 'ellipsis-horizontal', () => setMenu(true))}{action(fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen'), fullscreen ? 'contract-outline' : 'expand-outline', onFullscreen)}</View>
         : <View style={styles.group}>{fullscreen && onFavorite && action(isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite'), isFavorite ? 'heart' : 'heart-outline', onFavorite, false, { selected: !!isFavorite })}{fullscreen && onChannels && action(tx('Liste des chaînes', 'Channel list'), 'list-outline', onChannels)}{action(muted ? tx('Activer le son', 'Unmute') : tx('Couper le son', 'Mute'), muted ? 'volume-mute-outline' : 'volume-high-outline', onMute)}{action(tx('Langues et qualités', 'Languages and qualities'), 'options-outline', onVersions)}{!Platform.isTV && action(tx('Image dans l’image', 'Picture in Picture'), 'albums-outline', () => { void livePictureInPicture.start(); })}{action(fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen'), fullscreen ? 'contract-outline' : 'expand-outline', onFullscreen)}</View>}
       </View>

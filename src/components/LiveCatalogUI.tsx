@@ -122,11 +122,13 @@ export function LiveStationSheet({ station, preferredLanguages, onPlay, onFavori
 }
 
 /**
- * The versions of a channel (a long press on its row): one line each, its language first. A press
- * plays that version; « ⋯ » opens its own sheet (qualities, favorite, customize).
+ * The versions of a channel (a long press on its row, the language button of the player): one line each,
+ * its language first. A press plays that version; « ⋯ » opens its own sheet (qualities, favorite, customize).
+ * `others`: the other channels showing the match watched, after the versions.
  */
-export function LiveFamilySheet({ family, chosen, onPlay, onDetails, onClose }: {
-  family: LiveFamily; chosen: LiveStation; onPlay: (station: LiveStation) => void; onDetails: (station: LiveStation) => void; onClose: () => void;
+export function LiveFamilySheet({ family, chosen, onPlay, onDetails, onClose, others = [] }: {
+  family: LiveFamily; chosen: LiveStation; onPlay: (station: LiveStation) => void; onDetails?: (station: LiveStation) => void; onClose: () => void;
+  others?: { station: LiveStation; label: string }[];
 }) {
   const { language, tx } = useI18n();
   const describe = (station: LiveStation) => {
@@ -137,16 +139,24 @@ export function LiveFamilySheet({ family, chosen, onPlay, onDetails, onClose }: 
   };
   return <LiveModal title={localizePresentationName(chosen.name, language)} onClose={onClose}>
     <Text style={styles.caption}>{tx('Chaque version est une chaîne à part, avec son propre commentaire : choisissez celle à regarder.', 'Each version is a channel of its own, with its own commentary: choose the one to watch.')}</Text>
-    <SheetList data={family.members} keyExtractor={(item) => item.id} renderItem={({ item, index }) => {
+    <SheetList data={[...family.members.map((station) => ({ station, label: null as string | null })), ...others]} keyExtractor={(item) => item.station.id} renderItem={({ item: entry, index }) => {
+      const item = entry.station;
+      if (entry.label !== null) return <View>
+        {index === family.members.length && <Text style={[styles.optionText, styles.othersTitle]}>{tx('Autres chaînes du match', 'Other channels showing the match')}</Text>}
+        <FocusableCard accessibilityLabel={tx(`Regarder sur ${entry.label}`, `Watch on ${entry.label}`)} accessibilityRole="button" onPress={() => onPlay(item)} style={styles.option} testID={`live-version-${item.id}`}>
+          <Ionicons name="play-circle-outline" size={28} color={colors.text} />
+          <View style={styles.stationCopy}><Text style={styles.optionText}>{entry.label}</Text></View>
+        </FocusableCard>
+      </View>;
       const { tongue, detail } = describe(item);
       return <View style={styles.versionRow}>
         <FocusableCard accessibilityLabel={tx(`Regarder en ${tongue}`, `Watch in ${tongue}`)} accessibilityRole="button" autoFocus={index === 0} onPress={() => onPlay(item)} style={[styles.option, styles.versionPlay]} testID={`live-version-${item.id}`}>
-          <Ionicons name="play-circle-outline" size={28} color={item === chosen ? colors.accent : colors.text} />
+          <Ionicons name="play-circle-outline" size={28} color={item.id === chosen.id ? colors.accent : colors.text} />
           <View style={styles.stationCopy}><Text style={styles.optionText}>{tongue}</Text>{detail ? <Text style={styles.caption}>{detail}</Text> : null}</View>
         </FocusableCard>
-        <FocusableCard accessibilityLabel={tx(`Plus d’options : ${tongue}`, `More options: ${tongue}`)} accessibilityRole="button" onPress={() => onDetails(item)} style={[styles.option, styles.versionMore]}>
+        {onDetails && <FocusableCard accessibilityLabel={tx(`Plus d’options : ${tongue}`, `More options: ${tongue}`)} accessibilityRole="button" onPress={() => onDetails(item)} style={[styles.option, styles.versionMore]}>
           <Ionicons name="ellipsis-horizontal" size={22} color={colors.text} />
-        </FocusableCard>
+        </FocusableCard>}
       </View>;
     }} />
   </LiveModal>;
@@ -156,6 +166,7 @@ const styles = StyleSheet.create({
   versionRow: { flexDirection: 'row', gap: 8 },
   versionPlay: { flex: 1 },
   versionMore: { justifyContent: 'center', minWidth: 58 },
+  othersTitle: { marginBottom: 8, marginTop: 8 },
   live: { color: colors.live, fontWeight: '700', fontSize: textScale.meta },
   caption: { color: colors.textMuted, fontSize: textScale.meta, lineHeight: 19 },
   logo: { backgroundColor: overlays.glassFaint, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', width: 86, height: 60, overflow: 'hidden' },

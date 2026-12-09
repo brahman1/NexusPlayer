@@ -1052,6 +1052,17 @@ const de: Record<string, string> = {
   "versions {0}": "Versionen {0}",
   "Channels by language": "Sender nach Sprache",
   "Arabic, French, English…: every version of a channel stays at hand.": "Arabisch, Französisch, Englisch…: Jede Version eines Senders bleibt griffbereit.",
+  "Matches": "Spiele",
+  "Other channels showing the match": "Andere Sender mit diesem Spiel",
+  "Watch on {0}": "Auf {0} ansehen",
+  "Language: {0}. Other versions": "Sprache: {0}. Weitere Versionen",
+  "All today’s matches": "Alle Spiele von heute",
+  "Today’s matches": "Spiele von heute",
+  "Looking for matches in your channels…": "Spiele in Ihren Sendern werden gesucht…",
+  "No match listed for today": "Heute ist kein Spiel angekündigt",
+  "Matches come from your source’s event channels and the sports channels’ guide. Come back later: the list updates with your channels.": "Die Spiele stammen aus den Event-Sendern Ihrer Quelle und dem Programm der Sportsender. Schauen Sie später wieder vorbei: Die Liste wird mit Ihren Sendern aktualisiert.",
+  "on {0}": "auf {0}",
+  "{0} more channels": "{0} weitere Sender",
 };
 
 export default de;

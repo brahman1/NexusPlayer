@@ -26,6 +26,8 @@ type Props = {
   paused: boolean; muted: boolean; switching: boolean; error: string | null; playbackProblem: boolean;
   children: ReactNode; /** Beside the LIVE badge, outside full screen: the Cast button on phones. */ headerAccessory?: ReactNode; onBack: () => void; onFullscreen: () => void; onPause: () => void; onMute: () => void;
   onFavorite: () => void; onVersions: () => void; onRelated: (station: LiveStation) => void;
+  /** The language watched (`AR`): a visible button to the other versions of the channel and of the match. */
+  languages?: { label: string; onPress: () => void };
   onPrevious: () => void; onNext: () => void;
   /** Drawn over the picture, above the controls: the zap banner and the channel list. */
   overlay?: ReactNode; chromeSuppressed?: boolean;
@@ -55,7 +57,7 @@ export function LiveWatchLayout(props: Props) {
         <View testID="live-watch-stage" onLayout={(event) => setStageWidth(event.nativeEvent.layout.width)} style={[styles.stage, !fullscreen && { height: Math.min(stageWidth * 9 / 16, height * (wide ? 0.7 : 0.48)) }, fullscreen && styles.fullStage]}>
           {props.children}
           <LivePlayerChrome title={title} channelId={channel.id} fullscreen={fullscreen} paused={props.paused} muted={props.muted} blocked={props.playbackProblem} disabled={props.switching} onBack={Platform.isTV ? props.onBack : props.onFullscreen} onFullscreen={props.onFullscreen} onPause={props.onPause} onMute={props.onMute} onVersions={props.onVersions} onPrevious={props.onPrevious} onNext={props.onNext} isFavorite={channel.isFavorite} onFavorite={props.onFavorite}
-            suppressed={props.chromeSuppressed} behindLive={props.behindLive} onLive={props.onLive} onZap={props.onZap} onChannels={props.onChannels} onRecall={props.onRecall} onDigit={props.onDigit} />
+            suppressed={props.chromeSuppressed} behindLive={props.behindLive} onLive={props.onLive} onZap={props.onZap} onChannels={props.onChannels} onRecall={props.onRecall} onDigit={props.onDigit} languages={props.languages} />
           {props.overlay}
         </View>
       </View>
@@ -63,6 +65,7 @@ export function LiveWatchLayout(props: Props) {
         <ScrollView testID="live-watch-information" style={{ height: informationHeight, width: '100%' }} contentContainerStyle={[styles.informationContent, wide && styles.wideInformation]}>
           <View style={styles.identity}><LiveLogo compact name={title} uri={channel.logoUrl} /><View style={styles.identityCopy}><Text style={styles.stationTitle}>{title}</Text>{facts.length > 0 && <Text style={styles.metadata}>{facts.join(' · ')}</Text>}</View>
             <FocusableCard accessibilityRole="button" accessibilityState={{ selected: channel.isFavorite }} accessibilityLabel={channel.isFavorite ? tx('Retirer des favoris', 'Remove favorite') : tx('Ajouter aux favoris', 'Add favorite')} onPress={props.onFavorite} style={styles.icon}><Ionicons name={channel.isFavorite ? 'heart' : 'heart-outline'} color={channel.isFavorite ? colors.accent : colors.text} size={22} /></FocusableCard>
+            {props.languages && <FocusableCard accessibilityRole="button" accessibilityLabel={tx(`Langue : ${props.languages.label}. Autres versions`, `Language: ${props.languages.label}. Other versions`)} onPress={props.languages.onPress} style={styles.language} testID="live-watch-languages"><Ionicons name="language-outline" color={colors.text} size={20} /><Text style={styles.languageText}>{props.languages.label}</Text></FocusableCard>}
             <FocusableCard accessibilityRole="button" accessibilityLabel={tx('Langues et qualités', 'Languages and qualities')} onPress={props.onVersions} style={styles.icon}><Ionicons name="options-outline" color={colors.text} size={22} /></FocusableCard>
           </View>
           {props.switching && <Text accessibilityLiveRegion="polite" style={styles.notice}>{tx('Changement de chaîne…', 'Changing channel…')}</Text>}
@@ -86,6 +89,8 @@ export function LiveWatchLayout(props: Props) {
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 6 },
   icon: { padding: 8, width: touchTarget(44), minHeight: touchTarget(44), alignItems: 'center', justifyContent: 'center', borderRadius: touchTarget(44) / 2, backgroundColor: overlays.glassFaint },
+  language: { alignItems: 'center', backgroundColor: overlays.glassFaint, borderRadius: touchTarget(44) / 2, flexDirection: 'row', gap: 6, justifyContent: 'center', minHeight: touchTarget(44), paddingHorizontal: 14 },
+  languageText: { color: colors.text, fontSize: textScale.label, fontWeight: '700' },
   eyebrow: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600' },
   headerTitle: { flex: 1 },
   body: { flex: 1, minHeight: 0 }, wideBody: { flexDirection: 'row', paddingHorizontal: 24, gap: 24 }, fullBody: { backgroundColor: colors.video },

@@ -1052,6 +1052,17 @@ const ar: Record<string, string> = {
   "versions {0}": "النسخ {0}",
   "Channels by language": "القنوات حسب اللغة",
   "Arabic, French, English…: every version of a channel stays at hand.": "العربية، الفرنسية، الإنجليزية…: كل نسخة من القناة في متناولك.",
+  "Matches": "المباريات",
+  "Other channels showing the match": "قنوات أخرى تنقل المباراة",
+  "Watch on {0}": "المشاهدة على {0}",
+  "Language: {0}. Other versions": "اللغة: {0}. نسخ أخرى",
+  "All today’s matches": "كل مباريات اليوم",
+  "Today’s matches": "مباريات اليوم",
+  "Looking for matches in your channels…": "البحث عن المباريات في قنواتك…",
+  "No match listed for today": "لا توجد مباريات معلنة اليوم",
+  "Matches come from your source’s event channels and the sports channels’ guide. Come back later: the list updates with your channels.": "تأتي المباريات من قنوات الأحداث في مصدرك ومن دليل القنوات الرياضية. عد لاحقًا: تتحدّث القائمة مع قنواتك.",
+  "on {0}": "على {0}",
+  "{0} more channels": "{0} قنوات أخرى",
 };
 
 export default ar;

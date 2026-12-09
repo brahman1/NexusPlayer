@@ -1052,6 +1052,17 @@ const ro: Record<string, string> = {
   "versions {0}": "versiuni {0}",
   "Channels by language": "Canale după limbă",
   "Arabic, French, English…: every version of a channel stays at hand.": "Arabă, franceză, engleză…: fiecare versiune a unui canal la îndemână.",
+  "Matches": "Meciuri",
+  "Other channels showing the match": "Alte canale care transmit meciul",
+  "Watch on {0}": "Urmărește pe {0}",
+  "Language: {0}. Other versions": "Limbă: {0}. Alte versiuni",
+  "All today’s matches": "Toate meciurile de azi",
+  "Today’s matches": "Meciurile de azi",
+  "Looking for matches in your channels…": "Se caută meciuri în canalele tale…",
+  "No match listed for today": "Niciun meci anunțat azi",
+  "Matches come from your source’s event channels and the sports channels’ guide. Come back later: the list updates with your channels.": "Meciurile provin din canalele de evenimente ale sursei tale și din ghidul canalelor sportive. Revino mai târziu: lista se actualizează odată cu canalele.",
+  "on {0}": "pe {0}",
+  "{0} more channels": "Încă {0} canale",
 };
 
 export default ro;

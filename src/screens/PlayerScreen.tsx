@@ -8,7 +8,10 @@ import { ActivityIndicator, BackHandler, Platform, StyleSheet, View } from 'reac
 import { Text } from '../components/NexusText';
 import { NativeLiveSurface, VlcLiveSurface } from '../components/LivePlaybackSurface';
 import { LiveWatchLayout } from '../components/LiveWatchLayout';
-import { LiveStationSheet } from '../components/LiveCatalogUI';
+import { LiveFamilySheet, LiveStationSheet } from '../components/LiveCatalogUI';
+import { matchVersionText } from '../components/MatchCard';
+import { familyKey, groupLiveFamilies, versionLabel, type LiveFamily } from '../services/liveFamilies';
+import { matchShowing } from '../services/matchContext';
 import { Screen } from '../components/Screen';
 import { ActionButton } from '../components/NexusUI';
 import { showToast } from '../components/Toast';
@@ -260,6 +263,20 @@ export function PlayerScreen() {
     const name = classificationEvidence(current, 'name').origin === 'personal' ? station.name : livePlayerTitle(channel, language);
     return { ...station, name, variants, isFavorite: variants.some((variant) => variant.isFavorite) };
   }, [channel, favoriteOverrides, language, liveStations]);
+  // The channel's versions in other languages (beIN Sports 1 AR · FR · EN), then the other channels of the match
+  // opened from « Matchs du jour »: one visible button, and the change stays in the player.
+  const family = useMemo((): LiveFamily | null => {
+    if (!currentStation || !liveStations) return null;
+    const key = familyKey(currentStation);
+    return groupLiveFamilies(liveStations.filter((station) => familyKey(station) === key)).find((item) => item.members.some((member) => member.id === currentStation.id)) ?? null;
+  }, [currentStation, liveStations]);
+  const match = currentStation ? matchShowing(currentStation.id) : null;
+  const otherChannels = useMemo(() => !match ? [] : match.versions.filter((version) => version.station.id !== currentStation?.id && !family?.members.some((member) => member.id === version.station.id))
+    .map((version) => ({ station: version.station, label: matchVersionText(version) })), [currentStation?.id, family, match]);
+  const [showLanguages, setShowLanguages] = useState(false);
+  const playingVariant = currentStation?.variants.find((variant) => variant.id === channel?.id);
+  const languageLabel = currentStation && ((family?.members.length ?? 0) > 1 || otherChannels.length > 0)
+    ? (playingVariant?.language ?? match?.versions.find((version) => version.station.id === currentStation.id)?.language ?? null)?.toUpperCase() ?? versionLabel(currentStation) : null;
   const pickVersion = useCallback((station: LiveStation) => bestLiveVariant(station, preferences.getPreferredLanguages(), connection.mode, liveCatalogPreferences.health()), [connection.mode]);
   // The versions of the station tried, the one playing included. A version that played for a while
   // before it failed starts the count again: the others may play by now. One that froze over and over
@@ -419,7 +436,7 @@ export function PlayerScreen() {
   // A version given up after it froze stays still behind the failure or the switch to the next version.
   const surfaceProps = { channel, paused: paused || (tuner.exhausted && reconnecting), muted, retryAttempt: tuner.attempt, onAutomaticRetry: retryAutomatically, onRetry: retryManually, onEngineFailure: handleEngineFailure, onEngineReady: markRecovered, onStall: handleStall, onSystemPause: pauseBySystem, onReopen: reopenLive, reconnecting, onProblem: setPlaybackProblem, onTracks: setTrackOptions, onViewed, contentFit: pictureFit };
   return <>
-    <LiveWatchLayout displayTitle={currentStation?.name} channel={{ ...channel, isFavorite: currentStation?.isFavorite ?? channel.isFavorite }} fullscreen={fullscreen} paused={paused} muted={muted} switching={switching} error={error} playbackProblem={playbackProblem}
+    <LiveWatchLayout displayTitle={currentStation && languageLabel ? `${currentStation.name} · ${languageLabel}` : currentStation?.name} languages={languageLabel ? { label: languageLabel, onPress: () => setShowLanguages(true) } : undefined} channel={{ ...channel, isFavorite: currentStation?.isFavorite ?? channel.isFavorite }} fullscreen={fullscreen} paused={paused} muted={muted} switching={switching} error={error} playbackProblem={playbackProblem}
       programmes={epg.id === channel.id ? epg.items : []} related={relatedState.id === channel.id ? relatedState.items : []}
       onBack={goBack} onFullscreen={() => { setShowVersions(false); setFullscreen((value) => !value); }} onPause={togglePause} onMute={() => setMuted((value) => !value)} onFavorite={() => void toggleFavorite()} onVersions={() => setShowVersions(true)} onRelated={playRelated} onPrevious={() => zap(-1)} onNext={() => zap(1)}
       headerAccessory={castHeaderRight?.()} behindLive={behindLive} onLive={goLive} onZap={zap} onChannels={zapStations.length > 1 ? () => setPanelOpen(true) : undefined} onRecall={trail.previous ? recall : undefined} onDigit={typeDigit} chromeSuppressed={panelOpen}
@@ -436,6 +453,8 @@ export function PlayerScreen() {
       {castSession ? <CastStage media={{ uri: channel.streamUrl, title: currentStation?.name ?? channel.name, posterUrl: channel.logoUrl, live: true }} />
         : tuner.engine === 'native' ? <NativeLiveSurface key={`native:${channel.id}:${tuner.generation}`} {...surfaceProps} /> : <VlcLiveSurface key={`vlc:${channel.id}:${tuner.generation}`} {...surfaceProps} />}
     </LiveWatchLayout>
+    {showLanguages && currentStation && <LiveFamilySheet family={family ?? { key: currentStation.id, members: [currentStation] }} chosen={currentStation} others={otherChannels}
+      onClose={() => setShowLanguages(false)} onPlay={(station) => { setShowLanguages(false); if (station.id !== currentStation.id) playRelated(station); }} />}
     {showVersions && currentStation && <LiveStationSheet station={currentStation} preferredLanguages={preferences.getPreferredLanguages()} qualityMode={connection.mode} onClose={() => setShowVersions(false)} onPlay={playVersion} onFavorite={toggleFavorite} trackOptions={<><PictureFitPanel value={pictureFit} onChange={choosePictureFit} /><PlaybackTrackPanel options={trackOptions} /></>} />}
   </>;
 }

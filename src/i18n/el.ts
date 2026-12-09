@@ -1052,6 +1052,17 @@ const el: Record<string, string> = {
   "versions {0}": "εκδόσεις {0}",
   "Channels by language": "Κανάλια ανά γλώσσα",
   "Arabic, French, English…: every version of a channel stays at hand.": "Αραβικά, γαλλικά, αγγλικά…: κάθε έκδοση ενός καναλιού είναι πάντα διαθέσιμη.",
+  "Matches": "Αγώνες",
+  "Other channels showing the match": "Άλλα κανάλια που μεταδίδουν τον αγώνα",
+  "Watch on {0}": "Παρακολούθηση στο {0}",
+  "Language: {0}. Other versions": "Γλώσσα: {0}. Άλλες εκδόσεις",
+  "All today’s matches": "Όλοι οι σημερινοί αγώνες",
+  "Today’s matches": "Σημερινοί αγώνες",
+  "Looking for matches in your channels…": "Αναζήτηση αγώνων στα κανάλια σας…",
+  "No match listed for today": "Κανένας αγώνας για σήμερα",
+  "Matches come from your source’s event channels and the sports channels’ guide. Come back later: the list updates with your channels.": "Οι αγώνες προέρχονται από τα κανάλια εκδηλώσεων της πηγής σας και τον οδηγό των αθλητικών καναλιών. Ελάτε ξανά αργότερα: η λίστα ενημερώνεται μαζί με τα κανάλια σας.",
+  "on {0}": "στο {0}",
+  "{0} more channels": "{0} ακόμη κανάλια",
 };
 
 export default el;

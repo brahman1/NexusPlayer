@@ -1052,6 +1052,17 @@ const tr: Record<string, string> = {
   "versions {0}": "sürümler {0}",
   "Channels by language": "Dile göre kanallar",
   "Arabic, French, English…: every version of a channel stays at hand.": "Arapça, Fransızca, İngilizce…: bir kanalın her sürümü elinizin altında.",
+  "Matches": "Maçlar",
+  "Other channels showing the match": "Maçı yayınlayan diğer kanallar",
+  "Watch on {0}": "{0} üzerinden izle",
+  "Language: {0}. Other versions": "Dil: {0}. Diğer sürümler",
+  "All today’s matches": "Bugünün tüm maçları",
+  "Today’s matches": "Bugünün maçları",
+  "Looking for matches in your channels…": "Kanallarınızda maçlar aranıyor…",
+  "No match listed for today": "Bugün için duyurulmuş maç yok",
+  "Matches come from your source’s event channels and the sports channels’ guide. Come back later: the list updates with your channels.": "Maçlar kaynağınızın etkinlik kanallarından ve spor kanallarının rehberinden gelir. Daha sonra tekrar bakın: liste kanallarınızla güncellenir.",
+  "on {0}": "{0} üzerinde",
+  "{0} more channels": "{0} kanal daha",
 };
 
 export default tr;

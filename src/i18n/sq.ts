@@ -1052,6 +1052,17 @@ const sq: Record<string, string> = {
   "versions {0}": "versione {0}",
   "Channels by language": "Kanalet sipas gjuhës",
   "Arabic, French, English…: every version of a channel stays at hand.": "Arabisht, frëngjisht, anglisht…: çdo version i një kanali gjithmonë pranë.",
+  "Matches": "Ndeshjet",
+  "Other channels showing the match": "Kanale të tjera që transmetojnë ndeshjen",
+  "Watch on {0}": "Shiko në {0}",
+  "Language: {0}. Other versions": "Gjuha: {0}. Versione të tjera",
+  "All today’s matches": "Të gjitha ndeshjet e sotme",
+  "Today’s matches": "Ndeshjet e sotme",
+  "Looking for matches in your channels…": "Po kërkohen ndeshjet në kanalet tuaja…",
+  "No match listed for today": "Asnjë ndeshje e njoftuar për sot",
+  "Matches come from your source’s event channels and the sports channels’ guide. Come back later: the list updates with your channels.": "Ndeshjet vijnë nga kanalet e ngjarjeve të burimit tuaj dhe nga guida e kanaleve sportive. Kthehuni më vonë: lista përditësohet me kanalet tuaja.",
+  "on {0}": "në {0}",
+  "{0} more channels": "{0} kanale të tjera",
 };
 
 export default sq;

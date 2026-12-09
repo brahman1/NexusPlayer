@@ -1052,6 +1052,17 @@ const es: Record<string, string> = {
   "versions {0}": "versiones {0}",
   "Channels by language": "Canales por idioma",
   "Arabic, French, English…: every version of a channel stays at hand.": "Árabe, francés, inglés…: cada versión de un canal siempre a mano.",
+  "Matches": "Partidos",
+  "Other channels showing the match": "Otros canales que emiten el partido",
+  "Watch on {0}": "Ver en {0}",
+  "Language: {0}. Other versions": "Idioma: {0}. Otras versiones",
+  "All today’s matches": "Todos los partidos de hoy",
+  "Today’s matches": "Partidos de hoy",
+  "Looking for matches in your channels…": "Buscando partidos en tus canales…",
+  "No match listed for today": "No hay partidos anunciados hoy",
+  "Matches come from your source’s event channels and the sports channels’ guide. Come back later: the list updates with your channels.": "Los partidos vienen de los canales de eventos de tu fuente y de la guía de los canales deportivos. Vuelve más tarde: la lista se actualiza con tus canales.",
+  "on {0}": "en {0}",
+  "{0} more channels": "{0} canales más",
 };
 
 export default es;

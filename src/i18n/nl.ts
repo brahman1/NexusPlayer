@@ -1052,6 +1052,17 @@ const nl: Record<string, string> = {
   "versions {0}": "versies {0}",
   "Channels by language": "Zenders per taal",
   "Arabic, French, English…: every version of a channel stays at hand.": "Arabisch, Frans, Engels…: elke versie van een zender binnen handbereik.",
+  "Matches": "Wedstrijden",
+  "Other channels showing the match": "Andere zenders met deze wedstrijd",
+  "Watch on {0}": "Kijken op {0}",
+  "Language: {0}. Other versions": "Taal: {0}. Andere versies",
+  "All today’s matches": "Alle wedstrijden van vandaag",
+  "Today’s matches": "Wedstrijden van vandaag",
+  "Looking for matches in your channels…": "Wedstrijden zoeken in uw zenders…",
+  "No match listed for today": "Vandaag geen wedstrijd aangekondigd",
+  "Matches come from your source’s event channels and the sports channels’ guide. Come back later: the list updates with your channels.": "Wedstrijden komen uit de evenementzenders van uw bron en de gids van de sportzenders. Kom later terug: de lijst wordt bijgewerkt met uw zenders.",
+  "on {0}": "op {0}",
+  "{0} more channels": "{0} andere zenders",
 };
 
 export default nl;
