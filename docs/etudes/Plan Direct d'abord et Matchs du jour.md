@@ -111,6 +111,12 @@ Une partie du travail consiste donc à brancher et réordonner, pas à tout recr
    - les deux sont enregistrés dans les préférences, pour ne jamais insister.
 7. **Sources :** le réglage « Films et séries » (chargés, prévus cette nuit, désactivés) est visible et modifiable dans Sources.
 
+**État (9 décembre 2026) :** points 1, 2, 3, 5, 6 et 7 faits ; le point 4 est fait en partie.
+- **Point 4, ce qui est fait :** « Cette nuit » se lance au premier lancement ou retour dans l'app après 3 h, ou à 3 h si l'app est ouverte (`src/services/xtreamMedia.ts`). Un chargement « maintenant » interrompu reprend au lancement suivant.
+- **Point 4, ce qui reste :** la vraie tâche système de nuit, quand l'app est fermée (WorkManager sur Android, tâche de traitement en arrière-plan sur iPhone). Elle demande un module natif, donc un nouveau build et un essai sur appareil.
+- **Point 3 :** les entrées « Matchs du jour » et « Chaînes par langue » de l'écran « C'est prêt » arriveront avec les lots 4 et 3.
+- **Actualisation :** une source dont les films et séries ne sont pas chargés n'actualise que ses chaînes. Sinon, « Seulement le direct » serait contourné par l'actualisation automatique.
+
 **Critères d'acceptation :**
 - Tests d'écran : la question s'affiche à la première installation et l'option recommandée dépend de l'appareil.
 - « Seulement le direct » ne télécharge ni films ni séries.
