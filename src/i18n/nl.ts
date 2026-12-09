@@ -968,6 +968,14 @@ const nl: Record<string, string> = {
   "Forward 30 seconds": "30 seconden vooruit",
   "Watch on this device": "Bekijken op dit apparaat",
   "Double-tap left or right to go back or forward 10 seconds.": "Tik twee keer links of rechts om 10 seconden terug of vooruit te gaan.",
+  "Started {0}. “End” counts from the start.": "Gestart op {0}. ‘Einde’ telt vanaf de start.",
+  "Step": "Stap",
+  "Duration": "Duur",
+  "End": "Einde",
+  "In progress: steps show up as they finish.": "Bezig: stappen verschijnen zodra ze klaar zijn.",
+  "Last refresh": "Laatste vernieuwing",
+  "Last M3U import": "Laatste M3U-import",
+  "Last Xtream import": "Laatste Xtream-import",
 };
 
 export default nl;

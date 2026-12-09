@@ -968,6 +968,14 @@ const el: Record<string, string> = {
   "Forward 30 seconds": "Μπροστά 30 δευτερόλεπτα",
   "Watch on this device": "Παρακολούθηση σε αυτή τη συσκευή",
   "Double-tap left or right to go back or forward 10 seconds.": "Πατήστε δύο φορές αριστερά ή δεξιά για να πάτε 10 δευτερόλεπτα πίσω ή μπροστά.",
+  "Started {0}. “End” counts from the start.": "Ξεκίνησε στις {0}. Το «Τέλος» μετράει από την αρχή.",
+  "Step": "Βήμα",
+  "Duration": "Διάρκεια",
+  "End": "Τέλος",
+  "In progress: steps show up as they finish.": "Σε εξέλιξη: τα βήματα εμφανίζονται μόλις ολοκληρωθούν.",
+  "Last refresh": "Τελευταία ανανέωση",
+  "Last M3U import": "Τελευταία εισαγωγή M3U",
+  "Last Xtream import": "Τελευταία εισαγωγή Xtream",
 };
 
 export default el;

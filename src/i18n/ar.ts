@@ -968,6 +968,14 @@ const ar: Record<string, string> = {
   "Forward 30 seconds": "التقدّم 30 ثانية",
   "Watch on this device": "المشاهدة على هذا الجهاز",
   "Double-tap left or right to go back or forward 10 seconds.": "انقر مرتين على اليسار أو اليمين للرجوع أو التقدّم 10 ثوانٍ.",
+  "Started {0}. “End” counts from the start.": "بدأ في {0}. «النهاية» تُحسب من البداية.",
+  "Step": "الخطوة",
+  "Duration": "المدة",
+  "End": "النهاية",
+  "In progress: steps show up as they finish.": "جارٍ: تظهر الخطوات عند انتهائها.",
+  "Last refresh": "آخر تحديث",
+  "Last M3U import": "آخر استيراد M3U",
+  "Last Xtream import": "آخر استيراد Xtream",
 };
 
 export default ar;

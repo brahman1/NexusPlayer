@@ -968,6 +968,14 @@ const ro: Record<string, string> = {
   "Forward 30 seconds": "Înainte 30 de secunde",
   "Watch on this device": "Urmărește pe acest dispozitiv",
   "Double-tap left or right to go back or forward 10 seconds.": "Atinge de două ori în stânga sau în dreapta pentru a da înapoi sau înainte cu 10 secunde.",
+  "Started {0}. “End” counts from the start.": "Început pe {0}. „Sfârșit” se numără de la început.",
+  "Step": "Etapă",
+  "Duration": "Durată",
+  "End": "Sfârșit",
+  "In progress: steps show up as they finish.": "În curs: etapele apar pe măsură ce se termină.",
+  "Last refresh": "Ultima actualizare",
+  "Last M3U import": "Ultimul import M3U",
+  "Last Xtream import": "Ultimul import Xtream",
 };
 
 export default ro;

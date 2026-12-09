@@ -968,6 +968,14 @@ const sq: Record<string, string> = {
   "Forward 30 seconds": "30 sekonda përpara",
   "Watch on this device": "Shiko në këtë pajisje",
   "Double-tap left or right to go back or forward 10 seconds.": "Prekni dy herë majtas ose djathtas për të shkuar 10 sekonda prapa ose përpara.",
+  "Started {0}. “End” counts from the start.": "Filloi më {0}. «Fundi» numërohet nga fillimi.",
+  "Step": "Hapi",
+  "Duration": "Kohëzgjatja",
+  "End": "Fundi",
+  "In progress: steps show up as they finish.": "Në vazhdim: hapat shfaqen kur përfundojnë.",
+  "Last refresh": "Rifreskimi i fundit",
+  "Last M3U import": "Importi i fundit M3U",
+  "Last Xtream import": "Importi i fundit Xtream",
 };
 
 export default sq;

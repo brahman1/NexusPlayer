@@ -968,6 +968,14 @@ const tr: Record<string, string> = {
   "Forward 30 seconds": "30 saniye ileri",
   "Watch on this device": "Bu cihazda izle",
   "Double-tap left or right to go back or forward 10 seconds.": "10 saniye geri veya ileri gitmek için sola ya da sağa iki kez dokunun.",
+  "Started {0}. “End” counts from the start.": "{0} tarihinde başladı. “Bitiş” baştan itibaren sayılır.",
+  "Step": "Adım",
+  "Duration": "Süre",
+  "End": "Bitiş",
+  "In progress: steps show up as they finish.": "Sürüyor: adımlar bittikçe görünür.",
+  "Last refresh": "Son yenileme",
+  "Last M3U import": "Son M3U içe aktarma",
+  "Last Xtream import": "Son Xtream içe aktarma",
 };
 
 export default tr;

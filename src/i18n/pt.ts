@@ -968,6 +968,14 @@ const pt: Record<string, string> = {
   "Forward 30 seconds": "Avançar 30 segundos",
   "Watch on this device": "Assistir neste aparelho",
   "Double-tap left or right to go back or forward 10 seconds.": "Toque duas vezes à esquerda ou à direita para voltar ou avançar 10 segundos.",
+  "Started {0}. “End” counts from the start.": "Iniciado em {0}. «Fim» conta desde o início.",
+  "Step": "Etapa",
+  "Duration": "Duração",
+  "End": "Fim",
+  "In progress: steps show up as they finish.": "Em curso: as etapas aparecem ao terminar.",
+  "Last refresh": "Última atualização",
+  "Last M3U import": "Última importação M3U",
+  "Last Xtream import": "Última importação Xtream",
 };
 
 export default pt;
