@@ -976,6 +976,8 @@ const el: Record<string, string> = {
   "Last refresh": "Τελευταία ανανέωση",
   "Last M3U import": "Τελευταία εισαγωγή M3U",
   "Last Xtream import": "Τελευταία εισαγωγή Xtream",
+  "Profile, sources and settings": "Προφίλ, πηγές και ρυθμίσεις",
+  "Show results": "Εμφάνιση αποτελεσμάτων",
 };
 
 export default el;

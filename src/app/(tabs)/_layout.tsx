@@ -46,7 +46,7 @@ export default function TabLayout() {
             },
         tabBarAllowFontScaling: true,
         tabBarHideOnKeyboard: true,
-        tabBarLabelStyle: { fontSize: compactLabels ? 10 : 12, ...fontFor('600') },
+        tabBarLabelStyle: { fontSize: compactLabels ? 10 : 11, ...fontFor('600') },
         tabBarIcon: ({ color, size }) => (
           <Ionicons
             color={color}

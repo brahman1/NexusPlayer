@@ -11,7 +11,7 @@ import { ActionButton, ContentRail, EmptyState, LoadingSkeleton, PageHeader, Pan
 import { showToast } from '../components/Toast';
 import { Text } from '../components/NexusText';
 import { Screen } from '../components/Screen';
-import { SearchShortcut } from '../components/SearchShortcut';
+import { ProfileShortcut } from '../components/ProfileShortcut';
 import { WideCard } from '../components/Showcase';
 import { RevealProvider, RevealRow, useFocusReveal } from '../hooks/useFocusReveal';
 import { useViewingConnection } from '../hooks/useViewingConnection';
@@ -360,11 +360,11 @@ export function HomeScreen() {
     <RevealProvider value={pinned ? reveal : null}><ScrollView contentContainerStyle={[styles.container, { padding: gutter }, pinned && styles.pinnedRows]} ref={rowsList}>
     {/* Where the rows start, for the row taking the focus to come in whole (out of the flow: no gap). */}
     <View pointerEvents="none" ref={anchor} style={styles.anchor} />
-    {loading ? <><PageHeader title={localGreeting(language)} action={<SearchShortcut />} /><LoadingSkeleton rows={5} /></>
-      : playlists.length === 0 ? <><PageHeader eyebrow="NEXUSPLAYER" title={localGreeting(language)} subtitle={tx('Vos programmes. Vos langues. Votre moment.', 'Your shows. Your languages. Your moment.')} action={<SearchShortcut />} />
+    {loading ? <><PageHeader title={localGreeting(language)} action={<ProfileShortcut />} /><LoadingSkeleton rows={5} /></>
+      : playlists.length === 0 ? <><PageHeader title={localGreeting(language)} subtitle={tx('Vos programmes. Vos langues. Votre moment.', 'Your shows. Your languages. Your moment.')} action={<ProfileShortcut />} />
         <EmptyState icon="add-circle-outline" title={tx('Ajoutez votre abonnement', 'Add your subscription')} detail={tx('Collez le lien ou le message reçu de votre fournisseur : vos chaînes sont prêtes en quelques secondes, les films et séries suivent.', 'Paste the link or message from your provider: your channels are ready in seconds, movies and series follow.')} action={<ActionButton autoFocus icon="add" label={tx('Ajouter mon abonnement', 'Add my subscription')} onPress={() => router.push('/add-playlist')} />} /></>
       : <>
-        {compact && <View style={styles.topBar}><Text accessibilityRole="header" style={styles.greeting}>{localGreeting(language)}</Text><SearchShortcut /></View>}
+        {compact && <View style={styles.topBar}><Text accessibilityRole="header" style={styles.greeting}>{localGreeting(language)}</Text><ProfileShortcut /></View>}
         {endingNotice && <Text accessibilityRole="alert" style={[styles.reminder, ending?.status.state !== 'active' && styles.reminderOver]}>{endingNotice}</Text>}
         {error && <Text accessibilityRole="alert" style={styles.notice}>{tx('Actualisation impossible. Vos données locales restent conservées.', 'Unable to refresh. Your local data is preserved.')}</Text>}
         {hero && !pinned && <HomeHero autoFocus bleed={compact ? 0 : gutter} feature={hero} />}

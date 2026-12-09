@@ -976,6 +976,8 @@ const italian: Record<string, string> = {
   "Last refresh": "Ultimo aggiornamento",
   "Last M3U import": "Ultima importazione M3U",
   "Last Xtream import": "Ultima importazione Xtream",
+  "Profile, sources and settings": "Profilo, sorgenti e impostazioni",
+  "Show results": "Mostra risultati",
 };
 
 export default italian;

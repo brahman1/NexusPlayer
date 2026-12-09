@@ -976,6 +976,8 @@ const de: Record<string, string> = {
   "Last refresh": "Letzte Aktualisierung",
   "Last M3U import": "Letzter M3U-Import",
   "Last Xtream import": "Letzter Xtream-Import",
+  "Profile, sources and settings": "Profil, Quellen und Einstellungen",
+  "Show results": "Ergebnisse anzeigen",
 };
 
 export default de;

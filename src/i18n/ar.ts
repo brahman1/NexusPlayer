@@ -976,6 +976,8 @@ const ar: Record<string, string> = {
   "Last refresh": "آخر تحديث",
   "Last M3U import": "آخر استيراد M3U",
   "Last Xtream import": "آخر استيراد Xtream",
+  "Profile, sources and settings": "الملف الشخصي والمصادر والإعدادات",
+  "Show results": "عرض النتائج",
 };
 
 export default ar;

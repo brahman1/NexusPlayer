@@ -976,6 +976,8 @@ const sq: Record<string, string> = {
   "Last refresh": "Rifreskimi i fundit",
   "Last M3U import": "Importi i fundit M3U",
   "Last Xtream import": "Importi i fundit Xtream",
+  "Profile, sources and settings": "Profili, burimet dhe cilësimet",
+  "Show results": "Shfaq rezultatet",
 };
 
 export default sq;

@@ -10,7 +10,7 @@ import { NexusSidebar } from './NexusNavigation';
 
 type ScreenProps = PropsWithChildren<{ fullscreen?: boolean; navigation?: boolean }>;
 
-// A plain graphite background: artwork and the amber accent carry the colour, not the screen.
+// A plain deep-black background: artwork carries the colour, not the screen.
 export function NexusScreen({ children, fullscreen = false, navigation = false }: ScreenProps) {
   const rail = useRailLayout();
   return (
@@ -19,8 +19,9 @@ export function NexusScreen({ children, fullscreen = false, navigation = false }
         {navigation && <NexusSidebar />}
         {/* Coming back from the rail lands on what had the focus here, not on the nearest card. */}
         <View style={styles.content}>
-          {navigation && <BackgroundActivityBar />}
           <TVFocusGuideView autoFocus={rail} style={styles.content}>{children}</TVFocusGuideView>
+          {/* Floats over the bottom of the page: it never pushes the content down. */}
+          {navigation && <BackgroundActivityBar />}
         </View>
       </View>
     </SafeAreaView>
@@ -34,7 +35,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  fullscreen: { backgroundColor: '#000000' },
+  fullscreen: { backgroundColor: colors.video },
   content: {
     flex: 1,
     minWidth: 0,

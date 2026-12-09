@@ -976,6 +976,8 @@ const tr: Record<string, string> = {
   "Last refresh": "Son yenileme",
   "Last M3U import": "Son M3U içe aktarma",
   "Last Xtream import": "Son Xtream içe aktarma",
+  "Profile, sources and settings": "Profil, kaynaklar ve ayarlar",
+  "Show results": "Sonuçları göster",
 };
 
 export default tr;

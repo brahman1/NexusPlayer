@@ -976,6 +976,8 @@ const nl: Record<string, string> = {
   "Last refresh": "Laatste vernieuwing",
   "Last M3U import": "Laatste M3U-import",
   "Last Xtream import": "Laatste Xtream-import",
+  "Profile, sources and settings": "Profiel, bronnen en instellingen",
+  "Show results": "Resultaten tonen",
 };
 
 export default nl;

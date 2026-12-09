@@ -976,6 +976,8 @@ const ro: Record<string, string> = {
   "Last refresh": "Ultima actualizare",
   "Last M3U import": "Ultimul import M3U",
   "Last Xtream import": "Ultimul import Xtream",
+  "Profile, sources and settings": "Profil, surse și setări",
+  "Show results": "Afișează rezultatele",
 };
 
 export default ro;

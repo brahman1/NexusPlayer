@@ -1,28 +1,32 @@
-import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet } from 'react-native';
 
 import { useI18n } from '../i18n';
 import { describeImportActivity, useImportActivity } from '../services/importActivity';
-import { colors, spacing, typography } from '../theme/tokens';
+import { colors, radii, spacing, typography } from '../theme/tokens';
 import { Text } from './NexusText';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 /**
- * One quiet line above every screen while an import goes on in the background (films, series, then
- * their classification): the viewer watches and browses meanwhile, and knows the rest is coming. It takes
- * no focus: the remote never stops on it.
+ * A small floating pill while an import goes on in the background (films, series, then their
+ * classification). It sits over the bottom of the screen instead of pushing every page down: the viewer
+ * watches and browses meanwhile and knows the rest is coming. On phones a tap shows the whole sentence.
+ * It takes no focus: the remote never stops on it.
  */
 export function BackgroundActivityBar() {
   const { language, tx } = useI18n();
+  const [open, setOpen] = useState(false);
   const text = describeImportActivity(useImportActivity(), language, tx);
   if (!text) return null;
-  return <View accessible accessibilityLiveRegion="polite" accessibilityLabel={text} focusable={false} testID="background-activity" style={styles.bar}>
+  return <Pressable accessibilityLabel={text} accessibilityLiveRegion="polite" accessibilityRole="text" focusable={false} onPress={() => setOpen((value) => !value)} pointerEvents="box-only" style={[styles.pill, open && styles.pillOpen]} testID="background-activity">
     <ActivityIndicator color={colors.accent} size="small" />
-    <Text numberOfLines={1} style={styles.text}>{text}</Text>
-  </View>;
+    <Text numberOfLines={open ? 3 : 1} style={styles.text}>{text}</Text>
+  </Pressable>;
 }
 
 const styles = StyleSheet.create({
-  bar: { alignItems: 'center', backgroundColor: colors.surface, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: 6 },
-  text: { color: colors.textMuted, flexShrink: 1, fontSize: textScale.meta },
+  pill: { alignItems: 'center', alignSelf: 'center', backgroundColor: colors.surfaceHigh, borderRadius: radii.pill, bottom: spacing.md, flexDirection: 'row', gap: spacing.sm, maxWidth: '86%', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, position: 'absolute', zIndex: 10 },
+  pillOpen: { borderRadius: radii.lg },
+  text: { color: colors.text, flexShrink: 1, fontSize: textScale.meta },
 });
