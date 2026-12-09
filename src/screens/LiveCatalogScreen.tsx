@@ -2,7 +2,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { breakpoints, screenSizeOf } from '../theme/screen';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { perfMark } from '../services/perfMarkers';
-import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ViewToken } from 'react-native';
+import { ActivityIndicator, FlatList, Keyboard, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ViewToken } from 'react-native';
 
 import { LiveFilterSheet, LiveModal, LiveStationSheet, type LiveFacetSection } from '../components/LiveCatalogUI';
 import { LiveModeSwitch, LiveQuickFilters, ProgrammeCard, type LiveMode } from '../components/LiveBrowse';
@@ -57,6 +57,7 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
   const [mode, setMode] = useState<LiveMode>(params.mode === 'tonight' ? 'tonight' : 'now');
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
+  const [searchFocused, setSearchFocused] = useState(false);
   const [filters, setFilters] = useState<LiveFilters>({});
   const [filterSheet, setFilterSheet] = useState<LiveFacetSection | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -74,6 +75,8 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
   const gap = Platform.isTV ? spacing.md : 12;
   // A phone held upright lists its channels in rows: twice as many on screen as two columns of cards.
   const rows = !Platform.isTV && width < breakpoints.medium;
+  // A phone searching shows the field and the channels found, nothing else (the switch and chips come back after).
+  const searchMode = rows && (searchFocused || query.length > 0);
   const columns = rows ? 1 : Math.max(1, Math.min(6, Math.floor((width - 2 * padding + gap) / (Platform.isTV ? 236 : 168))));
   const cardWidth = Math.max(100, Math.floor((width - 2 * padding - gap * (columns - 1)) / columns));
 
@@ -185,25 +188,26 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
         : tx(`Ce soir, de ${evening.from.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })} à ${evening.to.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })}`, `Tonight, ${evening.from.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })} to ${evening.to.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })}`)}</Text>
       {refreshing && <ActivityIndicator color={colors.accent} size="small" />}
     </View>
-    {mode === 'now' && noFavorite && <Text testID="live-favorite-hint" style={styles.hint}>{Platform.isTV ? tx('Maintenez OK sur une chaîne pour l’ajouter à vos favoris', 'Hold OK on a channel to add it to your favorites') : tx('Appui long sur une chaîne pour l’ajouter à vos favoris', 'Long-press a channel to add it to your favorites')}</Text>}
+    {mode === 'now' && noFavorite && !searchMode && <Text testID="live-favorite-hint" style={styles.hint}>{Platform.isTV ? tx('Maintenez OK sur une chaîne pour l’ajouter à vos favoris', 'Hold OK on a channel to add it to your favorites') : tx('Appui long sur une chaîne pour l’ajouter à vos favoris', 'Long-press a channel to add it to your favorites')}</Text>}
     {activeEntries.length > 0 && <View style={styles.resultRow}>{activeEntries.map(([key, label]) => <FilterChip key={key} active label={`${label}  ✕`} onPress={() => removeFilter(key)} />)}{activeEntries.length > 1 && <FilterChip active={false} label={tx('Tout effacer', 'Clear all')} onPress={clearAll} />}</View>}
   </View>;
   const noMatch = <EmptyState title={tx('Aucune chaîne pour ces critères', 'No channels match these filters')} detail={tx('Essayez un autre nom ou retirez les filtres. Votre catalogue complet reste accessible.', 'Try another name or remove filters. Your complete catalog remains accessible.')} action={<ActionButton label={tx('Afficher toutes les chaînes', 'Show all channels')} onPress={clearAll} />} />;
 
   return <Screen navigation><View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={styles.root}>
     <View style={[styles.top, { paddingHorizontal: padding }]}>
-      <View style={styles.titleRow}>
+      {!searchMode && <View style={styles.titleRow}>
         <Text accessibilityRole="header" style={[styles.title, rows && styles.titleCompact]}>{playlistId ? sourceNames.get(playlistId) ?? tx('Chaînes', 'Channels') : tx('TV en direct', 'Live TV')}</Text>
         {!playlistId && !rows && <LiveModeSwitch mode={mode} onChange={changeMode} />}
         <View style={styles.spacer} />
         {rows ? <FocusableCard accessibilityLabel={tx('Vérifier les chaînes importées', 'Check imported channels')} accessibilityRole="button" onPress={() => setShowInventory(true)} still style={styles.iconButton}><Ionicons color={colors.textMuted} name="information-circle-outline" size={24} /></FocusableCard>
           : <ActionButton accessibilityLabel={tx('Vérifier les chaînes importées', 'Check imported channels')} icon="information-circle-outline" label={tx('Catalogue', 'Catalog')} variant="secondary" onPress={() => setShowInventory(true)} />}
-      </View>
-      {!playlistId && rows && <LiveModeSwitch compact mode={mode} onChange={changeMode} />}
+      </View>}
+      {!playlistId && rows && !searchMode && <LiveModeSwitch compact mode={mode} onChange={changeMode} />}
       <View style={styles.searchRow}>
-        <TextInput accessibilityLabel={tx('Rechercher dans toutes les chaînes', 'Search all channels')} autoCapitalize="none" autoCorrect={false} onChangeText={setQuery} placeholder={tx('Rechercher : beIN, TF1, Algérie, sport…', 'Search: beIN, BBC, Algeria, sports…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} />
+        <TextInput onBlur={() => setSearchFocused(false)} onFocus={() => setSearchFocused(true)} returnKeyType="search" accessibilityLabel={tx('Rechercher dans toutes les chaînes', 'Search all channels')} autoCapitalize="none" autoCorrect={false} onChangeText={setQuery} placeholder={tx('Rechercher : beIN, TF1, Algérie, sport…', 'Search: beIN, BBC, Algeria, sports…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} />
+        {searchMode && <FocusableCard accessibilityRole="button" onPress={() => { setQuery(''); setSearchFocused(false); Keyboard.dismiss(); }} still style={styles.cancel}><Text style={styles.cancelText}>{tx('Annuler', 'Cancel')}</Text></FocusableCard>}
       </View>
-      <LiveQuickFilters compact={rows} filters={filters} myCountries={choices.countries} onChange={setFilters} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />
+      {!searchMode && <LiveQuickFilters compact={rows} filters={filters} myCountries={choices.countries} onChange={setFilters} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />}
       {connection.offline && <Text accessibilityRole="alert" style={styles.subtitle}>{tx('Hors ligne · catalogue enregistré disponible. La lecture nécessite une connexion.', 'Offline · saved catalog available. Playback requires a connection.')}</Text>}
       {error && <View accessibilityRole="alert" style={styles.errorRow}><Text style={styles.error}>{tx('Actualisation impossible. Le dernier catalogue reste disponible.', 'Unable to refresh. Your last catalog remains available.')}</Text><ActionButton variant="secondary" label={tx('Réessayer', 'Retry')} onPress={() => setGeneration((value) => value + 1)} /></View>}
     </View>
@@ -241,6 +245,8 @@ const styles = StyleSheet.create({
   titleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700' },
   titleCompact: { fontSize: textScale.sectionTitle + 4 },
+  cancel: { backgroundColor: 'transparent', justifyContent: 'center', minHeight: 44, paddingHorizontal: spacing.sm },
+  cancelText: { color: colors.accent, fontSize: textScale.body, fontWeight: '600' },
   iconButton: { alignItems: 'center', backgroundColor: 'transparent', height: 44, justifyContent: 'center', width: 44 },
   spacer: { flexGrow: 1 },
   searchRow: { alignItems: 'center', flexDirection: 'row', gap: 10 },

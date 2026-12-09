@@ -41,7 +41,8 @@ export function LiveNowCard({ tile, width, now, onPress, onFocus, onLongPress, a
     <View style={[styles.art, { height: Math.round(width * 0.5) }]}>
       {logo ? <Image accessible={false} contentFit="contain" onError={() => setFailedLogo(logo)} source={{ uri: logo }} style={styles.logo} />
         : <Text numberOfLines={2} style={styles.name}>{station.name}</Text>}
-      <Text style={styles.badge}>{tx('DIRECT', 'LIVE')}</Text>
+      {/* A small dot and a quiet label: a red block on every card tired the eyes. */}
+      <View style={styles.badge}><View style={styles.dot} /><Text style={styles.badgeText}>{tx('DIRECT', 'LIVE')}</Text></View>
       {station.isFavorite && <View testID="live-card-favorite" style={styles.favorite}><Ionicons name="heart" color={colors.accent} size={Platform.isTV ? 20 : 16} /></View>}
     </View>
     <View style={styles.body}>
@@ -97,7 +98,9 @@ const styles = StyleSheet.create({
   art: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderTopLeftRadius: radii.md, borderTopRightRadius: radii.md, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: spacing.lg },
   logo: { height: '58%', width: '70%' },
   name: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700', textAlign: 'center' },
-  badge: { backgroundColor: colors.live, borderRadius: radii.sm, color: colors.onAccent, fontSize: textScale.badge, fontWeight: '700', left: spacing.sm, letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: spacing.sm },
+  badge: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: radii.sm, flexDirection: 'row', gap: 5, left: spacing.sm, paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: spacing.sm },
+  dot: { backgroundColor: colors.live, borderRadius: 4, height: 7, width: 7 },
+  badgeText: { color: colors.text, fontSize: textScale.badge, fontWeight: '700', letterSpacing: 0.6 },
   favorite: { backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: radii.sm, padding: 4, position: 'absolute', right: spacing.sm, top: spacing.sm },
   body: { gap: 6, padding: spacing.md, paddingTop: 12 },
   title: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600' },

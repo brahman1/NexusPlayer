@@ -111,7 +111,14 @@ export function SearchScreen() {
     : !searching ? <>{!tv && <EmptyState icon="search-outline" title={tx('Que voulez-vous regarder ?', 'What would you like to watch?')} detail={tx('Tapez au moins deux lettres : chaînes, programmes, films et séries s’affichent au fil de la saisie.', 'Type at least two letters: channels, programmes, movies and series appear as you type.')} />}{suggestions}</>
     : loading && results.length === 0 ? <LoadingSkeleton />
     : groups.length === 0 ? <EmptyState icon="search-outline" title={tx('Aucun résultat', 'No results')} detail={tx('Essayez un mot plus court, ou une autre orthographe.', 'Try a shorter word, or another spelling.')} />
-    : <>{groups.map((group, groupIndex) => <ContentRail data={group.items} key={group.kind} keyExtractor={(item) => `${item.kind}:${item.id}`} subtitle={group.items.length > 1 ? tx(`${group.items.length} résultats`, `${group.items.length} results`) : tx(`${group.items.length} résultat`, `${group.items.length} result`)} title={titles[group.kind]}
+    // A phone lists channels, programmes and episodes one under the other, like a contact list: a long row
+    // of tiles to swipe through was harder to read. Movies and series keep their posters.
+    : <>{groups.map((group, groupIndex) => compact && group.kind !== 'movie' && group.kind !== 'series'
+      ? <View key={group.kind} style={styles.rowGroup}>
+        <Text accessibilityRole="header" style={styles.groupTitle}>{titles[group.kind]}</Text>
+        {group.items.slice(0, 12).map((item) => <ResultRow item={item} key={`${item.kind}:${item.id}`} now={resultsAt} onPress={() => openResult(item)} />)}
+      </View>
+      : <ContentRail data={group.items} key={group.kind} keyExtractor={(item) => `${item.kind}:${item.id}`} subtitle={group.items.length > 1 ? tx(`${group.items.length} résultats`, `${group.items.length} results`) : tx(`${group.items.length} résultat`, `${group.items.length} result`)} title={titles[group.kind]}
       renderItem={({ item, index }) => item.kind === 'movie' || item.kind === 'series'
         ? <MediaPoster autoFocus={focusResults && groupIndex === 0 && index === 0} focusKey={`search:${item.kind}:${item.id}`} imageUrl={item.imageUrl ?? null} onPress={() => openResult(item)} title={item.title} width={posterWidth} />
         : <ResultTile autoFocus={focusResults && groupIndex === 0 && index === 0} item={item} now={resultsAt} onPress={() => openResult(item)} width={tileWidth} />} />)}</>;
@@ -144,6 +151,22 @@ export function SearchScreen() {
 }
 
 /** A channel, programme or episode result: logo (or icon), title and what it is. */
+/** A phone result: logo on the left, then the name and when or where it airs. */
+function ResultRow({ item, now, onPress }: { item: SearchResult; now: number; onPress: () => void }) {
+  const { language, tx } = useI18n();
+  const [failed, setFailed] = useState(false);
+  const icon = item.kind === 'programme' ? 'calendar-outline' : item.kind === 'episode' ? 'albums-outline' : 'tv-outline';
+  const airing = item.startsAt ? airingLabel(Date.parse(item.startsAt), item.endsAt ? Date.parse(item.endsAt) : null, now, language) : null;
+  const detail = airing ? [airing, item.subtitle].filter(Boolean).join(' · ') : item.subtitle ?? (item.kind === 'channel' ? tx('Chaîne en direct', 'Live channel') : null);
+  return <FocusableCard accessibilityLabel={[item.title, detail].filter(Boolean).join(', ')} accessibilityRole="button" focusKey={`search:${item.kind}:${item.id}`} onPress={onPress} still style={styles.row}>
+    <View style={styles.rowArt}>{item.imageUrl && !failed ? <Image accessible={false} contentFit="contain" onError={() => setFailed(true)} source={{ uri: item.imageUrl }} style={styles.rowLogo} /> : <Ionicons color={colors.textMuted} name={icon} size={22} />}</View>
+    <View style={styles.rowText}>
+      <Text numberOfLines={1} style={styles.rowTitle}>{item.title}</Text>
+      {detail && <Text numberOfLines={1} style={styles.tileMeta}>{detail}</Text>}
+    </View>
+  </FocusableCard>;
+}
+
 function ResultTile({ autoFocus, item, now, onPress, width }: { autoFocus?: boolean; item: SearchResult; now: number; onPress: () => void; width: number }) {
   const { language, tx } = useI18n();
   const [failed, setFailed] = useState(false);
@@ -179,6 +202,12 @@ const styles = StyleSheet.create({
   groupTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   tile: { gap: spacing.xs, padding: spacing.sm },
+  rowGroup: { gap: 2 },
+  row: { alignItems: 'center', backgroundColor: 'transparent', flexDirection: 'row', gap: spacing.md, minHeight: 60, paddingHorizontal: 0, paddingVertical: 6 },
+  rowArt: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radii.sm, height: 44, justifyContent: 'center', width: 64 },
+  rowLogo: { height: 32, width: 54 },
+  rowText: { flex: 1, gap: 2, minWidth: 0 },
+  rowTitle: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600' },
   tileArt: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radii.md, height: 96, justifyContent: 'center' },
   tileLogo: { height: '70%', width: '70%' },
   tileTitle: { color: colors.text, fontSize: textScale.label, fontWeight: '600' },
