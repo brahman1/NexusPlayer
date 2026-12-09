@@ -382,7 +382,7 @@ async function stageAndWriteIndex(db: DB, transaction: Transaction, pause: () =>
   let indexed = 0, numbered = 0, after = '';
   for (;;) {
     if (stale()) return null;
-    let ids: string[] = [];
+    let ids: string[] = [], stagedCount = 0;
     const queued = Date.now();
     let done = 0;
     await transaction(async tx => {
@@ -390,10 +390,22 @@ async function stageAndWriteIndex(db: DB, transaction: Transaction, pause: () =>
       // Listed on the write connection: on the shared one, a list waited behind the screens' reads (50 s
       // behind the home rows of a cold start on an Android TV emulator, against 54 ms here).
       const listed = Date.now();
-      ids = (await tx.getAllAsync<{ id: string }>('SELECT id FROM canonical_contents WHERE id>? ORDER BY id LIMIT ?', after, STAGE_BATCH)).map(row => row.id);
-      build.idsMs += Date.now() - listed;
-      if (!ids.length) return;
-      const last = ids.at(-1)!;
+      let last: string;
+      if (tx.stageSearchDocuments) {
+        // Android: the core reads the identities and writes their words (`core/src/search.rs`), the same
+        // words as below (`npm run verify:search-index`), without each identity crossing to JavaScript.
+        const staged = JSON.parse(await tx.stageSearchDocuments(after, STAGE_BATCH)) as { count: number; last: string; idsMs: number; readMs: number; termsMs: number; insertMs: number };
+        build.idsMs += staged.idsMs; build.readMs += staged.readMs; build.termsMs += staged.termsMs; build.insertMs += staged.insertMs;
+        if (!staged.count) return;
+        stagedCount = staged.count;
+        last = staged.last;
+      } else {
+        ids = (await tx.getAllAsync<{ id: string }>('SELECT id FROM canonical_contents WHERE id>? ORDER BY id LIMIT ?', after, STAGE_BATCH)).map(row => row.id);
+        build.idsMs += Date.now() - listed;
+        if (!ids.length) return;
+        stagedCount = ids.length;
+        last = ids.at(-1)!;
+      }
       for (let from = 0; from < ids.length; from += CHUNK) {
         const documents: [string, string, string][] = [];
         let step = Date.now();
@@ -422,9 +434,9 @@ async function stageAndWriteIndex(db: DB, transaction: Transaction, pause: () =>
       after = last;
       done = Date.now();
     });
-    if (!ids.length) break;
+    if (!stagedCount) break;
     build.commitMs += Date.now() - done;
-    indexed += ids.length;
+    indexed += stagedCount;
     const paused = Date.now();
     await pause();
     build.pauseMs += Date.now() - paused;

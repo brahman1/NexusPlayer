@@ -19,6 +19,8 @@ mod database;
 mod m3u_store;
 #[cfg(feature = "database")]
 mod refresh;
+#[cfg(feature = "database")]
+mod search;
 
 pub use catalog::{count_catalog_entries, CatalogError};
 pub use m3u::{M3uError, M3uReader, M3uSummary};
@@ -29,6 +31,9 @@ pub use normalize::{normalize_batch, NormalizeError};
 pub use aggregate::aggregate_database_file;
 #[cfg(feature = "database")]
 pub use normalize::normalize_batch_off_thread;
+#[cfg(feature = "database")]
+#[doc(hidden)]
+pub use search::search_documents_file;
 pub use xtream::{XtreamError, XtreamListedSeries, XtreamSectionReader};
 #[cfg(feature = "database")]
 pub use database::{open_database, Database, DatabaseError, RunResult};

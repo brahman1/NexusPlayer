@@ -90,6 +90,7 @@ interface NativeModuleInterface {
     ubrn_uniffi_nexus_core_fn_method_database_refresh_xtream_catalog(uniffiSelf: bigint, live: bigint, movies: bigint, series: bigint): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_replace_m3u(uniffiSelf: bigint, reader: bigint): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_run(uniffiSelf: bigint, sql: Uint8Array, params: Uint8Array): bigint;
+    ubrn_uniffi_nexus_core_fn_method_database_stage_search_documents(uniffiSelf: bigint, after: Uint8Array, limit: number): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_start_aggregation(uniffiSelf: bigint, options: Uint8Array): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_store_m3u(uniffiSelf: bigint, reader: bigint): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_store_xtream_section(uniffiSelf: bigint, reader: bigint): bigint;
@@ -118,6 +119,7 @@ interface NativeModuleInterface {
     ubrn_uniffi_nexus_core_checksum_method_database_refresh_xtream_catalog(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_replace_m3u(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_run(): number;
+    ubrn_uniffi_nexus_core_checksum_method_database_stage_search_documents(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_start_aggregation(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_store_m3u(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_store_xtream_section(): number;

@@ -152,6 +152,30 @@ describe('catalog word index', () => {
     expect(rows(rebuilt.db, 'search_documents')).toEqual(rows(updated.db, 'search_documents'));
   });
 
+  it('lets the core stage the words when the connection offers it, batch after batch', async () => {
+    const titles = Array.from({ length: 8500 }, (_, n) => `('t${String(n).padStart(5, '0')}','Title ${n % 97} ${n}','title ${n % 97} ${n}')`).join(',');
+    const sources = Array.from({ length: 8500 }, (_, n) => `('s${n}','t${String(n).padStart(5, '0')}','{"name":"Name ${n % 13}"}','{"language":"l${n % 5}"}')`).join(',');
+    const updated = database(), rebuilt = database();
+    for (const { db } of [updated, rebuilt]) db.exec(`INSERT INTO canonical_contents VALUES${titles}; INSERT INTO fixture_sources VALUES${sources};`);
+    await refreshSearchTerms(updated.store, Array.from({ length: 8500 }, (_, n) => `t${String(n).padStart(5, '0')}`));
+    // The core's part (`core/src/search.rs`, compared by `npm run verify:search-index`): the words of the
+    // identities after `after`, written to the staging table, here taken from the index built above.
+    const documents = updated.db.prepare('SELECT canonical_id,search_key,terms FROM search_documents ORDER BY canonical_id').all() as { canonical_id: string; search_key: string; terms: string }[];
+    const calls: string[] = [];
+    const core = { ...rebuilt.store, stageSearchDocuments: async (after: string, limit: number) => {
+      calls.push(after);
+      const staged = documents.filter(row => row.canonical_id > after).slice(0, limit);
+      for (const row of staged) rebuilt.db.prepare('INSERT INTO search_documents_next(canonical_id,search_key,terms) VALUES(?,?,?)').run(row.canonical_id, row.search_key, row.terms);
+      return JSON.stringify({ count: staged.length, last: staged.at(-1)?.canonical_id ?? after, idsMs: 1, readMs: 2, termsMs: 3, insertMs: 4 });
+    } } as typeof rebuilt.store;
+    await markSearchIndexStale(rebuilt.store, false);
+    expect(await buildSearchIndex(core, task => task(core), async () => {})).toMatchObject({ identities: 8500, termsMs: 12 });
+    expect(calls).toEqual(['', 't03999', 't07999', 't08499']);
+    const rows = (db: Sqlite, table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY 1,2,3`).all();
+    expect(rows(rebuilt.db, 'search_terms')).toEqual(rows(updated.db, 'search_terms'));
+    expect(rows(rebuilt.db, 'search_documents')).toEqual(rows(updated.db, 'search_documents'));
+  });
+
   it('leaves an unreadable index to its rebuild, then brings identities changed meanwhile in line', async () => {
     const { db, store } = database();
     db.exec(`INSERT INTO canonical_contents VALUES('c1','La Casa de Papel','la casa de papel');

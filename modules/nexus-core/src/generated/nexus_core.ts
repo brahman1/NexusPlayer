@@ -1677,6 +1677,12 @@ export interface DatabaseLike {
  */
     run(sql: string, params: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<RunResult>;
 /**
+ * One staging batch of a search index rebuild, inside the transaction the app opened: the words of the
+ * identities after `after` (at most `limit`) written to `search_documents_next` (`search.rs`). Returns
+ * `{count, last, ...timings}` as JSON.
+ */
+    stageSearchDocuments(after: string, limit: number, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<string>;
+/**
  * Starts a classification pass on this connection (`aggregate.rs`): `options` holds the rules, the channel
  * directory, the viewer's channel corrections and what the app knows of the catalog.
  */
@@ -2138,6 +2144,50 @@ private constructor(pointer: UniffiHandle) {
     }
     
 /**
+ * One staging batch of a search index rebuild, inside the transaction the app opened: the words of the
+ * identities after `after` (at most `limit`) written to `search_documents_next` (`search.rs`). Returns
+ * `{count, last, ...timings}` as JSON.
+ */
+    async stageSearchDocuments(after: string, limit: number, asyncOpts_?: { signal: AbortSignal }): Promise<string> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_stage_search_documents(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterString.lower(after, nativeModule().rustbuffer_alloc),FfiConverterUInt32.lower(limit, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_rust_buffer,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_rust_buffer,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_rust_buffer,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_rust_buffer,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            // Borrowed view over foreign memory: the call site owns the free,
+            // as on the sync paths. Unconditional — a no-op where buffers are
+            // already JS-owned.
+            /*liftFunc:*/ (__rb) => {
+                try {
+                    return FfiConverterString.lift(__rb);
+                } finally {
+                    nativeModule().rustbuffer_free(__rb);
+                }
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+/**
  * Starts a classification pass on this connection (`aggregate.rs`): `options` holds the rules, the channel
  * directory, the viewer's channel corrections and what the app knows of the catalog.
  */
@@ -2385,6 +2435,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_run() !== 11781) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_run");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_stage_search_documents() !== 17600) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_stage_search_documents");
     }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_start_aggregation() !== 28189) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_start_aggregation");

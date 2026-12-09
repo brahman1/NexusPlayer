@@ -104,6 +104,10 @@ export class CoreDatabase implements SQLiteDatabase {
   aggregateBatch(cursor: string, epoch: number) {
     return this.connection.aggregateBatch(cursor, epoch);
   }
+
+  stageSearchDocuments(after: string, limit: number) {
+    return this.connection.stageSearchDocuments(after, limit);
+  }
 }
 
 export const openDatabaseAsync: OpenDatabase = async (name) => {

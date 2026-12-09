@@ -39,6 +39,8 @@ export interface SQLiteDatabase {
   prepareAggregation?(cursor: string): Promise<string>;
   /** Android only: one batch of that pass, in the open transaction; what it did, as JSON. */
   aggregateBatch?(cursor: string, epoch: number): Promise<string>;
+  /** Android only: the search words of the identities after `after` (at most `limit`), staged in the open transaction (`core/src/search.rs`). */
+  stageSearchDocuments?(after: string, limit: number): Promise<string>;
 }
 
 /** Opens `name` in the app's database folder; `useNewConnection` gives a connection nothing else shares. */

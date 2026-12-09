@@ -296,6 +296,13 @@ impl Database {
         .await
     }
 
+    /// One staging batch of a search index rebuild, inside the transaction the app opened: the words of the
+    /// identities after `after` (at most `limit`) written to `search_documents_next` (`search.rs`). Returns
+    /// `{count, last, ...timings}` as JSON.
+    pub async fn stage_search_documents(&self, after: String, limit: u32) -> Result<String, DatabaseError> {
+        self.submit(move |session| crate::search::stage_search_documents(&session.connection, &after, limit as usize)).await
+    }
+
     /// Closes the connection once the calls already sent have run.
     pub async fn close(&self) -> Result<(), DatabaseError> {
         let sender = self.jobs.lock().map_err(|_| DatabaseError::Closed)?.take().ok_or(DatabaseError::Closed)?;

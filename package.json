@@ -88,6 +88,7 @@
     "verify:aggregation": "node scripts/verify-aggregation-equivalence.cjs",
     "test:core": "cargo test --manifest-path core/Cargo.toml --locked",
     "verify:core-xtream": "node scripts/verify-core-xtream.cjs",
+    "verify:search-index": "node scripts/verify-search-index.cjs",
     "core:android": "cd modules/nexus-core && ubrn build android --and-generate --config ubrn.config.yaml --release",
     "validate": "npm run typecheck && npm run lint && npm test && npm run test:core && npm run bench:gate",
     "doctor": "npx expo-doctor"

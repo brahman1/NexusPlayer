@@ -887,3 +887,17 @@ Relu à l'identique sur la copie de la vraie source (test d'aller-retour) ; stat
 
 La première ouverture après la mise à jour reconstruit le catalogue Live une fois (environ 20 s sur l'émulateur), car l'ancien format n'est plus lu.
 
+## R4 — Index de recherche dans le cœur (2026-12-09)
+
+**Avant.** Après le classement, la reconstruction de l'index de recherche prenait 50 s sur l'émulateur TV (`perf:import:searchIndex`, vraie source) : 35,6 s de préparation, dont 14,7 s de lecture des fiches et 12,5 s de découpage en mots en JavaScript. La recherche était prête 266 s après « Continuer », pour un critère de 240 s.
+
+**Changement** (`core/src/search.rs`) : sur Android, le cœur lit chaque lot de 4 000 fiches et en écrit les mots dans la table de préparation, dans la transaction que l'app ouvre (`stageSearchDocuments`). Les mots ne passent plus par JavaScript. Ailleurs (iOS, web, tests), `searchIndex.ts` garde son chemin. Les mots sont les mêmes : `npm run verify:search-index` le vérifie sur une base classée (172 731 fiches de la copie de la vraie source identiques ; 1,9 s en Rust contre 10,3 s en TypeScript sur PC).
+
+| Émulateur TV, premier import (2 mesures) | Avant | Après |
+|---|---|---|
+| `perf:import:searchIndex` | 50 s | **36 à 37 s** |
+| dont préparation | 35,6 s | 18,3 s (lecture 8,4 s, mots 0,8 s, écriture 0,5 s, découpage 3,1 s) |
+| Recherche prête après « Continuer » | 266 s | **258 à 260 s** |
+
+Le critère de 240 s n'est pas encore tenu : le classement finit à lui seul vers 223 s, ralenti par le guide qui se lit en même temps en JavaScript (128 s). Le guide passe à son tour dans le cœur.
+

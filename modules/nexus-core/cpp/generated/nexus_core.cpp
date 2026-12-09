@@ -186,6 +186,11 @@ extern "C" {
         RustBuffer sql, 
         RustBuffer params
     );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_stage_search_documents(
+        /*handle*/ uint64_t ptr, 
+        RustBuffer after, 
+        uint32_t limit
+    );
     /*handle*/ uint64_t uniffi_nexus_core_fn_method_database_start_aggregation(
         /*handle*/ uint64_t ptr, 
         RustBuffer options
@@ -500,6 +505,8 @@ extern "C" {
     uint16_t uniffi_nexus_core_checksum_method_database_replace_m3u(
     );
     uint16_t uniffi_nexus_core_checksum_method_database_run(
+    );
+    uint16_t uniffi_nexus_core_checksum_method_database_stage_search_documents(
     );
     uint16_t uniffi_nexus_core_checksum_method_database_start_aggregation(
     );
@@ -2127,6 +2134,14 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_fn_method_database_run(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_fn_method_database_stage_search_documents"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_database_stage_search_documents"),
+        3,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_method_database_stage_search_documents(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_nexus_core_fn_method_database_start_aggregation"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_database_start_aggregation"),
@@ -2807,6 +2822,14 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_checksum_method_database_run(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_checksum_method_database_stage_search_documents"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_database_stage_search_documents"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_method_database_stage_search_documents(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_nexus_core_checksum_method_database_start_aggregation"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_database_start_aggregation"),
@@ -3194,6 +3217,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_replace_m3u
 }
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_run(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_fn_method_database_run(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[2])
+        );
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_database_stage_search_documents(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_fn_method_database_stage_search_documents(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), uniffi_jsi::Bridging<uint32_t>::fromJs(rt, callInvoker, args[2])
         );
 
         
@@ -3868,6 +3898,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_repla
 }
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_run(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_checksum_method_database_run(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_database_stage_search_documents(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_method_database_stage_search_documents(
         );
 
         
