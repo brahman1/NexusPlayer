@@ -1,13 +1,15 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { screenSizeOf } from '../theme/screen';
+import { breakpoints, screenSizeOf } from '../theme/screen';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { perfMark } from '../services/perfMarkers';
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ViewToken } from 'react-native';
 
 import { LiveFilterSheet, LiveModal, LiveStationSheet, type LiveFacetSection } from '../components/LiveCatalogUI';
 import { LiveModeSwitch, LiveQuickFilters, ProgrammeCard, type LiveMode } from '../components/LiveBrowse';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { FocusableCard } from '../components/FocusableCard';
 import { LiveChannelEditor } from '../components/LiveChannelEditor';
-import { LiveNowCard } from '../components/LiveNowCard';
+import { LiveNowCard, LiveNowRow } from '../components/LiveNowCard';
 import { ActionButton, EmptyState, FilterChip } from '../components/NexusUI';
 import { showToast } from '../components/Toast';
 import { Text } from '../components/NexusText';
@@ -70,7 +72,9 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
   // The list's own width, not the window's: the page's margin for that width.
   const padding = screenSizeOf(width, 0).gutter;
   const gap = Platform.isTV ? spacing.md : 12;
-  const columns = Math.max(1, Math.min(6, Math.floor((width - 2 * padding + gap) / (Platform.isTV ? 236 : 168))));
+  // A phone held upright lists its channels in rows: twice as many on screen as two columns of cards.
+  const rows = !Platform.isTV && width < breakpoints.medium;
+  const columns = rows ? 1 : Math.max(1, Math.min(6, Math.floor((width - 2 * padding + gap) / (Platform.isTV ? 236 : 168))));
   const cardWidth = Math.max(100, Math.floor((width - 2 * padding - gap * (columns - 1)) / columns));
 
   useEffect(() => subscribeCatalogInvalidation(() => setGeneration((value) => value + 1)), []);
@@ -182,18 +186,20 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
       {refreshing && <ActivityIndicator color={colors.accent} size="small" />}
     </View>
     {mode === 'now' && noFavorite && <Text testID="live-favorite-hint" style={styles.hint}>{Platform.isTV ? tx('Maintenez OK sur une chaîne pour l’ajouter à vos favoris', 'Hold OK on a channel to add it to your favorites') : tx('Appui long sur une chaîne pour l’ajouter à vos favoris', 'Long-press a channel to add it to your favorites')}</Text>}
-    {activeEntries.length > 0 && <View style={styles.resultRow}>{activeEntries.map(([key, label]) => <FilterChip key={key} active label={tx(`Retirer : ${label}`, `Remove: ${label}`)} onPress={() => removeFilter(key)} />)}<ActionButton label={tx('Tout effacer', 'Clear all')} variant="secondary" onPress={clearAll} /></View>}
+    {activeEntries.length > 0 && <View style={styles.resultRow}>{activeEntries.map(([key, label]) => <FilterChip key={key} active label={`${label}  ✕`} onPress={() => removeFilter(key)} />)}{activeEntries.length > 1 && <FilterChip active={false} label={tx('Tout effacer', 'Clear all')} onPress={clearAll} />}</View>}
   </View>;
   const noMatch = <EmptyState title={tx('Aucune chaîne pour ces critères', 'No channels match these filters')} detail={tx('Essayez un autre nom ou retirez les filtres. Votre catalogue complet reste accessible.', 'Try another name or remove filters. Your complete catalog remains accessible.')} action={<ActionButton label={tx('Afficher toutes les chaînes', 'Show all channels')} onPress={clearAll} />} />;
 
   return <Screen navigation><View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={styles.root}>
     <View style={[styles.top, { paddingHorizontal: padding }]}>
       <View style={styles.titleRow}>
-        <Text accessibilityRole="header" style={styles.title}>{playlistId ? sourceNames.get(playlistId) ?? tx('Chaînes', 'Channels') : tx('TV en direct', 'Live TV')}</Text>
-        {!playlistId && <LiveModeSwitch mode={mode} onChange={changeMode} />}
+        <Text accessibilityRole="header" style={[styles.title, rows && styles.titleCompact]}>{playlistId ? sourceNames.get(playlistId) ?? tx('Chaînes', 'Channels') : tx('TV en direct', 'Live TV')}</Text>
+        {!playlistId && !rows && <LiveModeSwitch mode={mode} onChange={changeMode} />}
         <View style={styles.spacer} />
-        <ActionButton accessibilityLabel={tx('Vérifier les chaînes importées', 'Check imported channels')} icon="information-circle-outline" label={tx('Catalogue', 'Catalog')} variant="secondary" onPress={() => setShowInventory(true)} />
+        {rows ? <FocusableCard accessibilityLabel={tx('Vérifier les chaînes importées', 'Check imported channels')} accessibilityRole="button" onPress={() => setShowInventory(true)} still style={styles.iconButton}><Ionicons color={colors.textMuted} name="information-circle-outline" size={24} /></FocusableCard>
+          : <ActionButton accessibilityLabel={tx('Vérifier les chaînes importées', 'Check imported channels')} icon="information-circle-outline" label={tx('Catalogue', 'Catalog')} variant="secondary" onPress={() => setShowInventory(true)} />}
       </View>
+      {!playlistId && rows && <LiveModeSwitch compact mode={mode} onChange={changeMode} />}
       <View style={styles.searchRow}>
         <TextInput accessibilityLabel={tx('Rechercher dans toutes les chaînes', 'Search all channels')} autoCapitalize="none" autoCorrect={false} onChangeText={setQuery} placeholder={tx('Rechercher : beIN, TF1, Algérie, sport…', 'Search: beIN, BBC, Algeria, sports…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} />
       </View>
@@ -211,6 +217,7 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
           ListHeaderComponent={header} ListEmptyComponent={noMatch}
           renderItem={({ item, index }) => {
             const known = guide.get(item.id);
+            if (rows) return <LiveNowRow loading={!known} now={clock} onLongPress={() => setSelectedId(item.id)} onPress={() => playStation(item)} tile={{ station: item, now: known?.now ?? null, next: known?.next ?? null }} />;
             return <LiveNowCard autoFocus={index === 0} loading={!known} now={clock} onLongPress={() => setSelectedId(item.id)} onPress={() => playStation(item)} showNext
               tile={{ station: item, now: known?.now ?? null, next: known?.next ?? null }} width={cardWidth} />;
           }} />
@@ -233,6 +240,8 @@ const styles = StyleSheet.create({
   top: { gap: spacing.sm + 2, paddingBottom: spacing.sm, paddingTop: Platform.isTV ? spacing.lg : 14 },
   titleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700' },
+  titleCompact: { fontSize: textScale.sectionTitle + 4 },
+  iconButton: { alignItems: 'center', backgroundColor: 'transparent', height: 44, justifyContent: 'center', width: 44 },
   spacer: { flexGrow: 1 },
   searchRow: { alignItems: 'center', flexDirection: 'row', gap: 10 },
   search: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.text, flex: 1, fontSize: textScale.body, minHeight: 48, minWidth: 0, padding: 12 },

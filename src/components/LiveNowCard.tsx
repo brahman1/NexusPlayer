@@ -53,6 +53,45 @@ export function LiveNowCard({ tile, width, now, onPress, onFocus, onLongPress, a
   </FocusableCard>;
 }
 
+/**
+ * The same channel as a phone row: logo, name, then what is on and how much has aired. Eight to ten
+ * rows fill an iPhone where the two-column cards showed four channels.
+ */
+export function LiveNowRow({ tile, now, onPress, onLongPress, loading = false }: {
+  tile: LiveTile; now: number; onPress: () => void; onLongPress?: () => void; loading?: boolean;
+}) {
+  const { language, tx } = useI18n();
+  const [failedLogo, setFailedLogo] = useState<string | null>(null);
+  const { station, now: slot } = tile;
+  const programme = slot ? `${slotTime(slot, language)} · ${slot.title}` : loading ? ' ' : tx('Programme non communiqué', 'No programme information');
+  const logo = station.logoUrl && station.logoUrl !== failedLogo ? station.logoUrl : null;
+  return <FocusableCard accessibilityLabel={[station.name, station.isFavorite && tx('favori', 'favorite'), slot?.title, slot && slotTime(slot, language)].filter(Boolean).join(', ')} accessibilityRole="button"
+    focusKey={`live:${station.id}`} onLongPress={onLongPress} onPress={onPress} still style={rowStyles.row}>
+    <View style={rowStyles.logoBox}>
+      {logo ? <Image accessible={false} contentFit="contain" onError={() => setFailedLogo(logo)} source={{ uri: logo }} style={rowStyles.logo} />
+        : <Text numberOfLines={1} style={rowStyles.initials}>{station.name.slice(0, 3).toUpperCase()}</Text>}
+    </View>
+    <View style={rowStyles.body}>
+      <Text numberOfLines={1} style={rowStyles.name}>{station.name}</Text>
+      <Text numberOfLines={1} style={[rowStyles.programme, !slot && rowStyles.unknown]}>{programme}</Text>
+      {slot && <AiredBar share={airedShare(slot, now)} style={rowStyles.bar} />}
+    </View>
+    {station.isFavorite && <Ionicons accessible={false} color={colors.accent} name="heart" size={16} testID="live-row-favorite" />}
+  </FocusableCard>;
+}
+
+const rowStyles = StyleSheet.create({
+  row: { alignItems: 'center', backgroundColor: 'transparent', borderRadius: radii.md, flexDirection: 'row', gap: spacing.md, minHeight: 68, paddingHorizontal: spacing.sm, paddingVertical: 8 },
+  logoBox: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radii.sm, height: 48, justifyContent: 'center', width: 72 },
+  logo: { height: 36, width: 60 },
+  initials: { color: colors.text, fontSize: textScale.label, fontWeight: '700' },
+  body: { flex: 1, gap: 3, minWidth: 0 },
+  name: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '700' },
+  programme: { color: colors.textMuted, fontSize: textScale.meta },
+  unknown: { fontStyle: 'italic' },
+  bar: { height: 3, marginTop: 2 },
+});
+
 const styles = StyleSheet.create({
   card: { backgroundColor: colors.surface, padding: 0 },
   art: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderTopLeftRadius: radii.md, borderTopRightRadius: radii.md, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: spacing.lg },

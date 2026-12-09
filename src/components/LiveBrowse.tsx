@@ -18,12 +18,13 @@ const textScale = Platform.isTV ? typography.tv : typography.mobile;
 export type LiveMode = 'now' | 'tonight' | 'guide';
 
 /** The three ways to look at live TV: what is on now, tonight's programmes, the full guide. */
-export function LiveModeSwitch({ mode, onChange }: { mode: LiveMode; onChange: (mode: LiveMode) => void }) {
+export function LiveModeSwitch({ mode, onChange, compact = false }: { mode: LiveMode; onChange: (mode: LiveMode) => void; compact?: boolean }) {
   const { tx } = useI18n();
   const modes: [LiveMode, string][] = [['now', tx('Maintenant', 'Now')], ['tonight', tx('Ce soir', 'Tonight')], ['guide', tx('Guide', 'Guide')]];
-  return <View accessibilityRole="tablist" style={styles.switch}>
+  // On a phone: the full width, lower, under the title.
+  return <View accessibilityRole="tablist" style={[styles.switch, compact && styles.switchCompact]}>
     {modes.map(([value, label]) => <FocusableCard accessibilityRole="tab" accessibilityState={{ selected: mode === value }} key={value} onPress={() => onChange(value)}
-      focusedStyle={styles.segmentFocused} still style={[styles.segment, mode === value && styles.segmentActive]}>
+      focusedStyle={styles.segmentFocused} still style={[styles.segment, compact && styles.segmentCompact, mode === value && styles.segmentActive]}>
       <Text style={[styles.segmentText, mode === value && styles.segmentTextActive]}>{label}</Text>
     </FocusableCard>)}
   </View>;
@@ -75,6 +76,8 @@ const styles = StyleSheet.create({
   switch: { alignSelf: 'flex-start', backgroundColor: colors.surface, borderRadius: radii.md, flexDirection: 'row', gap: 4, padding: 4 },
   segment: { backgroundColor: 'transparent', borderRadius: radii.sm + 2, justifyContent: 'center', minHeight: touchTarget(48), paddingHorizontal: spacing.lg, paddingVertical: 0 },
   segmentActive: { backgroundColor: colors.accent },
+  switchCompact: { alignSelf: 'stretch' },
+  segmentCompact: { alignItems: 'center', flex: 1, minHeight: 40, paddingHorizontal: spacing.sm },
   segmentFocused: { backgroundColor: colors.surfaceRaised },
   segmentText: { color: colors.textMuted, fontSize: textScale.label + 1, fontWeight: '600' },
   segmentTextActive: { color: colors.onAccent },
