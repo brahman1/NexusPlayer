@@ -83,28 +83,72 @@ export async function storeXtreamCatalog(playlistId:string,name:string,endpoint:
 export async function storeXtreamLiveSource(playlistId: string, name: string, endpoint: string, sourceFingerprint: string, live: XtreamSectionCatalog<'live'>) {
   return inExclusiveTransaction(async database => {
     await persistSource(database, playlistId, name, endpoint, sourceFingerprint, deduplicateXtreamCatalog({ ...emptySections, liveStreams: live.items }).liveStreams.length, 'syncing');
-    return persistSection(database, playlistId, 'live', live);
+    const stored = await persistSection(database, playlistId, 'live', live);
+    await markSectionStored(database, playlistId, 'live');
+    return stored;
   });
 }
 
 /** Staged import, next steps: each section commits alone so earlier sections stay usable. */
 export async function storeXtreamSection<S extends Exclude<XtreamSection, 'live'>>(playlistId: string, section: S, data: XtreamSectionCatalog<S>) {
-  return inExclusiveTransaction(database => persistSection(database, playlistId, section, data));
+  return inExclusiveTransaction(async database => {
+    const stored = await persistSection(database, playlistId, section, data);
+    await markSectionStored(database, playlistId, section);
+    return stored;
+  });
 }
 
 /**
  * Android: a section the Rust core read as it downloaded, written by the core on the transaction's own
  * connection. With `source`, the source row comes first (the Live step).
  */
-export async function storeXtreamSectionFromCore(playlistId: string, section: XtreamSectionReaderLike, source?: { name: string; endpoint: string; fingerprint: string; channels: number }) {
+export async function storeXtreamSectionFromCore(playlistId: string, name: XtreamSection, section: XtreamSectionReaderLike, source?: { name: string; endpoint: string; fingerprint: string; channels: number }) {
   return inExclusiveTransaction(async database => {
     if (!database.storeXtreamSection) throw new Error('The Rust core does not hold this database.');
     if (source) await persistSource(database, playlistId, source.name, source.endpoint, source.fingerprint, source.channels, 'syncing');
-    return database.storeXtreamSection(section);
+    const stored = await database.storeXtreamSection(section);
+    await markSectionStored(database, playlistId, name);
+    return stored;
   });
 }
 
-export async function finishXtreamStagedImport(playlistId: string, error: string | null) {
+/**
+ * The first import's checkpoint: the sections already committed, written in the same transaction as the
+ * section itself. A killed import resumes after the last one instead of downloading Live again.
+ */
+async function markSectionStored(database: DB, playlistId: string, section: XtreamSection) {
+  await database.runAsync(
+    `INSERT INTO import_checkpoints (playlist_id, sections, attempts, updated_at) VALUES (?, ?, 0, ?)
+     ON CONFLICT(playlist_id) DO UPDATE SET sections = CASE WHEN instr(',' || sections || ',', ',' || excluded.sections || ',') > 0 THEN sections
+       WHEN sections = '' THEN excluded.sections ELSE sections || ',' || excluded.sections END, updated_at = excluded.updated_at`,
+    playlistId, section, new Date().toISOString(),
+  );
+}
+
+/** First imports a closed app or a failure left unfinished before `before` (an ISO time), oldest first. */
+export async function interruptedXtreamImports(before: string) {
+  const database = await getDatabase();
+  const rows = await database.getAllAsync<{ playlistId: string; endpoint: string | null; sections: string; attempts: number }>(
+    `SELECT c.playlist_id AS playlistId, p.endpoint, c.sections, c.attempts FROM import_checkpoints c
+     JOIN playlists p ON p.id = c.playlist_id WHERE p.source_kind = 'xtream' AND c.updated_at < ? ORDER BY c.updated_at, c.playlist_id`,
+    before,
+  );
+  return rows.map(row => ({ ...row, sections: row.sections.split(',').filter(Boolean) as XtreamSection[] }));
+}
+
+/** One more try of an unfinished import: counted first, so an import that kills the app is not retried forever. */
+export async function beginXtreamImportResume(playlistId: string) {
+  const database = await getDatabase();
+  await database.runAsync('UPDATE import_checkpoints SET attempts = attempts + 1, updated_at = ? WHERE playlist_id = ?', new Date().toISOString(), playlistId);
+  await database.runAsync(`UPDATE playlists SET sync_status = 'syncing', last_error = NULL WHERE id = ?`, playlistId);
+}
+
+/**
+ * The end of a staged import. Finished, its checkpoint goes; failed, the checkpoint stays so the next start
+ * resumes it, unless `abandon` (no credentials, too many tries): then a refresh is the way back.
+ */
+export async function finishXtreamStagedImport(playlistId: string, error: string | null, abandon = false) {
   const database = await getDatabase();
   await database.runAsync('UPDATE playlists SET sync_status = ?, last_error = ?, updated_at = ? WHERE id = ?', error ? 'error' : 'ready', error, new Date().toISOString(), playlistId);
+  if (!error || abandon) await database.runAsync('DELETE FROM import_checkpoints WHERE playlist_id = ?', playlistId);
 }

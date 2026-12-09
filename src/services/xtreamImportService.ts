@@ -151,6 +151,8 @@ async function refreshXtreamPlaylistNow(playlist: Playlist, onStep?: (step: Refr
     onStep?.({ stage: 'saving' });
     const savingAt = Date.now();
     const result = await catalog.save(episodeCatalogs);
+    // A whole catalog is now saved: an unfinished first import has nothing left to resume.
+    await database.runAsync('DELETE FROM import_checkpoints WHERE playlist_id = ?', playlist.id);
     const changes = sumXtreamSyncReport(result);
     perfMark('refresh-saved', savingAt, { added: changes.added, modified: changes.modified, removed: changes.removed, unchanged: changes.unchanged });
     perfMark('refresh-done', startedAt);

@@ -63,7 +63,7 @@ describe('xtreamSectionDownload.android', () => {
     expect(reader!.args.slice(0, 3)).toEqual(['live', 'playlist2_a', '[{"category_id":"1","category_name":"FR| SPORTS"}]']);
     expect(new TextDecoder().decode(new Uint8Array(reader!.bytes))).toBe(list);
     expect(await section.save({ name: 'Test', endpoint: 'http://127.0.0.1:8099', fingerprint: 'f' })).toBe(2);
-    expect(storeXtreamSectionFromCore).toHaveBeenCalledWith('playlist2_a', expect.anything(), { name: 'Test', endpoint: 'http://127.0.0.1:8099', fingerprint: 'f', channels: 2 });
+    expect(storeXtreamSectionFromCore).toHaveBeenCalledWith('playlist2_a', 'live', expect.anything(), { name: 'Test', endpoint: 'http://127.0.0.1:8099', fingerprint: 'f', channels: 2 });
     expect(reader!.destroyed).toBe(true);
   });
 
