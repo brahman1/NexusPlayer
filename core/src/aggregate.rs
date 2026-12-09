@@ -1964,6 +1964,60 @@ fn persist(
 /// transaction per batch, sources restored, materialized series): `scripts/verify-core-xtream.cjs` compares
 /// its rows with those of the TypeScript pass. Returns the totals as JSON.
 #[doc(hidden)]
+/// NEXUS_FRAMES probe of `aggregate_database_file`: stage times and pages written per commit.
+struct Probe<'a> {
+    enabled: bool,
+    path: &'a str,
+    frames_total: i64,
+    commits: i64,
+    stage_totals: std::collections::BTreeMap<String, f64>,
+}
+
+impl Probe<'_> {
+    fn add(&mut self, name: &str, since: Instant) {
+        if self.enabled {
+            *self.stage_totals.entry(name.into()).or_insert(0.0) += since.elapsed().as_secs_f64() * 1000.0;
+        }
+    }
+
+    fn stages(&mut self, stages: &Object) {
+        if self.enabled {
+            for (name, value) in stages {
+                *self.stage_totals.entry(name.clone()).or_insert(0.0) += value.as_f64().unwrap_or_default();
+            }
+        }
+    }
+
+    /// Ends the transaction; with the probe, checkpoints and counts the pages it wrote.
+    fn commit(&mut self, connection: &Connection) -> Result<(), DatabaseError> {
+        let commit_at = Instant::now();
+        connection.execute_batch("UPDATE aggregation_bulk SET active=0 WHERE id=1; COMMIT").map_err(sql_error)?;
+        self.add("commit", commit_at);
+        if !self.enabled {
+            return Ok(());
+        }
+        if let Ok(out) = std::env::var("NEXUS_PAGES") {
+            use std::io::Write;
+            let wal = std::fs::read(format!("{}-wal", self.path)).unwrap_or_default();
+            let page_size = u32::from_be_bytes(wal.get(8..12).and_then(|b| b.try_into().ok()).unwrap_or([0, 0, 16, 0])) as usize;
+            let mut pages = Vec::new();
+            let mut at = 32;
+            while at + 24 + page_size <= wal.len() {
+                pages.push(u32::from_be_bytes(wal[at..at + 4].try_into().unwrap()).to_string());
+                at += 24 + page_size;
+            }
+            let mut file = std::fs::OpenOptions::new().create(true).append(true).open(out).unwrap();
+            writeln!(file, "{}", pages.join(" ")).unwrap();
+        }
+        let checkpoint_at = Instant::now();
+        let frames: i64 = connection.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| row.get(1)).map_err(sql_error)?;
+        self.add("probeCheckpoint", checkpoint_at);
+        self.frames_total += frames;
+        self.commits += 1;
+        Ok(())
+    }
+}
+
 pub fn aggregate_database_file(path: &str, options: &str) -> Result<String, DatabaseError> {
     let connection = Connection::open(path).map_err(sql_error)?;
     // The app's batch writer connection (`WRITE_CONNECTION_PRAGMAS`).
@@ -1976,9 +2030,6 @@ pub fn aggregate_database_file(path: &str, options: &str) -> Result<String, Data
     if frames_probe {
         connection.execute_batch("PRAGMA wal_autocheckpoint = 0").map_err(sql_error)?;
     }
-    let mut frames_total = 0i64;
-    let mut commits = 0i64;
-    let mut stage_totals: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
     let mut pass = Pass::parse(options)?;
     let parsed: Object = serde_json::from_str(options).map_err(input_error)?;
     let epoch = parsed.get("epoch").and_then(Value::as_f64).unwrap_or(0.0);
@@ -2007,13 +2058,17 @@ pub fn aggregate_database_file(path: &str, options: &str) -> Result<String, Data
     let mut cursor = String::new();
     let mut totals: Map<String, Value> = Map::new();
     let count = |result: &Object, name: &str| result.get(name).and_then(Value::as_u64).unwrap_or_default();
+    // As the app does (`AGGREGATION_TRANSACTION_MS`): several pages per transaction. NEXUS_GROUP=n writes n
+    // pages per transaction, 1 by default; the pass gives the same rows whatever the grouping.
+    let group = std::env::var("NEXUS_GROUP").ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(1).max(1);
+    let mut open = false;
+    let mut pages_in_transaction = 0usize;
+    let mut probe = Probe { enabled: frames_probe, path, frames_total: 0, commits: 0, stage_totals: std::collections::BTreeMap::new() };
     loop {
-        // As the app does: the page is read outside the transaction, which a page left unchanged skips.
+        // As the app does: the first page of a transaction is read outside it, which a page left unchanged skips.
         let prepare_at = Instant::now();
         let prepared: Object = serde_json::from_str(&prepare_batch(&connection, &mut pass, &cursor)?).map_err(input_error)?;
-        if frames_probe {
-            *stage_totals.entry("prepareWall".into()).or_insert(0.0) += prepare_at.elapsed().as_secs_f64() * 1000.0;
-        }
+        probe.add("prepareWall", prepare_at);
         if count(&prepared, "rows") == 0 {
             break;
         }
@@ -2023,12 +2078,13 @@ pub fn aggregate_database_file(path: &str, options: &str) -> Result<String, Data
             cursor = prepared.get("lastPageKey").and_then(Value::as_str).unwrap_or_default().to_string();
             continue;
         }
-        connection.execute_batch("BEGIN IMMEDIATE; UPDATE aggregation_bulk SET active=1 WHERE id=1").map_err(sql_error)?;
+        if !open {
+            connection.execute_batch("BEGIN IMMEDIATE; UPDATE aggregation_bulk SET active=1 WHERE id=1").map_err(sql_error)?;
+            open = true;
+        }
         let batch_at = Instant::now();
         let result = aggregate_batch(&connection, &mut pass, &cursor, epoch);
-        if frames_probe {
-            *stage_totals.entry("batchWall".into()).or_insert(0.0) += batch_at.elapsed().as_secs_f64() * 1000.0;
-        }
+        probe.add("batchWall", batch_at);
         let result: Object = match result {
             Ok(json) => serde_json::from_str(&json).map_err(input_error)?,
             Err(error) => {
@@ -2037,27 +2093,20 @@ pub fn aggregate_database_file(path: &str, options: &str) -> Result<String, Data
             }
         };
         if result.get("rows").and_then(Value::as_u64).unwrap_or_default() == 0 {
-            connection.execute_batch("UPDATE aggregation_bulk SET active=0 WHERE id=1; COMMIT").map_err(sql_error)?;
             break;
         }
         let ids: Vec<Sql> = result.get("sourceIds").and_then(Value::as_array).into_iter().flatten().map(|id| bind(Some(id))).collect();
         if pass.any_unavailable && !ids.is_empty() {
             execute_uncached(&connection, &format!("UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN({})", placeholders(ids.len())), &ids)?;
         }
-        let commit_at = Instant::now();
-        connection.execute_batch("UPDATE aggregation_bulk SET active=0 WHERE id=1; COMMIT").map_err(sql_error)?;
-        if frames_probe {
-            *stage_totals.entry("commit".into()).or_insert(0.0) += commit_at.elapsed().as_secs_f64() * 1000.0;
-            for stages in [prepared.get("stages"), result.get("stages")].into_iter().flatten().filter_map(Value::as_object) {
-                for (name, value) in stages {
-                    *stage_totals.entry(name.clone()).or_insert(0.0) += value.as_f64().unwrap_or_default();
-                }
-            }
-            let checkpoint_at = Instant::now();
-            let frames: i64 = connection.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| row.get(1)).map_err(sql_error)?;
-            *stage_totals.entry("probeCheckpoint".into()).or_insert(0.0) += checkpoint_at.elapsed().as_secs_f64() * 1000.0;
-            frames_total += frames;
-            commits += 1;
+        for stages in [prepared.get("stages"), result.get("stages")].into_iter().flatten().filter_map(Value::as_object) {
+            probe.stages(stages);
+        }
+        pages_in_transaction += 1;
+        if pages_in_transaction == group {
+            probe.commit(&connection)?;
+            open = false;
+            pages_in_transaction = 0;
         }
         for name in ["processed", "unchanged", "created", "merged", "proposed", "unresolved"] {
             let total = totals.get(name).and_then(Value::as_u64).unwrap_or_default() + count(&result, name);
@@ -2065,6 +2114,10 @@ pub fn aggregate_database_file(path: &str, options: &str) -> Result<String, Data
         }
         cursor = result.get("lastPageKey").and_then(Value::as_str).unwrap_or_default().to_string();
     }
+    if open {
+        probe.commit(&connection)?;
+    }
+    let Probe { frames_total, commits, mut stage_totals, .. } = probe;
     let final_at = Instant::now();
     if first_pass {
         for (name, columns) in PRESENTATION_INDEXES {

@@ -3,10 +3,16 @@ import type { SQLiteDatabase } from './sqliteTypes';
 // One writer for the application, including short UI updates. An exclusive
 // SQLite connection alone does not serialize it with other connections.
 let writer: Promise<unknown> = Promise.resolve();
+let waiting = 0;
 export function enqueueDatabaseWrite<T>(task: () => Promise<T>): Promise<T> {
-  const result = writer.then(task);
+  waiting++;
+  const result = writer.then(() => { waiting--; return task(); });
   writer = result.catch(() => undefined);
   return result;
+}
+/** Writes queued behind the one running: a long job (the catalog's classification) ends its transaction early for them. */
+export function waitingDatabaseWrites() {
+  return waiting;
 }
 
 // Settings of every write connection. Each connection starts with SQLite's defaults: foreign keys off,

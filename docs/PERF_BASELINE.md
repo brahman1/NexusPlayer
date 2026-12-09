@@ -832,3 +832,29 @@ Une première mesure s'est arrêtée au téléchargement des films (aucune erreu
 Sur l'émulateur, le gain se limite à 5 s : la validation d'une transaction y coûte surtout sa synchronisation sur disque, pas le nombre de pages. Le gain principal est la place : 558 Mo de moins (−31 %), utile pour le critère de base de 600 Mo ou moins. Une troisième mesure, faite pendant que la machine compilait, a donné 229 s ; elle est écartée.
 
 Le téléchargement des films s'est figé une deuxième fois, sans erreur : le faux serveur a reçu la demande, l'app n'a plus rien reçu ni écrit pendant 20 min. L'import n'a pas de délai d'abandon sur une réponse qui n'avance plus. À traiter avec l'import, hors R3.
+
+### Plusieurs pages par transaction (2026-12-09)
+
+**Ce que fait le disque.** Relevé de `/proc/vmstat` sur l'émulateur (2 Go de RAM, 660 Mo libres) pendant le classement : environ 32 Mo/s écrits, 5,8 Go au compteur du noyau en 182 s, contre 0,6 Go lus. Ce compteur compte sans doute deux fois chaque écriture (couche chiffrée et disque) ; cela concorde avec les 3,0 Go calculés sur PC : 1,9 Go pour le journal et 1,1 Go pour sa recopie dans la base. Le classement est donc limité par le volume écrit. La base ne tient pas en mémoire, comme sur un vrai boîtier.
+
+**Simulation sur PC** (pages de chaque transaction relevées dans le journal, vraie source) :
+
+| Volume écrit par le classement | Total |
+|---|---|
+| Aujourd'hui : 1 page de 1 024 sources par transaction, journal recopié tous les 32 Mo | 2 976 Mo |
+| Journal recopié tous les 256 Mo | 2 512 Mo |
+| 2 pages par transaction | 2 391 Mo |
+| 4 pages par transaction | 1 930 Mo |
+
+Les index rangés par identifiant aléatoire (sources par titre, titres par nom, genres) sont touchés à nouveau par chaque page. Une transaction plus longue écrit chacune de leurs pages une seule fois.
+
+**Changement.** Avec le cœur, une transaction enchaîne les pages suivantes tant qu'elle a duré moins de 1,5 s (8 pages au plus) et qu'aucune autre écriture n'attend dans la file (`waitingDatabaseWrites`). Les pages suivantes sont lues dans la transaction, après la page écrite avant elles, comme le ferait la transaction suivante. Le résultat ne change pas : `npm run verify:core-xtream` fait écrire 3 pages par transaction au cœur, contre 1 au TypeScript, et trouve les mêmes lignes dans toutes les tables, au premier classement comme à l'actualisation. Sur PC : 282 600 pages écrites au lieu de 399 200 (−29 %).
+
+| Premier import, vraie source (émulateur, médiane de 2) | 1 page par transaction | Regroupé, sans céder | Regroupé, cède aux autres écritures |
+|---|---|---|---|
+| Validation des transactions | 38,0 s | 28,7 s | 33,5 s |
+| **Classement complet** | **183,0 s** | **150,2 s** | **159,9 s** (153,6 et 166,2) |
+| Guide, importé en même temps | 89,6 à 93 s | 193,7 s | 124,9 s |
+| Fin de l'index de recherche, depuis le début de l'import | 302 s | 278 s | 266 s |
+
+Sans céder la place, chacune des 75 transactions du guide attendait jusqu'à 1,5 s : le guide doublait de durée. En cédant, il prend encore 35 s de plus qu'avant, mais l'import entier se termine 36 s plus tôt. Les mesures regroupées incluent la correction de l'import Xtream figé (fb0f0d5), qui ne touche pas au classement.

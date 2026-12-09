@@ -1,4 +1,4 @@
-import { coordinateDatabaseWrites, WRITE_CONNECTION_PRAGMAS } from '../storage/databaseWrites';
+import { coordinateDatabaseWrites, enqueueDatabaseWrite, waitingDatabaseWrites, WRITE_CONNECTION_PRAGMAS } from '../storage/databaseWrites';
 
 it('queues UI writes behind a transaction while allowing reads and transaction-local writes',async()=>{
   const events:string[]=[];
@@ -95,4 +95,18 @@ it('tries a single write again when it meets « database is locked », and gives
   const stuck = jest.fn().mockRejectedValue(locked);
   await expect(coordinateDatabaseWrites({ runAsync: stuck } as never).runAsync('INSERT')).rejects.toBe(locked);
   expect(stuck).toHaveBeenCalledTimes(4);
+});
+
+it('counts the writes waiting behind the one running', async () => {
+  let finish!: () => void;
+  const running = enqueueDatabaseWrite(() => new Promise<void>(resolve => { finish = resolve; }));
+  await Promise.resolve();
+  expect(waitingDatabaseWrites()).toBe(0);
+  const queued = [enqueueDatabaseWrite(async () => 1), enqueueDatabaseWrite(async () => { throw new Error('refused'); })];
+  expect(waitingDatabaseWrites()).toBe(2);
+  finish();
+  await running;
+  await expect(queued[0]).resolves.toBe(1);
+  await expect(queued[1]).rejects.toThrow('refused');
+  expect(waitingDatabaseWrites()).toBe(0);
 });

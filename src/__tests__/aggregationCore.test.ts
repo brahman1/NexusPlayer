@@ -1,5 +1,6 @@
 import { migrate, openSqlite, sqliteConnection } from '../testSupport/sqliteConnection';
 import { AggregationRepository } from '../repositories/AggregationRepository';
+import { enqueueDatabaseWrite } from '../storage/databaseWrites';
 
 // The pass the Rust core runs on Android (`core/src/aggregate.rs`): here a fake whose pages are given,
 // to check what the repository keeps around it (transactions, clocks, cursor, metrics).
@@ -30,7 +31,8 @@ function setup(pages: Record<string, string>, written: Record<string, string>, o
     return written[cursor]!;
   } };
   mockWriter = {
-    transaction: (task: (database: unknown) => Promise<void>) => { calls.push('transaction'); return connection.withTransactionAsync(() => task(tx)); },
+    // As `openBatchWriter`: through the application's single writer queue.
+    transaction: (task: (database: unknown) => Promise<void>) => enqueueDatabaseWrite(() => { calls.push('transaction'); return connection.withTransactionAsync(() => task(tx)); }),
     close: async () => undefined,
     aggregation: {
       start: async (json: string) => { options = JSON.parse(json) as Record<string, unknown>; },
@@ -63,6 +65,58 @@ describe('the classification pass of the core', () => {
     expect(clocks()).toEqual({ presentation: atWrite().presentation + 1, live: atWrite().live });
     expect(db.prepare('SELECT status,cursor FROM aggregation_jobs WHERE id=1').get()).toEqual({ status: 'ready', cursor: '' });
     expect(db.prepare('SELECT active FROM aggregation_bulk WHERE id=1').get()).toEqual({ active: 0 });
+    db.close();
+  });
+
+  it('goes on with the following pages in the same transaction while it has time', async () => {
+    const { db, calls, rebuild } = setup({
+      '': batch({ rows: 1, lastPageKey: '1:a' }),
+      '1:a': batch({ rows: 1, lastPageKey: '1:b', skipped: true, unchanged: 1 }),
+      '1:b': batch({ rows: 1, lastPageKey: '1:c' }),
+      '1:c': batch({ rows: 0 }),
+    }, {
+      '': batch({ rows: 1, lastPageKey: '1:a', processed: 1, created: 1 }),
+      '1:b': batch({ rows: 1, lastPageKey: '1:c', processed: 1, merged: 1 }),
+    });
+    const metrics = await rebuild();
+    // The following pages are read inside the transaction, after the page before them is written.
+    expect(calls).toEqual(['prepare ', 'transaction', 'write ', 'prepare 1:a', 'prepare 1:b', 'write 1:b', 'prepare 1:c']);
+    expect(metrics).toMatchObject({ processed: 2, unchanged: 1, created: 1, merged: 1, complete: true });
+    expect(db.prepare('SELECT status FROM aggregation_jobs WHERE id=1').get()).toEqual({ status: 'ready' });
+    db.close();
+  });
+
+  it('commits once its time is spent, and reads the next page outside the transaction', async () => {
+    let now = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    // Each page takes two seconds to write: past the budget after the first.
+    const { db, calls, rebuild } = setup({
+      '': batch({ rows: 1, lastPageKey: '1:a' }),
+      '1:a': batch({ rows: 1, lastPageKey: '1:b' }),
+      '1:b': batch({ rows: 0 }),
+    }, {
+      '': batch({ rows: 1, lastPageKey: '1:a', processed: 1 }),
+      '1:a': batch({ rows: 1, lastPageKey: '1:b', processed: 1 }),
+    }, () => { now += 2000; });
+    await expect(rebuild()).resolves.toMatchObject({ processed: 2 });
+    expect(calls).toEqual(['prepare ', 'transaction', 'write ', 'prepare 1:a', 'transaction', 'write 1:a', 'prepare 1:b']);
+    jest.restoreAllMocks();
+    db.close();
+  });
+
+  it('ends its transaction after the page being written when another write waits', async () => {
+    let other: Promise<void> | null = null;
+    const { db, calls, rebuild } = setup({
+      '': batch({ rows: 1, lastPageKey: '1:a' }),
+      '1:a': batch({ rows: 1, lastPageKey: '1:b' }),
+      '1:b': batch({ rows: 0 }),
+    }, {
+      '': batch({ rows: 1, lastPageKey: '1:a', processed: 1 }),
+      '1:a': batch({ rows: 1, lastPageKey: '1:b', processed: 1 }),
+    }, () => { other ??= enqueueDatabaseWrite(async () => { calls.push('other write'); }); });
+    await expect(rebuild()).resolves.toMatchObject({ processed: 2 });
+    await other;
+    expect(calls).toEqual(['prepare ', 'transaction', 'write ', 'other write', 'prepare 1:a', 'transaction', 'write 1:a', 'prepare 1:b']);
     db.close();
   });
 

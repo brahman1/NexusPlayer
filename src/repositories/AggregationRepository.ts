@@ -1,4 +1,5 @@
 import { getDatabase, openBatchWriter } from '../storage/database';
+import { waitingDatabaseWrites } from '../storage/databaseWrites';
 import { contentHash } from '../utils/ids';
 import { normalizeOffThread } from '../aggregation/worker';
 import { aggregationRules } from '../aggregation/rules';
@@ -75,6 +76,14 @@ let lastProgressAt=0;
 // commit writes every index page its rows touched (2,600 pages for 512 titles of a first import, 3,800 for
 // 1,024): larger batches touch the same pages for more rows.
 const AGGREGATION_BATCH = 1024;
+/**
+ * With the core, a transaction goes on with the following pages while it has run less than this long (at
+ * most AGGREGATION_TRANSACTION_PAGES pages) and no other write waits. Each commit writes every page it
+ * touched once: the hash-keyed indexes (sources by identity, titles, genres) are touched again by every
+ * page, so three pages a transaction write 29 % fewer pages than one (vraie source, PC).
+ */
+const AGGREGATION_TRANSACTION_MS = 1500;
+const AGGREGATION_TRANSACTION_PAGES = 8;
 /**
  * A pass expected to bring at least this many new titles, and at least a quarter as many as already indexed,
  * leaves the word index to one rebuild at its end instead of updating it batch by batch: on a
@@ -891,41 +900,64 @@ export class AggregationRepository {
           metrics.stages.yield = (metrics.stages.yield ?? 0) + Date.now() - skippedAt;
           continue;
         }
-        let written: CoreBatch | null = null;
+        const written: CoreBatch[] = [];
+        let finished = false, pageCursor = cursor;
         const indexAt = Date.now();
         let bodyAt = 0, bodyDone = 0;
         await writer.transaction(async tx => {
+          written.length = 0; finished = false; pageCursor = cursor;
           bodyAt = Date.now();
           if (await revision(tx) !== batchRevision) {
             await tx.runAsync("UPDATE aggregation_jobs SET cursor='',status='pending' WHERE id=1");
             throw new Error('Catalog changed during aggregation');
           }
-          // Presentation triggers are muted for this transaction; the clock moves once at the end.
+          // Presentation triggers are muted for this transaction; the clocks move once at the end.
           await tx.runAsync('UPDATE aggregation_bulk SET active=1 WHERE id=1');
-          const batch = JSON.parse(await tx.aggregateBatch!(cursor, preferredCopies)) as CoreBatch;
-          const termsAt = Date.now();
-          if (searchDeferral) await markSearchIndexStale(tx, searchDeferral === 'readable');
-          else await refreshSearchTerms(tx, new Set(batch.searchIds));
-          metrics.stages.searchTerms = (metrics.stages.searchTerms ?? 0) + Date.now() - termsAt;
+          const preferences = liveCatalogPreferences.revision();
+          let page: CoreBatch = prepared, restoredAny = false, channelsChanged = false;
+          for (;;) {
+            if (page.skipped) {
+              metrics.unchanged += page.unchanged;
+              if (searchDeferral && !searchMarked) { await markSearchIndexStale(tx, searchDeferral === 'readable'); searchMarked = true; }
+            } else {
+              const batch = JSON.parse(await tx.aggregateBatch!(pageCursor, preferredCopies)) as CoreBatch;
+              const termsAt = Date.now();
+              if (searchDeferral) await markSearchIndexStale(tx, searchDeferral === 'readable');
+              else await refreshSearchTerms(tx, new Set(batch.searchIds));
+              metrics.stages.searchTerms = (metrics.stages.searchTerms ?? 0) + Date.now() - termsAt;
+              const restored = anyUnavailable && batch.sourceIds.length ? await tx.runAsync(`UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN(${batch.sourceIds.map(() => '?').join(',')})`, ...batch.sourceIds) : { changes: 0 };
+              restoredAny ||= restored.changes > 0;
+              channelsChanged ||= batch.channelsChanged || (batch.channels && restored.changes > 0);
+              written.push(batch);
+            }
+            pageCursor = page.lastPageKey;
+            // Another write waiting (the guide's 75 transactions, a position to resume) goes first, as before.
+            if (written.length >= AGGREGATION_TRANSACTION_PAGES || Date.now() - bodyAt >= AGGREGATION_TRANSACTION_MS || waitingDatabaseWrites() > 0) break;
+            // Nothing else writes during this transaction; only the viewer's live preferences can move.
+            if (liveCatalogPreferences.revision() !== preferences) break;
+            // Read inside the transaction, after the page just written, as the next transaction would.
+            const following = JSON.parse(await core.prepare(pageCursor)) as CoreBatch;
+            for (const [stage, duration] of Object.entries(following.stages)) metrics.stages[stage] = (metrics.stages[stage] ?? 0) + duration;
+            if (!following.rows) { finished = true; break; }
+            page = following;
+          }
           const closeAt = Date.now();
-          const restored = anyUnavailable && batch.sourceIds.length ? await tx.runAsync(`UPDATE aggregation_sources SET available=1 WHERE available=0 AND id IN(${batch.sourceIds.map(() => '?').join(',')})`, ...batch.sourceIds) : { changes: 0 };
           await tx.runAsync('UPDATE aggregation_bulk SET active=0 WHERE id=1');
-          if (batch.processed > 0 || restored.changes > 0) await tx.runAsync('UPDATE aggregation_presentation_clock SET value=value+1');
-          if (batch.channelsChanged || (batch.channels && restored.changes > 0)) await tx.runAsync('UPDATE live_presentation_clock SET value=value+1 WHERE id=1');
-          await tx.runAsync('UPDATE aggregation_jobs SET cursor=? WHERE id=1', batch.lastPageKey);
+          if (written.some(batch => batch.processed > 0) || restoredAny) await tx.runAsync('UPDATE aggregation_presentation_clock SET value=value+1');
+          if (channelsChanged) await tx.runAsync('UPDATE live_presentation_clock SET value=value+1 WHERE id=1');
+          await tx.runAsync('UPDATE aggregation_jobs SET cursor=? WHERE id=1', pageCursor);
           expectedRevision = await revision(tx);
           metrics.stages.batchClose = (metrics.stages.batchClose ?? 0) + Date.now() - closeAt;
-          written = batch;
           bodyDone = Date.now();
         });
         const indexed = Date.now();
-        const batch = written as CoreBatch | null;
-        if (!batch) throw new Error('Classification batch not written');
-        addCoreBatch(metrics, batch);
+        if (!written.length) throw new Error('Classification batch not written');
+        for (const batch of written) addCoreBatch(metrics, batch);
         metrics.stages.indexation = (metrics.stages.indexation ?? 0) + indexed - indexAt;
         metrics.stages.queue = (metrics.stages.queue ?? 0) + bodyAt - indexAt;
         metrics.stages.commit = (metrics.stages.commit ?? 0) + indexed - bodyDone;
-        cursor = batch.lastPageKey;
+        cursor = pageCursor;
+        if (finished) break;
         const yieldAt = Date.now();
         await pause();
         metrics.stages.yield = (metrics.stages.yield ?? 0) + Date.now() - yieldAt;

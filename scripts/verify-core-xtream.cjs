@@ -115,7 +115,10 @@ function load(file) {
     const startedAt = Date.now();
     const metrics = await rebuildInTypeScript.call(this);
     const typescriptMs = Date.now() - startedAt;
-    const rust = execFileSync('cargo', ['run', '--quiet', '--release', '--manifest-path', path.join(root, 'core/Cargo.toml'), '--example', 'aggregate_pass', '--', passSnapshot, passOptions], { encoding: 'utf8' }).trim();
+    // Three pages a transaction, as the app groups them (`AGGREGATION_TRANSACTION_MS`), while the TypeScript
+    // pass writes one: the rows must be the same.
+    const rust = execFileSync('cargo', ['run', '--quiet', '--release', '--manifest-path', path.join(root, 'core/Cargo.toml'), '--example', 'aggregate_pass', '--', passSnapshot, passOptions],
+      { encoding: 'utf8', env: { ...process.env, NEXUS_GROUP: process.env.NEXUS_GROUP ?? '3' } }).trim();
     console.log(`Classification pass ${++passes}: TypeScript ${metrics.processed} processed in ${typescriptMs} ms; Rust ${rust}`);
     if (!compareAggregation(passSnapshot)) aggregationFailed = true;
     return metrics;
