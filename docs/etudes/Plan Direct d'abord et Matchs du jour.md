@@ -63,6 +63,12 @@ Une partie du travail consiste donc à brancher et réordonner, pas à tout recr
    - Pour les films et séries, écrire par lots de quelques milliers de lignes, en rendant la main entre deux. L'import reprenable de `feature/db-lean` sert de reprise en cas de coupure.
    - Les chaînes gardent une seule transaction : elles sont petites et doivent apparaître d'un coup.
 
+**État (9 décembre 2026) :** points 1 à 3 faits.
+- Point 1 : fusion `95248ac`.
+- Point 2 : lecture hors du fil, `23b4af5`.
+- Point 3 : classement sans relance, `3825163`.
+- **Point 4 reporté.** L'écriture d'une section se fait déjà sur le fil du cœur, pas sur celui de l'interface, et le point de reprise de l'import est enregistré dans la même transaction que la section. Écrire par lots demanderait de rendre l'écriture rejouable (lignes déjà présentes après une coupure). On décidera après la campagne de mesures, si l'interface attend encore pendant l'écriture des films.
+
 **Critères d'acceptation :**
 - Sur le faux serveur à grande échelle, l'interface répond pendant le téléchargement des films (test manuel sur l'émulateur, sans chiffre).
 - Un test vérifie que le classement des chaînes ne repart pas à l'arrivée des films.
