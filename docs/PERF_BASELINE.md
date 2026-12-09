@@ -939,3 +939,24 @@ Rust n'est pas branché : guide, classement et index tournent en JavaScript.
 Retour du test : pendant le classement, les chaînes ne se lançaient pas et l'app répondait mal ; elle restait lente
 ensuite. Corrigé sans nouvelle mesure : le travail de fond attend le toucher et le démarrage du lecteur
 (`foregroundWork.ts`), et le chien de garde du direct ne prend plus un fil occupé pour une image figée.
+
+## Plan « Direct d'abord » : campagne finale (2026-12-09)
+
+Liste réelle retéléchargée le jour même (44 899 chaînes, 133 002 films, 28 787 séries), servie par `scripts/fake-xtream-server.cjs` à l'émulateur `NexusPlayer_TV_Bench` neuf (`pm clear`), APK release avec le cœur Rust. Durées comptées depuis « Continuer ». `measure-first-import.py` répond maintenant aux trois questions « Mon univers » et choisit « Charger maintenant » dès que les chaînes sont classées.
+
+| Étape (depuis « Continuer ») | Mesure 1 | Mesure 2 | Médiane |
+|---|---:|---:|---:|
+| Chaînes regardables (`live-ready`) | 7,8 s | 9,2 s | **8,5 s** |
+| Chaînes classées, recherche du Direct prête (`live-organized`) | 23,2 s | 26,6 s | **24,9 s** |
+| Films enregistrés (`movies-ready`) | 83,6 s | 93,2 s | 88,4 s |
+| Films et séries enregistrés (`media-ready`) | 99,0 s | 109,2 s | 104,1 s |
+| Guide TV | 127,3 s | 118,5 s | 122,9 s |
+| Classement complet | 225,6 s | 215,2 s | 220,4 s |
+| Recherche complète prête (`searchIndex`) | 251,5 s | 250,1 s | **250,8 s** |
+
+- Les films et séries ne partent qu'après la réponse à « C'est prêt » (vers 40 s, questions comprises). Lors d'un passage à la main, ils étaient enregistrés **45 s après le choix**, et la recherche complète était prête 2 min 31 après.
+- Avant le plan, le Direct n'était regardable qu'à 25 s environ et la recherche prête vers 239 s (moyenne de la mesure R4). Le Direct arrive donc trois fois plus tôt, pour une fin d'import inchangée.
+- **Recherche :** « sport » (5 lettres) donne 82 résultats en **0,9 s** (`perf:search:results`), catalogue complet classé.
+- **Lecteur :** première image en **1,9 s** depuis les Matchs du jour (`perf:live:first-frame`, flux local).
+- **Mémoire :** tas JavaScript de 216 à 248 Mo en fin d'import ; app au repos après l'import : 413 Mo (PSS), dont 45 Mo en swap.
+- **Non mesuré :** la taille de la base (l'APK release n'est pas débogable, et l'émulateur n'a pas d'accès root ; `npm run bench:gate` la contrôle à l'échelle 0,25) et la fluidité pendant le chargement des films, faute de compteur d'images dans le banc.

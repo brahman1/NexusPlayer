@@ -17,9 +17,12 @@ from datetime import datetime, timedelta
 ADB = os.path.expandvars(r'$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe') if os.name == 'nt' else 'adb'
 APP = 'com.nexusplayer.app'
 BENCH_URL = 'http://10.0.2.2:8099/get.php?username=bench&password=bench-local&type=m3u_plus'
-MARKS = ['live-ready', 'live-aggregation', 'movies-ready', 'catalog-ready', 'aggregation', 'searchIndex', 'guide']
+MARKS = ['live-ready', 'live-aggregation', 'live-organized', 'movies-ready', 'catalog-ready', 'media-ready', 'aggregation', 'searchIndex', 'guide']
 # Classified twice: Live alone while movies download, then the whole catalog once it is saved. The first pass is
 # reported as live-aggregation; aggregation and searchIndex are the passes that end after catalog-ready.
+# Since the « Direct d'abord » plan, Live is organized first (live-organized), then « C'est prêt » asks about films
+# and series, after the three « Mon univers » questions: the run skips those and answers with the option the TV
+# recommends (load now); films and series then end with media-ready.
 AFTER_CATALOG = {'aggregation', 'searchIndex'}
 # An M3U playlist: read as it downloads (m3u-read), then saved (m3u-ready), then classified once.
 M3U_URL = 'http://10.0.2.2:8099/bench.m3u'
@@ -48,6 +51,7 @@ def start_import(url):
 def read_marks(lines, m3u=False):
     """Seconds from the start of the import to the end of each mark, with the mark's own duration."""
     first, ready, marks = ('m3u-read', 'm3u-ready', M3U_MARKS) if m3u else ('account', 'catalog-ready', MARKS)
+    if not m3u and any('perf:import:media-ready' in line for line in lines): ready = 'media-ready'
     stamp = lambda line: datetime.strptime(f'{datetime.now().year}-{line[:18]}', '%Y-%m-%d %H:%M:%S.%f')
     start, found = None, {}
     for line in lines:
@@ -71,11 +75,15 @@ def run_once(timeout_min, m3u):
     adb('shell', 'pm', 'clear', APP)
     adb('logcat', '-c')
     start_import(M3U_URL if m3u else BENCH_URL)
-    deadline, lines = time.time() + timeout_min * 60, []
+    deadline, lines, answered = time.time() + timeout_min * 60, [], False
     while time.time() < deadline:
         time.sleep(15)
         lines = adb('logcat', '-d', '-v', 'time', 'ReactNativeJS:V', '*:S').stdout.decode('utf-8', 'ignore').splitlines()
         marks = read_marks(lines, m3u)
+        # The three « Mon univers » questions (Continue, Continue, Start watching), then « C'est prêt »: OK on the
+        # recommended answer (films and series now, on a TV). Each has the focus on that button.
+        if not m3u and not answered and 'live-organized' in marks:
+            keys(3, 'C', 3, 'C', 3, 'C', 4, 'C'); answered = True
         if 'searchIndex' in marks and ('guide' in marks or m3u):
             # Another pass may follow the one that just ended (series saved during it): read once more.
             time.sleep(45)

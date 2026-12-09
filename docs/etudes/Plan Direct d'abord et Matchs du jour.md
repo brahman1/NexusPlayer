@@ -240,6 +240,25 @@ L'essentiel existe déjà : regroupement par l'identifiant TMDB du fournisseur, 
 - **iPhone (TestFlight, avec ton accord pour le build)** : la même chose, plus la tâche de nuit.
 - **TV Samsung** : le chargement direct après le Direct.
 
+**État (9 décembre 2026) :** campagne faite sur l'émulateur TV, avec la liste réelle du jour. Chiffres dans `docs/PERF_BASELINE.md`.
+- **Médianes de 2 imports :**
+  - Direct regardable à **8,5 s** (environ 25 s avant le plan) ;
+  - chaînes classées et cherchables à **25 s** ;
+  - films et séries enregistrés 45 s après « Charger maintenant » ;
+  - recherche complète prête à **251 s**, autant qu'avant.
+  - Une recherche de 5 lettres répond en 0,9 s.
+- **Parcours à la télécommande :** première installation, trois questions, « C'est prêt », Matchs du jour, lecture d'un match en 1,9 s.
+- **Trois défauts trouvés à l'écran et corrigés :**
+  - « Charger maintenant » illisible une fois sélectionné ;
+  - flèche Retour invisible dans les boutons ronds ;
+  - événements terminés (« ENDED … 09 00 EST ») encore proposés en zappant depuis un match.
+- **Pas encore vérifié :**
+  - le changement de langue dans le lecteur à l'écran (le match ouvert n'avait qu'une version ; couvert par les tests) ;
+  - la fluidité pendant le chargement des films ;
+  - la taille de la base sur l'appareil ;
+  - l'iPhone, qui demande un build ;
+  - la TV Samsung.
+
 ## Les risques
 
 - Les motifs viennent d'une seule source. Il faut d'autres listes (autres fournisseurs) pour les valider, et l'app doit rester correcte quand ils ne reconnaissent rien.
