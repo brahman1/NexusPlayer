@@ -256,10 +256,11 @@ export function CatalogScreen({ kind, kindSwitch }: { kind: CatalogKind; kindSwi
       renderItem={({ item }) => <MediaPoster caption={!Platform.isTV} focusKey={`resume:${item.mediaId}`} imageUrl={item.imageUrl} badge={item.newEpisode ? tx('Nouvel épisode', 'New episode') : null} meta={item.subtitle ?? tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}
         onFocus={() => { if (focusTimer.current) clearTimeout(focusTimer.current); focusTimer.current = setTimeout(() => { featured.current = null; setFocused(resumeFeature(item)); }, 140); }}
         onPress={() => resume(item)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : 0} title={item.title} width={railWidth} />} />}
+    {/* What the provider added this week (this month when the week is thin) comes first: the reason to open the tab. */}
+    {highlight(addedTitle, overview?.added?.items, () => addedFilter(addedDays))}
     {!!overview?.recent.length && <ContentRail title={recentTitle} data={overview.recent} keyExtractor={(item) => item.id}
       footer={<SeeAllCard label={tx('Toutes les nouveautés', 'All new titles')} onPress={() => setBrowse({ title: recentTitle, filter: { recent: true } })} width={railWidth} />}
       renderItem={({ item }) => <Poster item={item} kind={kind} onFocus={(card) => follow(card, overview.recent)} width={railWidth} />} />}
-    {highlight(addedTitle, overview?.added?.items, () => addedFilter(addedDays))}
     {favorites.length > 0 && <ContentRail title={tx('Ma liste', 'My list')} data={favorites} keyExtractor={(item) => item.id}
       footer={favorites.length >= 18 ? <SeeAllCard label={tx('Toute ma liste', 'All my list')} onPress={() => setBrowse({ title: tx('Ma liste', 'My list'), filter: { favorites: true } })} width={railWidth} /> : null}
       renderItem={({ item }) => <Poster item={item} kind={kind} onFocus={(card) => follow(card, favorites)} width={railWidth} />} />}
