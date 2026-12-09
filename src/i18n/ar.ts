@@ -998,6 +998,14 @@ const ar: Record<string, string> = {
   "No movies in your list": "لا توجد أفلام في قائمتك",
   "No series in your list": "لا توجد مسلسلات في قائمتك",
   "“My list” on a title page adds it here.": "زر «قائمتي» في صفحة العنوان يضيفه هنا.",
+  "● Live": "● مباشر",
+  "Suggested": "مقترح",
+  "Current plan": "الخطة الحالية",
+  "Local mode": "الوضع المحلي",
+  "Ad-free": "بلا إعلانات",
+  "New source": "مصدر جديد",
+  "New series": "مسلسل جديد",
+  "My world · {0}/3": "عالمي · {0}/3",
 };
 
 export default ar;

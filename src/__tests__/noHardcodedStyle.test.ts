@@ -36,3 +36,14 @@ it('writes no colour outside the tokens', () => {
 it('writes no corner radius as a bare number', () => {
   expect(linesMatching(/borderRadius: \d/)).toEqual([]);
 });
+
+// No uppercase kickers: titles are in sentence case, set apart by size and weight, not by spaced capitals.
+it('spaces no capital letters out', () => {
+  expect(linesMatching(/letterSpacing: [1-9]/)).toEqual([]);
+  // The TV's on-screen keyboard shows its keys in capitals, like a remote's.
+  expect(linesMatching(/textTransform: 'uppercase'/).filter((line) => !line.includes('SearchScreen'))).toEqual([]);
+});
+
+it('writes no French label in capitals', () => {
+  expect(linesMatching(/tx\('[A-ZÀÂÉÈÊÎÔÛÇ][A-ZÀÂÉÈÊÎÔÛÇ’' ·]{3,}'/)).toEqual([]);
+});

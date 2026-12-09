@@ -237,7 +237,7 @@ export function AddPlaylistScreen() {
   return (
     <Screen>
       <ScrollView ref={scrollRef} contentContainerStyle={[styles.container, compact && styles.containerCompact]} keyboardShouldPersistTaps="handled">
-        <Text style={styles.eyebrow}>{tx('NOUVELLE SOURCE', 'NEW SOURCE')}</Text>
+        <Text style={styles.eyebrow}>{tx('Nouvelle source', 'New source')}</Text>
         <Text style={[styles.title, compact && styles.titleCompact]}>{connecting ? tx('Connexion de votre abonnement', 'Connecting your subscription') : mode === 'chooser' ? tx('Ajoutez votre abonnement', 'Add your subscription') : tx('Serveur, identifiant et mot de passe', 'Server, username and password')}</Text>
         <Text style={styles.subtitle}>{connecting ? tx('Les chaînes d’abord : vous pourrez regarder dès qu’elles sont prêtes. Les films et séries suivent en arrière-plan.', 'Channels first: you can watch as soon as they are ready. Movies and series follow in the background.') : mode === 'chooser'
           ? tx('Collez le lien ou le message reçu de votre fournisseur : l’application y trouve le serveur, l’identifiant et le mot de passe.', 'Paste the link or message from your provider: the app finds the server, username and password in it.')
@@ -330,7 +330,7 @@ const styles = StyleSheet.create({
   stepPending: { color: colors.textMuted },
   container: { padding: spacing.xl },
   containerCompact: { padding: 20, paddingBottom: 80 },
-  eyebrow: { color: colors.accentStrong, fontSize: textScale.meta, fontWeight: '700', letterSpacing: 2 },
+  eyebrow: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600' },
   title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700', letterSpacing: -1, marginTop: spacing.sm, maxWidth: 780 },
   titleCompact: { fontSize: textScale.pageTitle, lineHeight: 30 },
   subtitle: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 25, marginTop: spacing.md, maxWidth: 760 },

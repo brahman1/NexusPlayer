@@ -24,7 +24,7 @@ afterEach(() => initializeAppLanguage('fr'));
 it.each(['fr', 'en'] as const)('does not advertise non-existent purchases, cloud sync or ads in local mode (%s)', async (language) => {
   initializeAppLanguage(language);
   const view = await render(<AccountScreen />);
-  expect(view.getByText(language === 'fr' ? 'MODE LOCAL' : 'LOCAL MODE')).toBeTruthy();
+  expect(view.getByText(language === 'fr' ? 'Mode local' : 'Local mode')).toBeTruthy();
   expect(view.queryByText(/19[,.]99|34[,.]99|29[,.]99|AVEC PUB|WITH ADS|cloud incluse|Cloud sync included/)).toBeNull();
   await view.unmount();
 });
@@ -35,7 +35,7 @@ it('recovers from SecureStore rejection without an unhandled promise or exposing
   expect(view.queryByText(/https:|password=|secret/)).toBeNull();
   await fireEvent.press(view.getByLabelText('Réessayer'));
   expect(view.queryByLabelText('Réessayer')).toBeNull();
-  expect(view.getByText('MODE LOCAL')).toBeTruthy();
+  expect(view.getByText('Mode local')).toBeTruthy();
   await view.unmount();
 });
 
@@ -44,8 +44,8 @@ it('ignores an old load after a language change and cancels the focused request 
   jest.mocked(loadAccountSession).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
   const view = await render(<AccountScreen />);
   await act(async () => { setAppLanguage('en'); });
-  expect(view.getByText('LOCAL MODE')).toBeTruthy();
+  expect(view.getByText('Local mode')).toBeTruthy();
   await act(async () => { release(null); });
-  expect(view.getByText('LOCAL MODE')).toBeTruthy();
+  expect(view.getByText('Local mode')).toBeTruthy();
   await view.unmount();
 });

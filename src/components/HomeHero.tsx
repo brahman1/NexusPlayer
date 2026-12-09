@@ -59,7 +59,7 @@ export function HomeHero({ feature, autoFocus = false, bleed = 0, inset = bleed 
   const image = feature.imageUrl && !failed.has(feature.imageUrl) ? feature.imageUrl : null;
   const logo = !image && feature.logoUrl && !failed.has(feature.logoUrl) ? feature.logoUrl : null;
   const broken = (uri: string) => () => setFailed((set) => new Set(set).add(uri));
-  const badge = feature.live ? <Text style={[styles.live, compact && styles.liveCompact]}>{tx('● EN DIRECT', '● LIVE')}</Text> : null;
+  const badge = feature.live ? <Text style={[styles.live, compact && styles.liveCompact]}>{tx('● Direct', '● Live')}</Text> : null;
   const actions = <View style={styles.actions}>
     <ActionButton autoFocus={autoFocus} icon={feature.primary.icon} label={feature.primary.label} onPress={feature.primary.onPress} style={compact && styles.primaryCompact} />
     {feature.secondary && <ActionButton icon={feature.secondary.icon} label={feature.secondary.label} onPress={feature.secondary.onPress} variant="secondary" />}
@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
   // Tighter on TV: a two-line title with its time and what follows keeps its badge off the top edge.
   copy: { gap: Platform.isTV ? 7 : 10, maxWidth: Platform.isTV ? 520 : 600, paddingBottom: Platform.isTV ? spacing.sm : spacing.md, paddingRight: spacing.xl, paddingTop: spacing.lg },
   eyebrowRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
-  live: { backgroundColor: colors.live, borderRadius: radii.sm, color: colors.onAccent, fontSize: textScale.badge, fontWeight: '700', letterSpacing: 0.7, overflow: 'hidden', paddingHorizontal: 7, paddingVertical: 3 },
+  live: { color: colors.live, fontSize: textScale.label, fontWeight: '700' },
   liveCompact: { fontSize: textScale.badge },
   eyebrow: { color: colors.textMuted, flexShrink: 1, fontSize: textScale.label, fontWeight: '500' },
   title: { color: colors.text, fontSize: textScale.display, fontWeight: '700', letterSpacing: -0.8, lineHeight: Math.round(textScale.display * 1.08) },

@@ -162,7 +162,7 @@ const styles = StyleSheet.create({
   focused: { backgroundColor: colors.accentSurface, borderColor: colors.focus },
   buttonLabel: { color: colors.text, fontSize: textScale.label, fontWeight: '800' },
   panel: { backgroundColor: overlays.scrim, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, bottom: 190, maxHeight: '58%', padding: spacing.md, position: 'absolute', right: spacing.xxl, width: 460 },
-  panelTitle: { color: colors.textMuted, fontSize: textScale.meta, fontWeight: '800', marginBottom: spacing.sm, paddingHorizontal: spacing.sm, textTransform: 'uppercase' },
+  panelTitle: { color: colors.textMuted, fontSize: textScale.meta, fontWeight: '800', marginBottom: spacing.sm, paddingHorizontal: spacing.sm },
   panelList: { gap: spacing.xs },
   option: { alignItems: 'center', borderColor: 'transparent', borderRadius: radii.sm, borderWidth: 2, flexDirection: 'row', gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.sm },
   optionLabel: { color: colors.text, flex: 1, fontSize: textScale.label, fontWeight: '600' },

@@ -21,7 +21,7 @@ export function MatchCard({ match, width, now, onPress, onFocus }: { match: Spor
   const { language, tx } = useI18n();
   const [failedLogo, setFailedLogo] = useState<string | null>(null);
   const logo = match.station.logoUrl && match.station.logoUrl !== failedLogo ? match.station.logoUrl : null;
-  const when = match.live ? tx('EN DIRECT', 'LIVE') : airingLabel(match.startsAt, match.endsAt, now, language);
+  const when = match.live ? tx('● Direct', '● Live') : airingLabel(match.startsAt, match.endsAt, now, language);
   const progress = match.live && match.endsAt ? airedShare({ startsAt: new Date(match.startsAt).toISOString(), endsAt: new Date(match.endsAt).toISOString() }, now) : null;
   return <FocusableCard accessibilityLabel={[match.title, match.live ? tx('en direct', 'live') : when, match.detail].filter(Boolean).join(', ')} accessibilityRole="button"
     focusKey={`match:${match.key}`} onFocus={onFocus} onPress={onPress} style={[styles.card, { width }]}>
@@ -43,8 +43,9 @@ const styles = StyleSheet.create({
   art: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderTopLeftRadius: radii.md, borderTopRightRadius: radii.md, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: spacing.lg },
   logo: { height: '58%', width: '70%' },
   channel: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600', textAlign: 'center' },
-  badge: { borderRadius: radii.sm, fontSize: textScale.badge, fontWeight: '700', left: spacing.sm, letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: spacing.sm },
-  live: { backgroundColor: colors.live, color: colors.onAccent },
+  badge: { borderRadius: radii.sm, fontSize: textScale.badge, fontWeight: '700', left: spacing.sm, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: spacing.sm },
+  // Live in red letters on the dark badge, never a red block.
+  live: { backgroundColor: colors.background, color: colors.live },
   later: { backgroundColor: colors.background, color: colors.text },
   body: { gap: 6, padding: spacing.md, paddingTop: 12 },
   title: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600', minHeight: Math.round(textScale.cardTitle * 2.6) },

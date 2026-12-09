@@ -311,7 +311,7 @@ export function HomeScreen() {
   const firstWithArt = featuredMovies.find((item) => item.posterUrl || item.backdropUrl);
   const initial: HomeFeature | null = featuredTile ? liveFeature(featuredTile)
     : continueWatching[0] ? resumeFeature(continueWatching[0])
-    : firstWithArt ? mediaFeature('movie', firstWithArt, tx('À L’AFFICHE', 'NOW SHOWING'))
+    : firstWithArt ? mediaFeature('movie', firstWithArt, tx('À l’affiche', 'Now showing'))
     : rows.onNow[0] ? liveFeature(rows.onNow[0]) : null;
   const hero = focused ?? initial;
   const showSuggestions = hasPersonalization || learnedSuggestions;

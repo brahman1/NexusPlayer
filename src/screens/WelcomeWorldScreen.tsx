@@ -88,7 +88,7 @@ export function WelcomeWorldScreen() {
   const importing = describeImportActivity(activity, language, tx) ?? (organizing ? tx('Films et séries en cours de classement…', 'Sorting movies and series…') : null);
   return <Screen>
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.eyebrow}>{tx(`MON UNIVERS · ${step + 1}/3`, `MY WORLD · ${step + 1}/3`)}</Text>
+      <Text style={styles.eyebrow}>{tx(`Mon univers · ${step + 1}/3`, `My world · ${step + 1}/3`)}</Text>
       <Text style={styles.title}>{page.title}</Text>
       <Text style={styles.subtitle}>{tx('Vos choix passent en premier dans l’application. Le reste du catalogue reste accessible, et tout se change plus tard dans Réglages.', 'Your choices come first in the app. The rest of the catalog stays available, and everything can be changed later in Settings.')}</Text>
       <View style={styles.chips}>{page.chips.map((chip) => <FilterChip key={chip.key} active={chip.active} label={chip.label} onPress={chip.onPress} />)}</View>
@@ -104,7 +104,7 @@ export function WelcomeWorldScreen() {
 
 const styles = StyleSheet.create({
   container: { alignSelf: 'center', gap: spacing.md, maxWidth: 1100, padding: spacing.xl, width: '100%' },
-  eyebrow: { color: colors.accentStrong, fontSize: textScale.meta, fontWeight: '700', letterSpacing: 2 },
+  eyebrow: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600' },
   title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700', letterSpacing: -0.5 },
   subtitle: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 25, maxWidth: 820 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },

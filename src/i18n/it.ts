@@ -998,6 +998,14 @@ const italian: Record<string, string> = {
   "No movies in your list": "Nessun film nella tua lista",
   "No series in your list": "Nessuna serie nella tua lista",
   "“My list” on a title page adds it here.": "«La mia lista» in una scheda lo aggiunge qui.",
+  "● Live": "● Diretta",
+  "Suggested": "Suggerito",
+  "Current plan": "Piano attuale",
+  "Local mode": "Modalità locale",
+  "Ad-free": "Senza pubblicità",
+  "New source": "Nuova sorgente",
+  "New series": "Nuova serie",
+  "My world · {0}/3": "Il mio mondo · {0}/3",
 };
 
 export default italian;

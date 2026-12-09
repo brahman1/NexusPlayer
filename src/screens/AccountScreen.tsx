@@ -101,15 +101,15 @@ export function AccountScreen() {
   const planName = (id: SubscriptionPlanId) => id === 'free' ? tx('Gratuit', 'Free') : id === 'premium' ? 'Premium' : id === 'family' ? 'Family' : tx('Local à vie', 'Local lifetime');
 
   return <Screen navigation><ScrollView contentContainerStyle={styles.container}>
-    <PageHeader eyebrow={tx('COMPTE NEXUS', 'NEXUS ACCOUNT')} title={tx('Compte et abonnement', 'Account & subscription')} subtitle={tx('Vos droits et vos appareils, sans adresse MAC.', 'Your access and devices, without a MAC address.')} />
+    <PageHeader title={tx('Compte et abonnement', 'Account & subscription')} subtitle={tx('Vos droits et vos appareils, sans adresse MAC.', 'Your access and devices, without a MAC address.')} />
     {loading ? <LoadingSkeleton rows={4} /> : <>
       {!configured && <StatusBanner kind="warning" title={tx('Service de compte non configuré', 'Account service not configured')} detail={tx('Le mode gratuit local reste actif. Les connexions et achats seront activés après configuration sécurisée du serveur.', 'Local free mode remains active. Sign-in and purchases will be enabled after secure server configuration.')} />}
       {error && <StatusBanner kind="error" title={tx('Synchronisation impossible', 'Unable to sync')} detail={error} />}
       {error && <ActionButton icon="refresh" label={tx('Réessayer', 'Retry')} onPress={() => void load()} />}
       <Panel style={styles.currentPlan}>
         <View style={styles.planIcon}><Ionicons color={colors.accent} name="diamond-outline" size={28} /></View>
-        <View style={styles.planCopy}><Text style={styles.kicker}>{tx('FORFAIT ACTUEL', 'CURRENT PLAN')}</Text><Text style={styles.currentPlanName}>{planName(plan.id)}</Text><Text style={styles.detail}>{tx(`${plan.maxDevices} appareil(s) · ${plan.maxConcurrentStreams} lecture(s) simultanée(s)`, `${plan.maxDevices} device(s) · ${plan.maxConcurrentStreams} concurrent playback session(s)`)}</Text></View>
-        <Text style={styles.badge}>{!configured ? tx('MODE LOCAL', 'LOCAL MODE') : plan.ads ? tx('GRATUIT', 'FREE') : tx('SANS PUB', 'AD-FREE')}</Text>
+        <View style={styles.planCopy}><Text style={styles.kicker}>{tx('Forfait actuel', 'Current plan')}</Text><Text style={styles.currentPlanName}>{planName(plan.id)}</Text><Text style={styles.detail}>{tx(`${plan.maxDevices} appareil(s) · ${plan.maxConcurrentStreams} lecture(s) simultanée(s)`, `${plan.maxDevices} device(s) · ${plan.maxConcurrentStreams} concurrent playback session(s)`)}</Text></View>
+        <Text style={styles.badge}>{!configured ? tx('Mode local', 'Local mode') : plan.ads ? tx('Gratuit', 'Free') : tx('Sans pub', 'Ad-free')}</Text>
       </Panel>
 
       {configured && <StatusBanner kind="warning" title={tx('Achats indisponibles', 'Purchases unavailable')} detail={tx('Aucun achat n’est proposé tant que les offres des boutiques et leur validation serveur ne sont pas activées.', 'No purchases are offered until store offerings and server validation are enabled.')} />}
@@ -126,9 +126,9 @@ const styles = StyleSheet.create({
   container: { gap: spacing.xl, padding: spacing.xl, paddingBottom: 112 },
   currentPlan: { alignItems: 'center', borderColor: colors.accentDeep, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   planIcon: { alignItems: 'center', backgroundColor: colors.accentSurface, borderRadius: radii.md, height: 56, justifyContent: 'center', width: 56 },
-  planCopy: { flex: 1, minWidth: 0 }, kicker: { color: colors.accent, fontSize: textScale.meta, fontWeight: '700', letterSpacing: 1.5 },
+  planCopy: { flex: 1, minWidth: 0 }, kicker: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600' },
   currentPlanName: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700', marginTop: spacing.xs }, badge: { color: colors.text, backgroundColor: colors.accentSurface, borderRadius: radii.pill, fontSize: textScale.meta, fontWeight: '700', overflow: 'hidden', paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   section: { gap: spacing.md }, sectionHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, sectionTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' }, counter: { color: colors.accent, fontSize: textScale.body, fontWeight: '700' },
-  offers: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, offer: { flex: 1, minWidth: 220 }, offerSelected: { backgroundColor: colors.accentSurface, borderColor: colors.accent }, offerHeading: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, justifyContent: 'space-between' }, offerTitle: { color: colors.text, fontSize: textScale.body, fontWeight: '700' }, selected: { color: colors.accent, fontSize: textScale.meta, fontWeight: '700', letterSpacing: 1 }, price: { color: colors.accentStrong, fontSize: textScale.body, fontWeight: '700', marginVertical: spacing.sm },
+  offers: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, offer: { flex: 1, minWidth: 220 }, offerSelected: { backgroundColor: colors.accentSurface, borderColor: colors.accent }, offerHeading: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, justifyContent: 'space-between' }, offerTitle: { color: colors.text, fontSize: textScale.body, fontWeight: '700' }, selected: { color: colors.accent, fontSize: textScale.meta, fontWeight: '700' }, price: { color: colors.accentStrong, fontSize: textScale.body, fontWeight: '700', marginVertical: spacing.sm },
   detail: { color: colors.textMuted, fontSize: textScale.label, lineHeight: 20 }, device: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, deviceCopy: { flex: 1, minWidth: 0 }, deviceName: { color: colors.text, fontSize: textScale.body, fontWeight: '700', marginBottom: spacing.xs },
 });

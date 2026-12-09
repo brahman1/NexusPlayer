@@ -998,6 +998,14 @@ const sq: Record<string, string> = {
   "No movies in your list": "Asnjë film në listën tënde",
   "No series in your list": "Asnjë serial në listën tënde",
   "“My list” on a title page adds it here.": "«Lista ime» në faqen e një titulli e shton këtu.",
+  "● Live": "● Drejtpërdrejt",
+  "Suggested": "E sugjeruar",
+  "Current plan": "Plani aktual",
+  "Local mode": "Modaliteti lokal",
+  "Ad-free": "Pa reklama",
+  "New source": "Burim i ri",
+  "New series": "Serial i ri",
+  "My world · {0}/3": "Bota ime · {0}/3",
 };
 
 export default sq;

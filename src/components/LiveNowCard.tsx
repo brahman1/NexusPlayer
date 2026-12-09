@@ -42,7 +42,7 @@ export function LiveNowCard({ tile, width, now, onPress, onFocus, onLongPress, a
       {logo ? <Image accessible={false} contentFit="contain" onError={() => setFailedLogo(logo)} source={{ uri: logo }} style={styles.logo} />
         : <Text numberOfLines={2} style={styles.name}>{station.name}</Text>}
       {/* A small dot and a quiet label: a red block on every card tired the eyes. */}
-      <View style={styles.badge}><View style={styles.dot} /><Text style={styles.badgeText}>{tx('DIRECT', 'LIVE')}</Text></View>
+      <View style={styles.badge}><View style={styles.dot} /><Text style={styles.badgeText}>{tx('Direct', 'Live')}</Text></View>
       {station.isFavorite && <View testID="live-card-favorite" style={styles.favorite}><Ionicons name="heart" color={colors.accent} size={Platform.isTV ? 20 : 16} /></View>}
     </View>
     <View style={styles.body}>
@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
   name: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700', textAlign: 'center' },
   badge: { alignItems: 'center', backgroundColor: overlays.videoSoft, borderRadius: radii.sm, flexDirection: 'row', gap: 5, left: spacing.sm, paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: spacing.sm },
   dot: { backgroundColor: colors.live, borderRadius: radii.xs, height: 7, width: 7 },
-  badgeText: { color: colors.text, fontSize: textScale.badge, fontWeight: '700', letterSpacing: 0.6 },
+  badgeText: { color: colors.text, fontSize: textScale.badge, fontWeight: '700' },
   favorite: { backgroundColor: overlays.videoSoft, borderRadius: radii.sm, padding: 4, position: 'absolute', right: spacing.sm, top: spacing.sm },
   body: { gap: 6, padding: spacing.md, paddingTop: 12 },
   title: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600' },

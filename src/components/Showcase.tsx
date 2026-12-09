@@ -96,7 +96,7 @@ const styles = StyleSheet.create({
   heroCompact: { minHeight: 520 },
   copy: { gap: spacing.md, maxWidth: 760, padding: Platform.isTV ? spacing.xxl : spacing.xl, width: '62%' },
   copyCompact: { padding: spacing.lg, width: '100%' },
-  eyebrow: { color: colors.accent, fontSize: textScale.meta, fontWeight: '900', letterSpacing: 2 },
+  eyebrow: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600' },
   title: { color: colors.text, fontSize: textScale.display, fontWeight: '900', letterSpacing: -1.2, lineHeight: textScale.display * 1.1 },
   titleCompact: { fontSize: typography.mobile.display, lineHeight: 38 },
   meta: { color: colors.text, fontSize: textScale.meta + 1, fontWeight: '700', opacity: 0.86 },

@@ -998,6 +998,14 @@ const nl: Record<string, string> = {
   "No movies in your list": "Geen films in je lijst",
   "No series in your list": "Geen series in je lijst",
   "“My list” on a title page adds it here.": "„Mijn lijst” op een titelpagina voegt hem hier toe.",
+  "● Live": "● Live",
+  "Suggested": "Voorgesteld",
+  "Current plan": "Huidig abonnement",
+  "Local mode": "Lokale modus",
+  "Ad-free": "Zonder reclame",
+  "New source": "Nieuwe bron",
+  "New series": "Nieuwe serie",
+  "My world · {0}/3": "Mijn wereld · {0}/3",
 };
 
 export default nl;

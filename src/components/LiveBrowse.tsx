@@ -1,5 +1,4 @@
 import { Image } from 'expo-image';
-import { touchTarget } from '../theme/screen';
 import { useState } from 'react';
 import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -11,23 +10,20 @@ import type { LiveFilters, LiveStation } from '../services/liveCatalog';
 import { colors, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
 import { FilterChip } from './NexusUI';
+import { Segmented } from './ui';
 import { Text } from './NexusText';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 export type LiveMode = 'now' | 'tonight' | 'guide';
 
-/** The three ways to look at live TV: what is on now, tonight's programmes, the full guide. */
-export function LiveModeSwitch({ mode, onChange, compact = false }: { mode: LiveMode; onChange: (mode: LiveMode) => void; compact?: boolean }) {
+/**
+ * The three ways to look at live TV: what is on now, tonight's programmes, the full guide. The same
+ * Segmented as every other view switch (phones show it under their bar; TVs and tablets beside the title).
+ */
+export function LiveModeSwitch({ mode, onChange }: { mode: LiveMode; onChange: (mode: LiveMode) => void; compact?: boolean }) {
   const { tx } = useI18n();
-  const modes: [LiveMode, string][] = [['now', tx('Maintenant', 'Now')], ['tonight', tx('Ce soir', 'Tonight')], ['guide', tx('Guide', 'Guide')]];
-  // On a phone: the full width, lower, under the title.
-  return <View accessibilityRole="tablist" style={[styles.switch, compact && styles.switchCompact]}>
-    {modes.map(([value, label]) => <FocusableCard accessibilityRole="tab" accessibilityState={{ selected: mode === value }} key={value} onPress={() => onChange(value)}
-      focusedStyle={styles.segmentFocused} still style={[styles.segment, compact && styles.segmentCompact, mode === value && styles.segmentActive]}>
-      <Text style={[styles.segmentText, mode === value && styles.segmentTextActive]}>{label}</Text>
-    </FocusableCard>)}
-  </View>;
+  return <Segmented onChange={onChange} options={[{ key: 'now', label: tx('Maintenant', 'Now') }, { key: 'tonight', label: tx('Ce soir', 'Tonight') }, { key: 'guide', label: tx('Guide', 'Guide') }]} testID="live-mode" value={mode} />;
 }
 
 const QUICK_THEMES: ContentThemeId[] = ['sports', 'news', 'cinema', 'kids', 'documentary', 'entertainment'];
@@ -63,7 +59,7 @@ export function ProgrammeCard({ station, slot, width, now, onPress, autoFocus }:
     autoFocus={autoFocus} focusKey={`programme:${station.id}:${slot.startsAt}`} onPress={onPress} style={[styles.programme, { width }]}>
     <View style={styles.programmeTop}>
       <Text style={styles.time}>{clock(slot.startsAt, language)}</Text>
-      {onAir ? <Text style={styles.onAir}>{tx('EN COURS', 'ON NOW')}</Text> : minutes > 0 ? <Text style={styles.meta}>{tx(`${minutes} min`, `${minutes} min`)}</Text> : null}
+      {onAir ? <Text style={styles.onAir}>{tx('En cours', 'On now')}</Text> : minutes > 0 ? <Text style={styles.meta}>{tx(`${minutes} min`, `${minutes} min`)}</Text> : null}
     </View>
     <Text numberOfLines={2} style={styles.programmeTitle}>{slot.title}</Text>
     <View style={styles.channel}>
@@ -74,20 +70,12 @@ export function ProgrammeCard({ station, slot, width, now, onPress, autoFocus }:
 }
 
 const styles = StyleSheet.create({
-  switch: { alignSelf: 'flex-start', backgroundColor: colors.surface, borderRadius: radii.md, flexDirection: 'row', gap: 4, padding: 4 },
-  segment: { backgroundColor: 'transparent', borderRadius: radii.sm + 2, justifyContent: 'center', minHeight: touchTarget(48), paddingHorizontal: spacing.lg, paddingVertical: 0 },
-  segmentActive: { backgroundColor: colors.accent },
-  switchCompact: { alignSelf: 'stretch' },
-  segmentCompact: { alignItems: 'center', flex: 1, minHeight: 40, paddingHorizontal: spacing.sm },
-  segmentFocused: { backgroundColor: colors.surfaceRaised },
-  segmentText: { color: colors.textMuted, fontSize: textScale.label + 1, fontWeight: '600' },
-  segmentTextActive: { color: colors.onAccent },
   chipRow: { flexGrow: 0 },
   chips: { gap: spacing.sm, padding: 4 },
   programme: { backgroundColor: colors.surface, gap: spacing.sm, minHeight: 150, padding: spacing.md },
   programmeTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   time: { color: colors.accent, fontSize: textScale.sectionTitle, fontWeight: '700' },
-  onAir: { backgroundColor: colors.live, borderRadius: radii.sm, color: colors.onAccent, fontSize: textScale.badge, fontWeight: '700', letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2 },
+  onAir: { color: colors.live, fontSize: textScale.meta, fontWeight: '700' },
   programmeTitle: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600', minHeight: 40 },
   channel: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, marginTop: 'auto' },
   logoBox: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radii.sm, height: 28, justifyContent: 'center', width: 40 },

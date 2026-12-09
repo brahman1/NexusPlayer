@@ -998,6 +998,14 @@ const ro: Record<string, string> = {
   "No movies in your list": "Niciun film în lista ta",
   "No series in your list": "Niciun serial în lista ta",
   "“My list” on a title page adds it here.": "„Lista mea” pe pagina unui titlu îl adaugă aici.",
+  "● Live": "● Live",
+  "Suggested": "Sugerat",
+  "Current plan": "Planul actual",
+  "Local mode": "Mod local",
+  "Ad-free": "Fără reclame",
+  "New source": "Sursă nouă",
+  "New series": "Serial nou",
+  "My world · {0}/3": "Lumea mea · {0}/3",
 };
 
 export default ro;

@@ -23,7 +23,7 @@ export function LegalScreen() {
     catch { setLinkError(true); }
   };
   return <Screen navigation><ScrollView contentContainerStyle={styles.container}>
-    <PageHeader eyebrow={tx('TRANSPARENCE', 'TRANSPARENCY')} title={tx('Confidentialité et informations légales', 'Privacy and legal information')} subtitle={tx('Ce que NexusPlayer enregistre, ce que l’application ne fournit pas et les licences du mode démonstration.', 'What NexusPlayer stores, what the app does not provide, and the demo-mode licenses.')} />
+    <PageHeader title={tx('Confidentialité et informations légales', 'Privacy and legal information')} subtitle={tx('Ce que NexusPlayer enregistre, ce que l’application ne fournit pas et les licences du mode démonstration.', 'What NexusPlayer stores, what the app does not provide, and the demo-mode licenses.')} />
     {linkError && <StatusBanner kind="warning" title={tx('Lien indisponible sur cet appareil', 'Link unavailable on this device')} detail={tx(`Contactez-nous à ${PUBLISHER.supportEmail}.`, `Contact us at ${PUBLISHER.supportEmail}.`)} />}
     <Section title={tx('Éditeur et contact', 'Publisher and contact')}><Text style={styles.body}>{PUBLISHER.name} · {PUBLISHER.country}</Text><Text selectable style={styles.body}>{PUBLISHER.supportEmail}</Text></Section>
 

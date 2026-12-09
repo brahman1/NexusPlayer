@@ -998,6 +998,14 @@ const tr: Record<string, string> = {
   "No movies in your list": "Listenizde film yok",
   "No series in your list": "Listenizde dizi yok",
   "“My list” on a title page adds it here.": "Başlık sayfasındaki “Listem” onu buraya ekler.",
+  "● Live": "● Canlı",
+  "Suggested": "Önerilen",
+  "Current plan": "Mevcut plan",
+  "Local mode": "Yerel mod",
+  "Ad-free": "Reklamsız",
+  "New source": "Yeni kaynak",
+  "New series": "Yeni dizi",
+  "My world · {0}/3": "Dünyam · {0}/3",
 };
 
 export default tr;

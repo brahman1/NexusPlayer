@@ -998,6 +998,14 @@ const el: Record<string, string> = {
   "No movies in your list": "Καμία ταινία στη λίστα σας",
   "No series in your list": "Καμία σειρά στη λίστα σας",
   "“My list” on a title page adds it here.": "Το «Η λίστα μου» σε μια σελίδα τίτλου το προσθέτει εδώ.",
+  "● Live": "● Ζωντανά",
+  "Suggested": "Προτεινόμενο",
+  "Current plan": "Τρέχον πρόγραμμα",
+  "Local mode": "Τοπική λειτουργία",
+  "Ad-free": "Χωρίς διαφημίσεις",
+  "New source": "Νέα πηγή",
+  "New series": "Νέα σειρά",
+  "My world · {0}/3": "Ο κόσμος μου · {0}/3",
 };
 
 export default el;

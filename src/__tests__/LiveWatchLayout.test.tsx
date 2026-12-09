@@ -61,7 +61,7 @@ it('uses the English interface and does not display raw provider markers', async
   expect(screen.getAllByText('Live channel')).toHaveLength(1);
   expect(screen.getByLabelText('Full screen')).toBeTruthy();
   expect(screen.queryByText(/####/)).toBeNull();
-  expect(screen.getByText('Live')).toBeTruthy();
+  expect(screen.getAllByText('Live').length).toBeGreaterThan(0);
   await screen.unmount();
 });
 

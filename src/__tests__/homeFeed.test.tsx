@@ -149,7 +149,7 @@ describe('home cards', () => {
     const feature: HomeFeature = { key: 'live:bein', live: true, eyebrow: 'BEIN · Sport', title: 'Ligue 1', meta: ['20:45 – 22:45', 'Reste 52 min'], progress: 0.5,
       note: 'À suivre : Débrief à 22:45', primary: { label: 'Regarder en direct', icon: 'play', onPress: jest.fn() } };
     const view = await render(<HomeHero feature={feature} />);
-    expect(view.getByText('● EN DIRECT')).toBeTruthy();
+    expect(view.getByText('● Direct')).toBeTruthy();
     expect(view.getByText('Ligue 1')).toBeTruthy();
     expect(view.getByText('À suivre : Débrief à 22:45')).toBeTruthy();
     expect(view.getByLabelText('Regarder en direct')).toBeTruthy();

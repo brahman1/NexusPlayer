@@ -998,6 +998,14 @@ const de: Record<string, string> = {
   "No movies in your list": "Keine Filme in deiner Liste",
   "No series in your list": "Keine Serien in deiner Liste",
   "“My list” on a title page adds it here.": "„Meine Liste“ auf einer Titelseite fügt ihn hier hinzu.",
+  "● Live": "● Live",
+  "Suggested": "Vorgeschlagen",
+  "Current plan": "Aktuelles Abo",
+  "Local mode": "Lokaler Modus",
+  "Ad-free": "Werbefrei",
+  "New source": "Neue Quelle",
+  "New series": "Neue Serie",
+  "My world · {0}/3": "Meine Welt · {0}/3",
 };
 
 export default de;

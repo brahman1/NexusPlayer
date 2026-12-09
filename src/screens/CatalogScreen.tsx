@@ -173,7 +173,7 @@ export function CatalogScreen({ kind, kindSwitch }: { kind: CatalogKind; kindSwi
   const [searching, setSearching] = useState(false);
   const showGrid = Boolean(browse || query.trim() || searching);
   const openMedia = useCallback((id: string) => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id } }), [kind, router]);
-  const eyebrow = kind === 'movie' ? tx('FILM', 'MOVIE') : tx('SÉRIE', 'SERIES');
+  const eyebrow = kind === 'movie' ? tx('Film', 'Movie') : tx('Série', 'Series');
   const cardFeature = useCallback((card: CatalogCard, label: string): HomeFeature => { const { item, runtime } = withDetails(card); return {
     key: `${kind}:${item.id}`, eyebrow: label, title: item.name, note: item.plot, imageUrl: item.posterUrl ?? item.backdropUrl,
     meta: [plausibleYear(item.year), runtime, localizedGenres(item.genre, language, 2).join(', '), item.rating ? `★ ${item.rating.toFixed(1)}` : null].filter((part): part is string | number => Boolean(part)).map(String),
@@ -195,14 +195,14 @@ export function CatalogScreen({ kind, kindSwitch }: { kind: CatalogKind; kindSwi
     if (card && saved.some((entry) => entry.movieId === card.id)) setFocused(cardFeature(card, eyebrow));
   }), [cardFeature, eyebrow, kind]);
   const resumeFeature = (item: ContinueWatchingItem): HomeFeature => ({
-    key: `resume:${item.mediaKind}:${item.mediaId}`, eyebrow: item.newEpisode ? tx('NOUVEL ÉPISODE', 'NEW EPISODE') : item.upNext ? tx('ÉPISODE SUIVANT', 'NEXT EPISODE') : tx('REPRENDRE', 'RESUME'), title: item.title,
+    key: `resume:${item.mediaKind}:${item.mediaId}`, eyebrow: item.newEpisode ? tx('Nouvel épisode', 'New episode') : item.upNext ? tx('Épisode suivant', 'Next episode') : tx('Reprendre', 'Resume'), title: item.title,
     meta: item.subtitle ? [item.subtitle] : [], imageUrl: item.imageUrl, progress: !item.upNext && item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined,
     primary: { label: item.upNext ? tx('Regarder', 'Watch') : tx('Reprendre', 'Resume'), icon: 'play', onPress: () => resume(item) },
   });
   const resume = (item: ContinueWatchingItem) => router.push({ pathname: item.mediaKind === 'movie' ? '/watch/movie/[id]' : '/watch/episode/[id]', params: { id: item.mediaId } });
 
   const firstWithArt = overview?.recent.find((item) => item.available !== 0 && (item.posterUrl || item.backdropUrl));
-  const initial = firstWithArt ? cardFeature(firstWithArt, kind === 'movie' ? tx('À L’AFFICHE', 'NOW SHOWING') : tx('NOUVELLE SÉRIE', 'NEW SERIES')) : null;
+  const initial = firstWithArt ? cardFeature(firstWithArt, kind === 'movie' ? tx('À l’affiche', 'Now showing') : tx('Nouvelle série', 'New series')) : null;
   const hero = focused ?? initial;
   // On TV the featured title stays at the top while the rows scroll under it, as on the home screen.
   const pinned = Platform.isTV && !showGrid && hero !== null;
