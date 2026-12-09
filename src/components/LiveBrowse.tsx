@@ -36,16 +36,17 @@ const QUICK_THEMES: ContentThemeId[] = ['sports', 'news', 'cinema', 'kids', 'doc
  * One tap filters: favorites, the viewer's countries (`myCountries`, when chosen) and the main themes, then
  * the country list and every other filter.
  */
-export function LiveQuickFilters({ filters, onChange, onCountries, onMore, myCountries = [] }: { filters: LiveFilters; onChange: (filters: LiveFilters) => void; onCountries: () => void; onMore: () => void; myCountries?: string[] }) {
+export function LiveQuickFilters({ filters, onChange, onCountries, onMore, myCountries = [], compact = false }: { filters: LiveFilters; onChange: (filters: LiveFilters) => void; onCountries: () => void; onMore: () => void; myCountries?: string[]; compact?: boolean }) {
   const { language, tx } = useI18n();
   const plain = !filters.favorites && !filters.theme && !filters.countries?.length;
   return <ScrollView horizontal contentContainerStyle={styles.chips} showsHorizontalScrollIndicator={false} style={styles.chipRow}>
     <FilterChip active={plain} label={tx('Toutes', 'All')} onPress={() => onChange({ ...filters, favorites: undefined, theme: undefined, countries: undefined })} />
     <FilterChip active={Boolean(filters.favorites)} label={tx('Favoris', 'Favorites')} onPress={() => onChange({ ...filters, favorites: filters.favorites ? undefined : true })} />
     {myCountries.length > 0 && <FilterChip active={Boolean(filters.countries?.length)} label={myCountries.length === 1 ? localizedCountryName(myCountries[0]!, language) : tx('Mes pays', 'My countries')} onPress={() => onChange({ ...filters, countries: filters.countries?.length ? undefined : myCountries })} />}
-    {QUICK_THEMES.map((theme) => <FilterChip active={filters.theme === theme} key={theme} label={contentThemeLabel(theme, language)} onPress={() => onChange({ ...filters, theme: filters.theme === theme ? undefined : theme })} />)}
-    <FilterChip active={Boolean(filters.country)} label={tx('Pays', 'Countries')} onPress={onCountries} />
-    <FilterChip active={Boolean(filters.network || filters.language || filters.quality || filters.category || filters.playlistId)} label={tx('Plus de filtres', 'More filters')} onPress={onMore} />
+    {/* A phone keeps three themes and one « Filtres » chip: countries and the rest are in the sheet. */}
+    {(compact ? QUICK_THEMES.slice(0, 3) : QUICK_THEMES).map((theme) => <FilterChip active={filters.theme === theme} key={theme} label={contentThemeLabel(theme, language)} onPress={() => onChange({ ...filters, theme: filters.theme === theme ? undefined : theme })} />)}
+    {!compact && <FilterChip active={Boolean(filters.country)} label={tx('Pays', 'Countries')} onPress={onCountries} />}
+    <FilterChip active={Boolean((compact && filters.country) || filters.network || filters.language || filters.quality || filters.category || filters.playlistId)} label={compact ? tx('Filtres', 'Filters') : tx('Plus de filtres', 'More filters')} onPress={compact ? onCountries : onMore} />
   </ScrollView>;
 }
 

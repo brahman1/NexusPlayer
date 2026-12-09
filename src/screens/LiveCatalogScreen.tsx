@@ -203,7 +203,7 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
       <View style={styles.searchRow}>
         <TextInput accessibilityLabel={tx('Rechercher dans toutes les chaînes', 'Search all channels')} autoCapitalize="none" autoCorrect={false} onChangeText={setQuery} placeholder={tx('Rechercher : beIN, TF1, Algérie, sport…', 'Search: beIN, BBC, Algeria, sports…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} />
       </View>
-      <LiveQuickFilters filters={filters} myCountries={choices.countries} onChange={setFilters} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />
+      <LiveQuickFilters compact={rows} filters={filters} myCountries={choices.countries} onChange={setFilters} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />
       {connection.offline && <Text accessibilityRole="alert" style={styles.subtitle}>{tx('Hors ligne · catalogue enregistré disponible. La lecture nécessite une connexion.', 'Offline · saved catalog available. Playback requires a connection.')}</Text>}
       {error && <View accessibilityRole="alert" style={styles.errorRow}><Text style={styles.error}>{tx('Actualisation impossible. Le dernier catalogue reste disponible.', 'Unable to refresh. Your last catalog remains available.')}</Text><ActionButton variant="secondary" label={tx('Réessayer', 'Retry')} onPress={() => setGeneration((value) => value + 1)} /></View>}
     </View>
