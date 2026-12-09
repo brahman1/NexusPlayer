@@ -1046,6 +1046,12 @@ const ro: Record<string, string> = {
   "Sorting {0} channels…": "Se sortează {0} canale…",
   "Last movies and series load": "Ultima încărcare a filmelor și serialelor",
   "Loading movies and series failed. Try again from Movies & Series or Sources.": "Încărcarea filmelor și serialelor a eșuat. Încearcă din nou din Filme și seriale sau Surse.",
+  "Each version is a channel of its own, with its own commentary: choose the one to watch.": "Fiecare versiune este un canal separat, cu propriul comentariu: alege-o pe cea pe care vrei s-o vezi.",
+  "Watch in {0}": "Urmărește în {0}",
+  "More options: {0}": "Mai multe opțiuni: {0}",
+  "versions {0}": "versiuni {0}",
+  "Channels by language": "Canale după limbă",
+  "Arabic, French, English…: every version of a channel stays at hand.": "Arabă, franceză, engleză…: fiecare versiune a unui canal la îndemână.",
 };
 
 export default ro;

@@ -1046,6 +1046,12 @@ const pl: Record<string, string> = {
   "Sorting {0} channels…": "Porządkowanie {0} kanałów…",
   "Last movies and series load": "Ostatnie wczytanie filmów i seriali",
   "Loading movies and series failed. Try again from Movies & Series or Sources.": "Nie udało się wczytać filmów i seriali. Spróbuj ponownie w Filmy i seriale lub Źródła.",
+  "Each version is a channel of its own, with its own commentary: choose the one to watch.": "Każda wersja to osobny kanał z własnym komentarzem: wybierz, którą chcesz oglądać.",
+  "Watch in {0}": "Oglądaj: {0}",
+  "More options: {0}": "Więcej opcji: {0}",
+  "versions {0}": "wersje {0}",
+  "Channels by language": "Kanały według języka",
+  "Arabic, French, English…: every version of a channel stays at hand.": "Arabski, francuski, angielski…: każda wersja kanału zawsze pod ręką.",
 };
 
 export default pl;

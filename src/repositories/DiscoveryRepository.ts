@@ -9,6 +9,7 @@ import { searchProgrammes } from './searchIndex';
 import { preferences } from '../storage/preferences';
 import { rankSearchResults } from '../services/searchRanking';
 import { placeholderPlot } from '../services/homeFeed';
+import { isDeadEventName } from '../services/sportEvents';
 
 type ChannelRow = { id: string; playlist_id: string; category_id: string | null; name: string; display_name: string; stream_url: string; tvg_id: string | null; tvg_name: string | null; logo_url: string | null; language: string | null; country: string | null; is_favorite: number; last_watched_at: string | null };
 type MovieRow = { id: string; playlist_id: string; category_id: string | null; name: string; display_name: string; stream_url: string; poster_url: string | null; plot: string | null; release_year: number | null; genre: string | null; rating: number | null; backdrop_url: string | null; added_at: string | null; is_favorite: number; cast_names?: string | null; director?: string | null; duration_seconds?: number | null };
@@ -270,6 +271,8 @@ export class DiscoveryRepository {
       db.getAllAsync<{ id: string; title: string; subtitle: string | null }>(`SELECT m.id, COALESCE(NULLIF(m.display_name, ''), m.name) AS title, m.plot AS subtitle FROM movies m WHERE ${movieWhere.sql} ORDER BY m.sort_name COLLATE NOCASE LIMIT 20`, ...movieWhere.params),
       db.getAllAsync<{ id: string; title: string; subtitle: string | null }>(`SELECT s.id, COALESCE(NULLIF(s.display_name, ''), s.name) AS title, s.plot AS subtitle FROM series s WHERE ${seriesWhere.sql} ORDER BY s.sort_name COLLATE NOCASE LIMIT 20`, ...seriesWhere.params),
     ]);
-    return rankSearchResults(query, [...channels.map((x) => ({ ...x, title: channelDisplayName(x.title), subtitle: null, kind: 'channel' as const })), ...programmes.map((x) => ({ ...x, kind: 'programme' as const })), ...movies.map((x) => ({ ...x, kind: 'movie' as const })), ...series.map((x) => ({ ...x, kind: 'series' as const }))]);
+    // Event channels empty or over are not offered; their raw name says so (the display name drops the time).
+    const now = Date.now();
+    return rankSearchResults(query, [...channels.filter((x) => !isDeadEventName(x.title, now)).map((x) => ({ ...x, title: channelDisplayName(x.title), subtitle: null, kind: 'channel' as const })), ...programmes.map((x) => ({ ...x, kind: 'programme' as const })), ...movies.map((x) => ({ ...x, kind: 'movie' as const })), ...series.map((x) => ({ ...x, kind: 'series' as const }))]);
   }
 }

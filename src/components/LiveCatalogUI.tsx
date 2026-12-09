@@ -14,6 +14,7 @@ import { FocusableCard } from './FocusableCard';
 import { ActionButton, FilterChip } from './NexusUI';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import { ToastHost } from './Toast';
+import type { LiveFamily } from '../services/liveFamilies';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -120,7 +121,41 @@ export function LiveStationSheet({ station, preferredLanguages, onPlay, onFavori
   </LiveModal>;
 }
 
+/**
+ * The versions of a channel (a long press on its row): one line each, its language first. A press
+ * plays that version; « ⋯ » opens its own sheet (qualities, favorite, customize).
+ */
+export function LiveFamilySheet({ family, chosen, onPlay, onDetails, onClose }: {
+  family: LiveFamily; chosen: LiveStation; onPlay: (station: LiveStation) => void; onDetails: (station: LiveStation) => void; onClose: () => void;
+}) {
+  const { language, tx } = useI18n();
+  const describe = (station: LiveStation) => {
+    const variant = station.variants[0];
+    const tongue = variant?.language ? localizedLanguageName(variant.language, language) : station.country ? localizedCountryName(station.country, language) : tx('Langue non précisée', 'Language unspecified');
+    const qualities = [...new Set(station.variants.map((item) => item.quality?.toUpperCase()).filter(Boolean))].join(' · ');
+    return { tongue, detail: [station.country && variant?.language ? localizedCountryName(station.country, language) : null, qualities || null].filter(Boolean).join(' · ') };
+  };
+  return <LiveModal title={localizePresentationName(chosen.name, language)} onClose={onClose}>
+    <Text style={styles.caption}>{tx('Chaque version est une chaîne à part, avec son propre commentaire : choisissez celle à regarder.', 'Each version is a channel of its own, with its own commentary: choose the one to watch.')}</Text>
+    <SheetList data={family.members} keyExtractor={(item) => item.id} renderItem={({ item, index }) => {
+      const { tongue, detail } = describe(item);
+      return <View style={styles.versionRow}>
+        <FocusableCard accessibilityLabel={tx(`Regarder en ${tongue}`, `Watch in ${tongue}`)} accessibilityRole="button" autoFocus={index === 0} onPress={() => onPlay(item)} style={[styles.option, styles.versionPlay]} testID={`live-version-${item.id}`}>
+          <Ionicons name="play-circle-outline" size={28} color={item === chosen ? colors.accent : colors.text} />
+          <View style={styles.stationCopy}><Text style={styles.optionText}>{tongue}</Text>{detail ? <Text style={styles.caption}>{detail}</Text> : null}</View>
+        </FocusableCard>
+        <FocusableCard accessibilityLabel={tx(`Plus d’options : ${tongue}`, `More options: ${tongue}`)} accessibilityRole="button" onPress={() => onDetails(item)} style={[styles.option, styles.versionMore]}>
+          <Ionicons name="ellipsis-horizontal" size={22} color={colors.text} />
+        </FocusableCard>
+      </View>;
+    }} />
+  </LiveModal>;
+}
+
 const styles = StyleSheet.create({
+  versionRow: { flexDirection: 'row', gap: 8 },
+  versionPlay: { flex: 1 },
+  versionMore: { justifyContent: 'center', minWidth: 58 },
   live: { color: colors.live, fontWeight: '700', fontSize: textScale.meta },
   caption: { color: colors.textMuted, fontSize: textScale.meta, lineHeight: 19 },
   logo: { backgroundColor: overlays.glassFaint, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', width: 86, height: 60, overflow: 'hidden' },

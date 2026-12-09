@@ -1046,6 +1046,12 @@ const sq: Record<string, string> = {
   "Sorting {0} channels…": "Po renditen {0} kanale…",
   "Last movies and series load": "Ngarkimi i fundit i filmave dhe serialeve",
   "Loading movies and series failed. Try again from Movies & Series or Sources.": "Ngarkimi i filmave dhe serialeve dështoi. Provoni përsëri nga Filma dhe seriale ose Burimet.",
+  "Each version is a channel of its own, with its own commentary: choose the one to watch.": "Çdo version është kanal më vete, me komentin e vet: zgjidhni atë që doni të shikoni.",
+  "Watch in {0}": "Shiko në {0}",
+  "More options: {0}": "Më shumë opsione: {0}",
+  "versions {0}": "versione {0}",
+  "Channels by language": "Kanalet sipas gjuhës",
+  "Arabic, French, English…: every version of a channel stays at hand.": "Arabisht, frëngjisht, anglisht…: çdo version i një kanali gjithmonë pranë.",
 };
 
 export default sq;

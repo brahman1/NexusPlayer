@@ -1046,6 +1046,12 @@ const es: Record<string, string> = {
   "Sorting {0} channels…": "Ordenando {0} canales…",
   "Last movies and series load": "Última carga de películas y series",
   "Loading movies and series failed. Try again from Movies & Series or Sources.": "No se pudieron cargar las películas y series. Vuelve a intentarlo desde Películas y series o Fuentes.",
+  "Each version is a channel of its own, with its own commentary: choose the one to watch.": "Cada versión es un canal propio, con sus propios comentaristas: elige la que quieres ver.",
+  "Watch in {0}": "Ver en {0}",
+  "More options: {0}": "Más opciones: {0}",
+  "versions {0}": "versiones {0}",
+  "Channels by language": "Canales por idioma",
+  "Arabic, French, English…: every version of a channel stays at hand.": "Árabe, francés, inglés…: cada versión de un canal siempre a mano.",
 };
 
 export default es;

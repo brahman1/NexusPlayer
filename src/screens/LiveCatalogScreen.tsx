@@ -4,7 +4,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { perfMark } from '../services/perfMarkers';
 import { ActivityIndicator, FlatList, Keyboard, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ViewToken } from 'react-native';
 
-import { LiveFilterSheet, LiveModal, LiveStationSheet, type LiveFacetSection } from '../components/LiveCatalogUI';
+import { LiveFamilySheet, LiveFilterSheet, LiveModal, LiveStationSheet, type LiveFacetSection } from '../components/LiveCatalogUI';
 import { LiveModeSwitch, LiveQuickFilters, ProgrammeCard, type LiveMode } from '../components/LiveBrowse';
 import { FocusableCard } from '../components/FocusableCard';
 import { LiveChannelEditor } from '../components/LiveChannelEditor';
@@ -24,6 +24,8 @@ import { contentThemeLabel, type ContentThemeId } from '../services/contentTaxon
 import { bestLiveVariant, filterLiveCatalog, liveFacets, type LiveFilters, type LiveStation, type LiveVariant } from '../services/liveCatalog';
 import { tonightProgrammes, tonightWindow } from '../services/liveSchedule';
 import { rankLiveStations } from '../services/personalization';
+import { defaultFamilyMember, familyVersionLabels, groupLiveFamilies, type LiveFamily } from '../services/liveFamilies';
+import { deadEventStations, sportEventStationsInSlices, type SportEventStation } from '../services/sportEvents';
 import { getDatabase } from '../storage/database';
 import { experience } from '../storage/experience';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
@@ -45,7 +47,7 @@ const TONIGHT_STATIONS = 150;
 export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
   const { language, tx } = useI18n();
   const router = useRouter();
-  const params = useLocalSearchParams<{ theme?: string; mode?: string }>();
+  const params = useLocalSearchParams<{ theme?: string; mode?: string; filter?: string }>();
   const { width: windowWidth } = useWindowDimensions();
   const [width, setWidth] = useState(windowWidth);
   const [catalog, setCatalog] = useState<LiveCatalog | null>(staleLiveCatalog);
@@ -61,6 +63,9 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
   const [filters, setFilters] = useState<LiveFilters>({});
   const [filterSheet, setFilterSheet] = useState<LiveFacetSection | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [familyOf, setFamilyOf] = useState<{ family: LiveFamily; chosen: LiveStation } | null>(null);
+  // The provider's event channels, read once per catalog between frames: those empty or over are hidden.
+  const [events, setEvents] = useState<{ stations: LiveStation[]; found: SportEventStation[] } | null>(null);
   const [editing, setEditing] = useState<LiveStation | null>(null);
   const [showInventory, setShowInventory] = useState(false);
   const [preferredLanguages, setPreferredLanguages] = useState<string[]>(preferences.getPreferredLanguages);
@@ -82,9 +87,12 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
 
   useEffect(() => subscribeCatalogInvalidation(() => setGeneration((value) => value + 1)), []);
   // Links from elsewhere (a theme, "tonight") open the screen on that view.
-  const [linked, setLinked] = useState({ theme: params.theme, mode: params.mode });
-  if (linked.theme !== params.theme || linked.mode !== params.mode) {
-    setLinked({ theme: params.theme, mode: params.mode });
+  // The theme and mode a first opening came with are read by their own states; the language sheet opens here.
+  const [linked, setLinked] = useState<{ theme?: string; mode?: string; filter?: string }>({ theme: params.theme, mode: params.mode });
+  if (linked.theme !== params.theme || linked.mode !== params.mode || linked.filter !== params.filter) {
+    setLinked({ theme: params.theme, mode: params.mode, filter: params.filter });
+    // « Chaînes par langue » (from « C'est prêt »): the languages and how many channels each has.
+    if (params.filter === 'languages') setFilterSheet('languages');
     if (params.theme && ['sports', 'news', 'kids', 'cinema', 'documentary'].includes(params.theme)) setFilters({ theme: params.theme as ContentThemeId });
     if (params.mode === 'tonight' || params.mode === 'now') setMode(params.mode);
   }
@@ -109,7 +117,34 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
   const facets = useMemo(() => liveFacets(stations), [stations]);
   const sourceNames = useMemo(() => new Map(catalog?.sources.map((source) => [source.id, source.name]) ?? []), [catalog]);
   const activeFilters = useMemo(() => ({ ...filters, playlistId: playlistId ?? filters.playlistId, query: deferredQuery }), [filters, playlistId, deferredQuery]);
-  const results = useMemo(() => filterLiveCatalog(ranked, activeFilters), [ranked, activeFilters]);
+  useEffect(() => {
+    if (events?.stations === stations || !stations.length) return;
+    let active = true;
+    void sportEventStationsInSlices(stations, Date.now(), () => active).then((found) => { if (found) setEvents({ stations, found }); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [stations, events]);
+  // An event slot empty or over is hidden; it comes back as soon as its name announces a match.
+  const dead = useMemo(() => events ? deadEventStations(events.found, clock) : null, [events, clock]);
+  const results = useMemo(() => {
+    const found = filterLiveCatalog(ranked, activeFilters);
+    return dead?.size ? found.filter((station) => !dead.has(station.id)) : found;
+  }, [ranked, activeFilters, dead]);
+  // One row per channel, its versions in other languages behind it (AR · FR · EN): the one played first is
+  // the last watched, else the viewer's language, else the best quality.
+  const viewerLanguages = useMemo(() => [...new Set([...preferredLanguages, language])], [preferredLanguages, language]);
+  const families = useMemo(() => {
+    const byStation = new Map<string, { family: LiveFamily; labels: string[] }>();
+    const shown = groupLiveFamilies(results).map((family) => {
+      const chosen = defaultFamilyMember(family, viewerLanguages);
+      if (family.members.length > 1) byStation.set(chosen.id, { family, labels: familyVersionLabels(family, chosen, viewerLanguages) });
+      return chosen;
+    });
+    return { shown, byStation };
+  }, [results, viewerLanguages]);
+  const longPress = (station: LiveStation) => {
+    const family = families.byStation.get(station.id)?.family;
+    if (family) setFamilyOf({ family, chosen: station }); else setSelectedId(station.id);
+  };
   // Until a first favorite, the list says how to add one: a long press is found by no one.
   const noFavorite = useMemo(() => stations.length > 0 && !stations.some((station) => station.isFavorite), [stations]);
   useEffect(() => {
@@ -232,15 +267,16 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
     {/* A catalog without channels kept while it reloads (a source just imported) is not an empty TV. */}
     {!catalog || (refreshing && stations.length === 0) ? <View style={styles.loading}><ActivityIndicator color={colors.accent} /><Text style={styles.subtitle}>{loadingStage === 'sources' ? tx('Lecture de vos sources…', 'Reading your sources…') : loadingStage === 'channels' ? tx('Chargement de vos chaînes…', 'Loading your channels…') : loadingStage === 'activity' ? tx('Préparation de vos favoris…', 'Preparing your favorites…') : tx('Organisation de votre télévision…', 'Organizing your television…')}</Text></View>
       : stations.length === 0 ? <EmptyState title={tx('Votre télévision commence ici', 'Your television starts here')} detail={tx('Ajoutez une source contenant des chaînes ou essayez le mode démonstration.', 'Add a source with channels or try demo mode.')} action={<ActionButton label={tx('Ajouter une source', 'Add a source')} onPress={() => router.push('/add-playlist')} />} />
-        : mode === 'now' ? <FlatList removeClippedSubviews={!Platform.isTV} key={`now:${columns}`} data={results} numColumns={columns} keyExtractor={(item) => item.id}
+        : mode === 'now' ? <FlatList removeClippedSubviews={!Platform.isTV} key={`now:${columns}`} data={families.shown} numColumns={columns} keyExtractor={(item) => item.id}
           keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[styles.grid, { gap, paddingHorizontal: padding }]} columnWrapperStyle={columns > 1 ? { gap } : undefined}
-          initialNumToRender={columns * 3} maxToRenderPerBatch={columns * 2} windowSize={5} extraData={guide}
+          initialNumToRender={columns * 3} maxToRenderPerBatch={columns * 2} windowSize={5} extraData={[guide, families]}
           onViewableItemsChanged={onViewable} viewabilityConfig={VIEWABILITY}
           ListHeaderComponent={header} ListEmptyComponent={noMatch}
           renderItem={({ item, index }) => {
             const known = guide.get(item.id);
-            if (rows) return <LiveNowRow loading={!known} now={clock} onLongPress={() => setSelectedId(item.id)} onPress={() => playStation(item)} tile={{ station: item, now: known?.now ?? null, next: known?.next ?? null }} />;
-            return <LiveNowCard autoFocus={index === 0} loading={!known} now={clock} onLongPress={() => setSelectedId(item.id)} onPress={() => playStation(item)} showNext
+            const versions = families.byStation.get(item.id)?.labels;
+            if (rows) return <LiveNowRow loading={!known} now={clock} onLongPress={() => longPress(item)} onPress={() => playStation(item)} tile={{ station: item, now: known?.now ?? null, next: known?.next ?? null }} versions={versions} />;
+            return <LiveNowCard autoFocus={index === 0} loading={!known} now={clock} onLongPress={() => longPress(item)} onPress={() => playStation(item)} showNext versions={versions}
               tile={{ station: item, now: known?.now ?? null, next: known?.next ?? null }} width={cardWidth} />;
           }} />
           : <FlatList removeClippedSubviews={!Platform.isTV} key={`tonight:${columns}`} data={tonightItems} numColumns={columns} keyExtractor={(item) => `${item.station.id}:${item.slot.startsAt}`}
@@ -251,6 +287,7 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
               : <EmptyState icon="calendar-outline" title={tx('Aucun programme annoncé ce soir', 'No programme listed tonight')} detail={tx('Le guide vient de vos sources : ces chaînes n’en fournissent pas pour ce soir. Essayez Toutes les chaînes ou un autre thème.', 'The guide comes from your sources: these channels provide none for tonight. Try All channels or another theme.')} />}
             renderItem={({ item, index }) => <ProgrammeCard autoFocus={index === 0} now={clock} onPress={() => Date.parse(item.slot.startsAt) <= clock ? playStation(item.station) : setSelectedId(item.station.id)} slot={item.slot} station={item.station} width={cardWidth} />} />}
     {filterSheet && <LiveFilterSheet stations={stations} facets={facets} filters={activeFilters} initialSection={filterSheet} sourceNames={sourceNames} onChange={(value) => { const next = { ...value }; delete next.query; setFilters(next); }} onClose={() => setFilterSheet(null)} />}
+    {familyOf && <LiveFamilySheet family={familyOf.family} chosen={familyOf.chosen} onClose={() => setFamilyOf(null)} onPlay={(station) => { setFamilyOf(null); playStation(station); }} onDetails={(station) => { setFamilyOf(null); setSelectedId(station.id); }} />}
     {selected && <LiveStationSheet key={selected.id} station={selected} preferredLanguages={preferredLanguages} qualityMode={connection.mode} onClose={() => setSelectedId(null)} onPlay={play} onFavorite={toggleFavorite} onCustomize={() => { setEditing(selected); setSelectedId(null); }} />}
     {editing && <LiveChannelEditor station={editing} countries={facets.countries.map(item => item.value)} languages={facets.languages.map(item => item.value)} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setGeneration(value => value + 1); }} />}
     {showInventory && <LiveModal title={tx('Votre catalogue, en toute transparence', 'Your catalog, clearly counted')} onClose={() => setShowInventory(false)}><ScrollView contentContainerStyle={styles.section}><Text style={styles.collectionTitle}>{tx(`${formatCount(stations.length)} chaînes regroupées`, `${formatCount(stations.length)} grouped channels`)}</Text><Text style={styles.subtitle}>{tx('Les versions de qualité et de langue sont regroupées. Aucun flux importé n’est supprimé par ce classement. Les pays et langues non précisés restent accessibles dans Toutes les chaînes.', 'Quality and language variants are grouped. No imported stream is removed by this organization. Channels with unspecified countries or languages remain accessible in All channels.')}</Text>{catalog?.sources.filter((source) => !playlistId || source.id === playlistId).map((source) => <View key={source.id} style={styles.inventorySource}><Text style={styles.collectionTitle}>{source.name}</Text><Text style={styles.subtitle}>{tx(`${formatCount(source.imported)} flux en base · ${formatCount(source.expected)} annoncés lors du dernier import`, `${formatCount(source.imported)} stored streams · ${formatCount(source.expected)} reported during last import`)}</Text>{source.imported !== source.expected && <Text style={styles.error}>{tx('Écart détecté : actualisez cette source depuis la bibliothèque.', 'Count mismatch: refresh this source from the library.')}</Text>}</View>)}<Text style={styles.subtitle}>{tx('Une chaîne reste introuvable ? Actualisez la source dans Bibliothèque et vérifiez ses dossiers fournisseur. Une chaîne absente du fournisseur ne peut pas être ajoutée automatiquement.', 'Still missing a channel? Refresh the source in Library and check its provider folders. A channel absent from the provider cannot be added automatically.')}</Text><ActionButton label={tx('Gérer et actualiser mes sources', 'Manage and refresh my sources')} onPress={() => { setShowInventory(false); router.push('/(tabs)/library'); }} /></ScrollView></LiveModal>}

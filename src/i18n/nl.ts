@@ -1046,6 +1046,12 @@ const nl: Record<string, string> = {
   "Sorting {0} channels…": "{0} zenders sorteren…",
   "Last movies and series load": "Laatste keer films en series geladen",
   "Loading movies and series failed. Try again from Movies & Series or Sources.": "Laden van films en series mislukt. Probeer het opnieuw via Films & series of Bronnen.",
+  "Each version is a channel of its own, with its own commentary: choose the one to watch.": "Elke versie is een aparte zender met eigen commentaar: kies welke u wilt kijken.",
+  "Watch in {0}": "Kijken in het {0}",
+  "More options: {0}": "Meer opties: {0}",
+  "versions {0}": "versies {0}",
+  "Channels by language": "Zenders per taal",
+  "Arabic, French, English…: every version of a channel stays at hand.": "Arabisch, Frans, Engels…: elke versie van een zender binnen handbereik.",
 };
 
 export default nl;

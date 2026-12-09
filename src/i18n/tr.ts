@@ -1046,6 +1046,12 @@ const tr: Record<string, string> = {
   "Sorting {0} channels…": "{0} kanal sıralanıyor…",
   "Last movies and series load": "Son film ve dizi yüklemesi",
   "Loading movies and series failed. Try again from Movies & Series or Sources.": "Filmler ve diziler yüklenemedi. Film ve Diziler veya Kaynaklar bölümünden yeniden deneyin.",
+  "Each version is a channel of its own, with its own commentary: choose the one to watch.": "Her sürüm kendi yorumuyla ayrı bir kanaldır: izlemek istediğinizi seçin.",
+  "Watch in {0}": "{0} izle",
+  "More options: {0}": "Diğer seçenekler: {0}",
+  "versions {0}": "sürümler {0}",
+  "Channels by language": "Dile göre kanallar",
+  "Arabic, French, English…: every version of a channel stays at hand.": "Arapça, Fransızca, İngilizce…: bir kanalın her sürümü elinizin altında.",
 };
 
 export default tr;

@@ -223,6 +223,14 @@ export async function sportEventStationsInSlices(stations: readonly LiveStation[
   return active() ? found : null;
 }
 
+/** An event channel's name with nothing to watch at `now` (an empty slot, an event over): hidden from lists and search. */
+export function isDeadEventName(name: string, now: number) {
+  if (!mayBeSportEvent(name)) return false;
+  if (isDeadSportEvent(name)) return true;
+  const timing = sportTiming(readSportEvent(name, now), now);
+  return timing === 'empty' || timing === 'over';
+}
+
 /** Event channels with nothing to watch at `now`: an empty slot, or an event over. */
 export function deadEventStations(events: readonly SportEventStation[], now: number) {
   return new Set(events.filter(({ event }) => { const timing = sportTiming(event, now); return timing === 'empty' || timing === 'over'; }).map(({ station }) => station.id));

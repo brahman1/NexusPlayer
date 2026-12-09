@@ -1046,6 +1046,12 @@ const ar: Record<string, string> = {
   "Sorting {0} channels…": "جارٍ ترتيب {0} قناة…",
   "Last movies and series load": "آخر تحميل للأفلام والمسلسلات",
   "Loading movies and series failed. Try again from Movies & Series or Sources.": "فشل تحميل الأفلام والمسلسلات. أعد المحاولة من أفلام ومسلسلات أو المصادر.",
+  "Each version is a channel of its own, with its own commentary: choose the one to watch.": "كل نسخة قناة مستقلة بتعليقها الخاص: اختر التي تريد مشاهدتها.",
+  "Watch in {0}": "المشاهدة بـ{0}",
+  "More options: {0}": "مزيد من الخيارات: {0}",
+  "versions {0}": "النسخ {0}",
+  "Channels by language": "القنوات حسب اللغة",
+  "Arabic, French, English…: every version of a channel stays at hand.": "العربية، الفرنسية، الإنجليزية…: كل نسخة من القناة في متناولك.",
 };
 
 export default ar;

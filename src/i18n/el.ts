@@ -1046,6 +1046,12 @@ const el: Record<string, string> = {
   "Sorting {0} channels…": "Ταξινόμηση {0} καναλιών…",
   "Last movies and series load": "Τελευταία φόρτωση ταινιών και σειρών",
   "Loading movies and series failed. Try again from Movies & Series or Sources.": "Η φόρτωση ταινιών και σειρών απέτυχε. Δοκιμάστε ξανά από Ταινίες & Σειρές ή Πηγές.",
+  "Each version is a channel of its own, with its own commentary: choose the one to watch.": "Κάθε έκδοση είναι ξεχωριστό κανάλι, με τον δικό της σχολιασμό: επιλέξτε ποια θα δείτε.",
+  "Watch in {0}": "Παρακολούθηση στα {0}",
+  "More options: {0}": "Περισσότερες επιλογές: {0}",
+  "versions {0}": "εκδόσεις {0}",
+  "Channels by language": "Κανάλια ανά γλώσσα",
+  "Arabic, French, English…: every version of a channel stays at hand.": "Αραβικά, γαλλικά, αγγλικά…: κάθε έκδοση ενός καναλιού είναι πάντα διαθέσιμη.",
 };
 
 export default el;

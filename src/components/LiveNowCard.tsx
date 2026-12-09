@@ -26,9 +26,11 @@ export function AiredBar({ share, style }: { share: number; style?: object }) {
  * of it has aired. Without guide data the card still names the channel and says so; while the guide
  * is being read (`loading`) it says nothing yet. `showNext` adds what follows.
  */
-export function LiveNowCard({ tile, width, now, onPress, onFocus, onLongPress, autoFocus, loading = false, showNext = false }: {
+export function LiveNowCard({ tile, width, now, onPress, onFocus, onLongPress, autoFocus, loading = false, showNext = false, versions }: {
   tile: LiveTile; width: number; now: number; onPress: () => void; onFocus?: () => void; onLongPress?: () => void;
   autoFocus?: boolean; loading?: boolean; showNext?: boolean;
+  /** The channel's versions (`AR · FR · EN`), the one played first: a long press lists them all. */
+  versions?: string[];
 }) {
   const { language, tx } = useI18n();
   const [failedLogo, setFailedLogo] = useState<string | null>(null);
@@ -37,7 +39,7 @@ export function LiveNowCard({ tile, width, now, onPress, onFocus, onLongPress, a
   const next = showNext && tile.next ? tx(`Ensuite ${new Date(tile.next.startsAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })} · ${tile.next.title}`, `Next ${new Date(tile.next.startsAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })} · ${tile.next.title}`) : null;
   const time = slot ? slotTime(slot, language) : null;
   const logo = station.logoUrl && station.logoUrl !== failedLogo ? station.logoUrl : null;
-  return <FocusableCard accessibilityLabel={[station.name, station.isFavorite && tx('favori', 'favorite'), title, time, next].filter(Boolean).join(', ')} accessibilityRole="button" autoFocus={autoFocus} focusKey={`live:${station.id}`} onFocus={onFocus} onLongPress={onLongPress} onPress={onPress} style={[styles.card, { width }]}>
+  return <FocusableCard accessibilityLabel={[station.name, versions && versions.length > 1 && tx(`versions ${versions.join(', ')}`, `versions ${versions.join(', ')}`), station.isFavorite && tx('favori', 'favorite'), title, time, next].filter(Boolean).join(', ')} accessibilityRole="button" autoFocus={autoFocus} focusKey={`live:${station.id}`} onFocus={onFocus} onLongPress={onLongPress} onPress={onPress} style={[styles.card, { width }]}>
     <View style={[styles.art, { height: Math.round(width * 0.5) }]}>
       {logo ? <Image accessible={false} contentFit="contain" onError={() => setFailedLogo(logo)} source={{ uri: logo }} style={styles.logo} />
         : <Text numberOfLines={2} style={styles.name}>{station.name}</Text>}
@@ -48,6 +50,7 @@ export function LiveNowCard({ tile, width, now, onPress, onFocus, onLongPress, a
     <View style={styles.body}>
       <Text numberOfLines={1} style={[styles.title, !slot && styles.unknown]}>{title}</Text>
       <Text numberOfLines={1} style={styles.meta}>{[station.name, time].filter(Boolean).join(' · ')}</Text>
+      {versions && versions.length > 1 && <Text numberOfLines={1} style={styles.versions} testID="live-versions">{versions.join(' · ')}</Text>}
       {slot && <AiredBar share={airedShare(slot, now)} />}
       {next && <Text numberOfLines={1} style={styles.meta}>{next}</Text>}
     </View>
@@ -58,22 +61,27 @@ export function LiveNowCard({ tile, width, now, onPress, onFocus, onLongPress, a
  * The same channel as a phone row: logo, name, then what is on and how much has aired. Eight to ten
  * rows fill an iPhone where the two-column cards showed four channels.
  */
-export function LiveNowRow({ tile, now, onPress, onLongPress, loading = false }: {
+export function LiveNowRow({ tile, now, onPress, onLongPress, loading = false, versions }: {
   tile: LiveTile; now: number; onPress: () => void; onLongPress?: () => void; loading?: boolean;
+  /** The channel's versions (`AR · FR · EN`), the one played first: a long press lists them all. */
+  versions?: string[];
 }) {
   const { language, tx } = useI18n();
   const [failedLogo, setFailedLogo] = useState<string | null>(null);
   const { station, now: slot } = tile;
   const programme = slot ? `${slotTime(slot, language)} · ${slot.title}` : loading ? ' ' : tx('Programme non communiqué', 'No programme information');
   const logo = station.logoUrl && station.logoUrl !== failedLogo ? station.logoUrl : null;
-  return <FocusableCard accessibilityLabel={[station.name, station.isFavorite && tx('favori', 'favorite'), slot?.title, slot && slotTime(slot, language)].filter(Boolean).join(', ')} accessibilityRole="button"
+  return <FocusableCard accessibilityLabel={[station.name, versions && versions.length > 1 && tx(`versions ${versions.join(', ')}`, `versions ${versions.join(', ')}`), station.isFavorite && tx('favori', 'favorite'), slot?.title, slot && slotTime(slot, language)].filter(Boolean).join(', ')} accessibilityRole="button"
     focusKey={`live:${station.id}`} onLongPress={onLongPress} onPress={onPress} still style={rowStyles.row}>
     <View style={rowStyles.logoBox}>
       {logo ? <Image accessible={false} contentFit="contain" onError={() => setFailedLogo(logo)} source={{ uri: logo }} style={rowStyles.logo} />
         : <Text numberOfLines={1} style={rowStyles.initials}>{station.name.slice(0, 3).toUpperCase()}</Text>}
     </View>
     <View style={rowStyles.body}>
-      <Text numberOfLines={1} style={rowStyles.name}>{station.name}</Text>
+      <View style={rowStyles.nameLine}>
+        <Text numberOfLines={1} style={rowStyles.name}>{station.name}</Text>
+        {versions && versions.length > 1 && <Text numberOfLines={1} style={rowStyles.versions} testID="live-versions">{versions.join(' · ')}</Text>}
+      </View>
       <Text numberOfLines={1} style={[rowStyles.programme, !slot && rowStyles.unknown]}>{programme}</Text>
       {slot && <AiredBar share={airedShare(slot, now)} style={rowStyles.bar} />}
     </View>
@@ -87,7 +95,9 @@ const rowStyles = StyleSheet.create({
   logo: { height: 36, width: 60 },
   initials: { color: colors.text, fontSize: textScale.label, fontWeight: '700' },
   body: { flex: 1, gap: 3, minWidth: 0 },
-  name: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '700' },
+  nameLine: { alignItems: 'baseline', flexDirection: 'row', gap: spacing.sm },
+  name: { color: colors.text, flexShrink: 1, fontSize: textScale.cardTitle, fontWeight: '700' },
+  versions: { color: colors.textMuted, flexShrink: 0, fontSize: textScale.meta, fontWeight: '600' },
   programme: { color: colors.textMuted, fontSize: textScale.meta },
   unknown: { fontStyle: 'italic' },
   bar: { height: 3, marginTop: 2 },
@@ -106,6 +116,7 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600' },
   unknown: { color: colors.textMuted, fontWeight: '500' },
   meta: { color: colors.textMuted, fontSize: textScale.meta },
+  versions: { color: colors.textMuted, fontSize: textScale.meta, fontWeight: '600' },
   track: { backgroundColor: colors.border, borderRadius: radii.xs, height: 4, overflow: 'hidden' },
   fill: { backgroundColor: colors.accent, borderRadius: radii.xs, height: '100%' },
 });
