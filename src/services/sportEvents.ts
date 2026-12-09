@@ -97,11 +97,15 @@ export function matchSides(title: string): string[] {
   return parts.length === 2 ? parts : [];
 }
 
-/** Cheap check before reading a name: event names carry a `|`, an `@` or a time. */
-export const mayBeSportEvent = (name: string) => /[|@]|\d:\d\d|\d[./]\d{1,2}\s*$/.test(name);
+// An event over, as providers mark it: `ENDED | …`, `END | …`, or `ENDED …` / `FINISHED …` with a time written
+// `09 00 EST` (no colon). `END` alone needs the bar: « End TV » stays a channel.
+const OVER = /^\s*(?:(?:ENDED|END|FINISHED)\s*\||(?:ENDED|FINISHED)\s)/i;
+
+/** Cheap check before reading a name: event names carry a `|`, an `@` or a time, or say the event is over. */
+export const mayBeSportEvent = (name: string) => /[|@]|\d:\d\d|\d[./]\d{1,2}\s*$/.test(name) || OVER.test(name);
 
 /** A provider's slot with nothing on, or an event over: never offered as something to watch. */
-export const isDeadSportEvent = (name: string) => mayBeSportEvent(name) && (EMPTY.test(name) || /^\s*(ENDED|END|FINISHED)\s*\|/i.test(name));
+export const isDeadSportEvent = (name: string) => mayBeSportEvent(name) && (EMPTY.test(name) || OVER.test(name));
 
 /**
  * True when a title names two sides (`PSG - OM`, `Lens / Monaco`, `Lakers vs Celtics`), or a race, a fight or
@@ -231,6 +235,17 @@ export function isDeadEventName(name: string, now: number) {
   if (isDeadSportEvent(name)) return true;
   const timing = sportTiming(readSportEvent(name, now), now);
   return timing === 'empty' || timing === 'over';
+}
+
+/**
+ * A zapping list without the event channels that have nothing to watch at `now`, as the Live lists and search
+ * already hide them. The channel playing stays, so zapping still starts from it.
+ */
+export function withoutDeadEvents(stations: LiveStation[], keepId: string | null, now: number) {
+  // The provider's own names: the station's is cleaned for display and loses the `|` an event name is told by.
+  const dead = (station: LiveStation) => station.variants.length > 0 && station.variants.every((variant) => isDeadEventName(variant.name, now));
+  const kept = stations.filter((station) => station.id === keepId || !dead(station));
+  return kept.length === stations.length ? stations : kept;
 }
 
 /** Event channels with nothing to watch at `now`: an empty slot, or an event over. */

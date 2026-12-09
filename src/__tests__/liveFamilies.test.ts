@@ -2,7 +2,7 @@ import { prefixLanguage } from '../services/channelPresentation';
 import { detectQuality } from '../services/contentTaxonomy';
 import { createLiveCatalogIndex, type LiveRecord, type LiveStation } from '../services/liveCatalog';
 import { defaultFamilyMember, familyVersionLabels, groupLiveFamilies, MAX_FAMILY_VERSIONS } from '../services/liveFamilies';
-import { isDeadEventName } from '../services/sportEvents';
+import { isDeadEventName, withoutDeadEvents } from '../services/sportEvents';
 
 let next = 0;
 const record = (name: string, categoryName: string, extra: Partial<LiveRecord> = {}): LiveRecord => ({
@@ -79,5 +79,18 @@ describe('event channels with nothing to watch', () => {
     expect(isDeadEventName('End | Team A vs. Team B | all | 06-12-2026 | 12:00 (GMT) | FR: SOCCER PPV 26', now)).toBe(true);
     expect(isDeadEventName('Next | Team C vs. Team D | Cup | 2026-12-06 | 21:00 (GMT) | FR: SOCCER PPV 23', now)).toBe(false);
     expect(isDeadEventName('beIN SPORTS 1', now)).toBe(false);
+    expect(isDeadEventName('ENDED Team E vs. Team F Sun 06 Dec 09 00 EST US PPV 7', now)).toBe(true);
+  });
+
+  it('are skipped when zapping, except the one playing', () => {
+    const stations = build([
+      record('Next | Team C vs. Team D | Cup | 2026-12-06 | 21:00 (GMT) | US: EVENT PPV 1', 'US| Events'),
+      record('ENDED Team E vs. Team F Sun 06 Dec 09 00 EST US PPV 2', 'US| Events'),
+      record('NO EVENT STREAMING NOW - | US: EVENT PPV 3', 'US| Events'),
+    ]);
+    const [announced, ended, empty] = ['PPV 1', 'PPV 2', 'PPV 3'].map((key) => stations.find((station) => station.variants[0]!.name.includes(key))!);
+    expect(withoutDeadEvents(stations, announced!.id, now).map((station) => station.id)).toEqual([announced!.id]);
+    expect(withoutDeadEvents(stations, ended!.id, now).map((station) => station.id).sort()).toEqual([announced!.id, ended!.id].sort());
+    expect(empty).toBeDefined();
   });
 });

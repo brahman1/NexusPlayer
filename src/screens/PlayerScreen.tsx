@@ -38,6 +38,7 @@ import { ChannelNumberEntry, LiveChannelPanel, LiveZapBanner } from '../componen
 import { CHANNEL_NUMBER_SETTLE_MS, typeChannelDigit } from '../services/channelNumberEntry';
 import { emptyWatchTrail, followWatchTrail, type WatchTrail } from '../services/channelRecall';
 import { keptZapScope, zapNeighbour, type ZapOrigin } from '../services/liveSchedule';
+import { withoutDeadEvents } from '../services/sportEvents';
 import { ZapBurst } from '../services/zapBurst';
 import { CopyNotice } from '../components/CopyNotice';
 import { LiveFailurePanel } from '../components/LiveFailurePanel';
@@ -357,7 +358,10 @@ export function PlayerScreen() {
   const kept = useMemo(() => currentStation && channel && liveStations?.length ? keptZapScope(liveStations, zapOrigin, currentStation, channel.id) : null, [channel, currentStation, liveStations, zapOrigin]);
   if (kept && (kept.origin.station !== zapOrigin?.station || kept.origin.channel !== zapOrigin.channel)) setZapOrigin(kept.origin);
   const zapping = kept?.scope ?? null;
-  const zapStations = useMemo(() => zapping?.stations ?? [], [zapping]);
+  // Event channels whose match is over or not announced are skipped, as in the Live lists (read at opening).
+  const [openedAt] = useState(Date.now);
+  const playingStationId = currentStation?.id ?? null;
+  const zapStations = useMemo(() => withoutDeadEvents(zapping?.stations ?? [], playingStationId, openedAt), [zapping, playingStationId, openedAt]);
   const tuneTo = useCallback((id: string) => {
     const request = ++zapRequest.current;
     switchingRef.current = true; setSwitching(true); setError(null); setShowVersions(false);
