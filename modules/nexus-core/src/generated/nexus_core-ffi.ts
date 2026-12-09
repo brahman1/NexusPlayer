@@ -71,6 +71,8 @@ interface NativeModuleInterface {
     ubrn_uniffi_nexus_core_fn_free_database(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     ubrn_uniffi_nexus_core_fn_clone_m3ureader(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_nexus_core_fn_free_m3ureader(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
+    ubrn_uniffi_nexus_core_fn_clone_xmltvreader(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
+    ubrn_uniffi_nexus_core_fn_free_xmltvreader(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     ubrn_uniffi_nexus_core_fn_clone_xtreamsectionreader(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_nexus_core_fn_free_xtreamsectionreader(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     ubrn_uniffi_nexus_core_fn_func_core_version(uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -92,11 +94,18 @@ interface NativeModuleInterface {
     ubrn_uniffi_nexus_core_fn_method_database_run(uniffiSelf: bigint, sql: Uint8Array, params: Uint8Array): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_stage_search_documents(uniffiSelf: bigint, after: Uint8Array, limit: number): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_start_aggregation(uniffiSelf: bigint, options: Uint8Array): bigint;
+    ubrn_uniffi_nexus_core_fn_method_database_store_guide_programmes(uniffiSelf: bigint, reader: bigint, playlistId: Uint8Array, syncStamp: number): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_store_m3u(uniffiSelf: bigint, reader: bigint): bigint;
     ubrn_uniffi_nexus_core_fn_method_database_store_xtream_section(uniffiSelf: bigint, reader: bigint): bigint;
     ubrn_uniffi_nexus_core_fn_constructor_m3ureader_new(playlistId: Uint8Array, charset: Uint8Array, region: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_nexus_core_fn_method_m3ureader_finish(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     ubrn_uniffi_nexus_core_fn_method_m3ureader_push(uniffiSelf: bigint, chunk: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
+    ubrn_uniffi_nexus_core_fn_constructor_xmltvreader_new(channels: Uint8Array, from: Uint8Array, to: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
+    ubrn_uniffi_nexus_core_fn_method_xmltvreader_finish(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
+    ubrn_uniffi_nexus_core_fn_method_xmltvreader_programmes(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
+    ubrn_uniffi_nexus_core_fn_method_xmltvreader_push(uniffiSelf: bigint, chunk: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
+    ubrn_uniffi_nexus_core_fn_method_xmltvreader_title_count(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
+    ubrn_uniffi_nexus_core_fn_method_xmltvreader_titles(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     ubrn_uniffi_nexus_core_fn_constructor_xtreamsectionreader_new(section: Uint8Array, playlistId: Uint8Array, categories: Uint8Array, region: Uint8Array, localOffsetMinutes: number, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_finish(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
     ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_listed_series(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -121,17 +130,25 @@ interface NativeModuleInterface {
     ubrn_uniffi_nexus_core_checksum_method_database_run(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_stage_search_documents(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_start_aggregation(): number;
+    ubrn_uniffi_nexus_core_checksum_method_database_store_guide_programmes(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_store_m3u(): number;
     ubrn_uniffi_nexus_core_checksum_method_database_store_xtream_section(): number;
     ubrn_uniffi_nexus_core_checksum_constructor_m3ureader_new(): number;
     ubrn_uniffi_nexus_core_checksum_method_m3ureader_finish(): number;
     ubrn_uniffi_nexus_core_checksum_method_m3ureader_push(): number;
+    ubrn_uniffi_nexus_core_checksum_constructor_xmltvreader_new(): number;
+    ubrn_uniffi_nexus_core_checksum_method_xmltvreader_finish(): number;
+    ubrn_uniffi_nexus_core_checksum_method_xmltvreader_programmes(): number;
+    ubrn_uniffi_nexus_core_checksum_method_xmltvreader_push(): number;
+    ubrn_uniffi_nexus_core_checksum_method_xmltvreader_title_count(): number;
+    ubrn_uniffi_nexus_core_checksum_method_xmltvreader_titles(): number;
     ubrn_uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new(): number;
     ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_finish(): number;
     ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_listed_series(): number;
     ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_push(): number;
     ubrn_uniffi_internal_fn_method_xtreamsectionreader_ffi__bless_pointer(pointer: bigint, uniffi_out_err: UniffiRustCallStatus): UniffiGcObject;
     ubrn_uniffi_internal_fn_method_m3ureader_ffi__bless_pointer(pointer: bigint, uniffi_out_err: UniffiRustCallStatus): UniffiGcObject;
+    ubrn_uniffi_internal_fn_method_xmltvreader_ffi__bless_pointer(pointer: bigint, uniffi_out_err: UniffiRustCallStatus): UniffiGcObject;
     ubrn_uniffi_internal_fn_method_database_ffi__bless_pointer(pointer: bigint, uniffi_out_err: UniffiRustCallStatus): UniffiGcObject;
     // Codegen call sites use these via `nativeModule().rustbuffer_alloc(...)`
     // and `nativeModule().rustbuffer_free(...)`. The JSI host object exposes

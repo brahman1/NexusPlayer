@@ -94,6 +94,7 @@ export function parseXmltv(content: string) {
 export function createXmltvStream(filter: XmltvFilter, onProgramme: (programme: ParsedXmltvProgramme) => void) {
   let buffer = '';
   const pattern = /<programme\b([^>]*)>([\s\S]*?)<\/programme>/gi;
+  const opening = /<programme/gi;
   const drain = () => {
     pattern.lastIndex = 0;
     let consumed = 0;
@@ -103,8 +104,10 @@ export function createXmltvStream(filter: XmltvFilter, onProgramme: (programme: 
       const programme = programmeFrom(match[1] ?? '', match[2] ?? '', utf8Text, filter);
       if (programme) onProgramme(programme);
     }
-    // Keep only what may still become a programme: the channel list before them is never needed.
-    const open = buffer.indexOf('<programme', consumed);
+    // Keep only what may still become a programme: the channel list before them is never needed. Whatever
+    // its case, as the pattern reads `<PROGRAMME`: one cut between two pieces was lost.
+    opening.lastIndex = consumed;
+    const open = opening.exec(buffer)?.index ?? -1;
     buffer = open >= 0 ? buffer.slice(open) : buffer.slice(Math.max(consumed, buffer.length - 16));
   };
   return {

@@ -4,6 +4,7 @@
 uniffi::setup_scaffolding!();
 
 mod catalog;
+mod guide;
 mod js;
 mod m3u;
 mod memory;
@@ -23,6 +24,7 @@ mod refresh;
 mod search;
 
 pub use catalog::{count_catalog_entries, CatalogError};
+pub use guide::{GuideError, XmltvReader};
 pub use m3u::{M3uError, M3uReader, M3uSummary};
 pub use memory::{native_memory, NativeMemory};
 pub use normalize::{normalize_batch, NormalizeError};

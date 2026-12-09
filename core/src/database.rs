@@ -296,6 +296,26 @@ impl Database {
         .await
     }
 
+    /// Writes the guide programmes `reader` kept since the last call, in the transaction the app opened, as
+    /// `syncXtreamGuide` did (`guide.rs`); `sync_stamp` marks them as this download's. Returns how many.
+    pub async fn store_guide_programmes(&self, reader: Arc<crate::guide::XmltvReader>, playlist_id: String, sync_stamp: f64) -> Result<u32, DatabaseError> {
+        let programmes = reader.take().map_err(|error| DatabaseError::Parameters(error.to_string()))?;
+        self.submit(move |session| {
+            let mut insert = session.connection.prepare_cached(
+                "INSERT INTO epg_programmes (id, playlist_id, channel_tvg_id, title, description, starts_at, ends_at, sync_stamp) VALUES (?,?,?,?,?,?,?,?)
+  ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description, ends_at = excluded.ends_at, sync_stamp = excluded.sync_stamp",
+            )?;
+            // A JavaScript number: an integer when it has no fraction.
+            let stamp = if sync_stamp.fract() == 0.0 { rusqlite::types::Value::Integer(sync_stamp as i64) } else { rusqlite::types::Value::Real(sync_stamp) };
+            for programme in &programmes {
+                let id = crate::js::stable_id("epg", &format!("{playlist_id}:{}:{}", programme.channel, programme.starts_at));
+                insert.execute(rusqlite::params![id, playlist_id, programme.channel, programme.title, programme.description, programme.starts_at, programme.ends_at, stamp])?;
+            }
+            Ok(programmes.len() as u32)
+        })
+        .await
+    }
+
     /// One staging batch of a search index rebuild, inside the transaction the app opened: the words of the
     /// identities after `after` (at most `limit`) written to `search_documents_next` (`search.rs`). Returns
     /// `{count, last, ...timings}` as JSON.

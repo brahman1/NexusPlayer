@@ -1,4 +1,4 @@
-import type { M3uChanges, M3uReaderLike, XtreamCatalogChanges, XtreamSectionReaderLike } from 'nexus-core';
+import type { M3uChanges, M3uReaderLike, XmltvReaderLike, XtreamCatalogChanges, XtreamSectionReaderLike } from 'nexus-core';
 
 // The part of expo-sqlite's API the app uses. Android runs it on the Rust core (`sqliteDriver.android.ts`); iOS and
 // the web still run expo-sqlite (`sqliteDriver.ts`) until the core is built for them.
@@ -41,6 +41,8 @@ export interface SQLiteDatabase {
   aggregateBatch?(cursor: string, epoch: number): Promise<string>;
   /** Android only: the search words of the identities after `after` (at most `limit`), staged in the open transaction (`core/src/search.rs`). */
   stageSearchDocuments?(after: string, limit: number): Promise<string>;
+  /** Android: writes the guide programmes the core's reader kept since the last call (`guideReader.android.ts`). */
+  storeGuideProgrammes?(reader: XmltvReaderLike, playlistId: string, syncStamp: number): Promise<number>;
 }
 
 /** Opens `name` in the app's database folder; `useNewConnection` gives a connection nothing else shares. */

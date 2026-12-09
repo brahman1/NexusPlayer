@@ -902,3 +902,20 @@ La première ouverture après la mise à jour reconstruit le catalogue Live une 
 Le critère de 240 s n'est pas encore tenu : le classement finit à lui seul vers 223 s, ralenti par le guide qui se lit en même temps en JavaScript (128 s). Le guide passe à son tour dans le cœur.
 
 **Version Cast fixée.** `react-native-google-cast` demandait la dernière version de `play-services-cast-framework`. La 23.0.0 exige mediarouter 1.9.0-beta01 (SDK 37, plugin Android 9.1) : plus aucune compilation ne passait. `plugins/withNexusPlayback.js` fixe la 22.1.0.
+
+## R4 — Guide XMLTV dans le cœur (2026-12-09)
+
+**Avant.** Au premier import, le guide (165 Mo, 147 000 programmes gardés) se lisait en JavaScript pendant le classement : décompression par pako et découpage par expressions régulières sur Hermes sans JIT. `perf:import:guide` : 128,6 s sur l'émulateur TV, tas JavaScript à 168 Mo. Le classement, qui partage le même fil, finissait vers 223 s.
+
+**Changement** (`core/src/guide.rs`, `src/services/guideReader.android.ts`) : sur Android, les octets reçus vont au cœur, qui décompresse le gzip (flate2), garde les programmes des chaînes de la source dans la fenêtre du guide et les écrit dans la transaction de l'app (`storeGuideProgrammes`). JavaScript ne fait plus que transmettre les octets. Ailleurs, `xmltvParser.ts` garde son chemin.
+
+Programmes identiques à ceux de `createXmltvStream` (`npm run verify:guide`) : 69 558 programmes sur le guide du serveur de test (165 Mo), en morceaux de 8 191 et 65 536 octets, en gzip à deux membres, et sur un guide de cas limites (entités, majuscules, apostrophes, dates invalides, octets cassés, programme coupé). La comparaison a révélé un défaut commun aux deux lecteurs : un `<PROGRAMME` en majuscules était perdu quand un morceau le coupait. Il est corrigé des deux côtés.
+
+| Émulateur TV, premier import (2 mesures) | Avant | Après |
+|---|---|---|
+| `perf:import:guide` | 128,6 s | **36,5 s** |
+| Tas JavaScript à la fin du guide | 168 Mo | 116 Mo |
+| Fin du classement | 223 s | 184 à 213 s |
+| Recherche prête après « Continuer » | 258 à 260 s | **224 et 254 s** (moyenne 239 s) |
+
+Le critère de 240 s est tenu en moyenne, pas à chaque mesure : l'écart entre les deux vient surtout du catalogue (enregistré à 52 s dans un cas, 72 s dans l'autre), que l'émulateur écrit à 32 Mo/s. Il reste à le mesurer sur un vrai boîtier.

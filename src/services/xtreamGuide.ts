@@ -9,6 +9,7 @@ import type { XtreamCredentials } from '../types/domain';
 import { catalogOrganizing } from './catalogOrganizing';
 import { guideNetworkAllowed } from './guideNetwork';
 import { backgroundTurn } from './foregroundWork';
+import { createCoreGuideReader } from './guideReader';
 import { notifyGuideUpdated, setGuideLoading } from './guideUpdates';
 import { withHttpResponse } from './httpRequest';
 import { perfMark } from './perfMarkers';
@@ -117,11 +118,31 @@ export async function syncXtreamGuide(playlistId: string, serverUrl: string, cre
   const from = new Date(startedAt - GUIDE_PAST_MS).toISOString();
   const to = new Date(startedAt + GUIDE_AHEAD_MS).toISOString();
   const writer = await openBatchWriter();
+  // Android: the core reads the guide, gzip included, and writes its programmes (`guideReader.android.ts`).
+  const core = createCoreGuideReader([...channels], from, to);
+  let waiting = 0;
   const titles = new Set<string>();
   // `deferredTitles`: title words left to the end of the catalog's classification.
   const stats = { programmes: 0, bytes: 0, transactions: 0, longestMs: 0, deferredTitles: 0 };
   let pending: ParsedXmltvProgramme[] = [];
+  const written = (started: number) => {
+    stats.transactions++;
+    stats.longestMs = Math.max(stats.longestMs, Date.now() - started);
+    if (stats.transactions % NOTIFY_EVERY === 1) notifyGuideUpdated();
+  };
   const write = async () => {
+    if (core) {
+      if (!waiting) return;
+      waiting = 0;
+      await backgroundTurn();
+      let started = 0;
+      await writer.transaction(async (connection) => {
+        started = Date.now();
+        await core.store(connection, playlistId, startedAt);
+      });
+      written(started);
+      return;
+    }
     const rows = pending;
     pending = [];
     if (!rows.length) return;
@@ -138,9 +159,7 @@ export async function syncXtreamGuide(playlistId: string, serverUrl: string, cre
       started = Date.now();
       for (const [sql, values] of statements) await connection.runAsync(sql, ...values);
     });
-    stats.transactions++;
-    stats.longestMs = Math.max(stats.longestMs, Date.now() - started);
-    if (stats.transactions % NOTIFY_EVERY === 1) notifyGuideUpdated();
+    written(started);
   };
   const stream = createXmltvStream({ wanted: (channel) => channels.has(channel), window: { from, to } }, (programme) => {
     pending.push(programme);
@@ -167,6 +186,12 @@ export async function syncXtreamGuide(playlistId: string, serverUrl: string, cre
           progress();
           stats.bytes += value.byteLength;
           if (stats.bytes > MAX_GUIDE_BYTES) throw new Error(translate('Le guide TV dépasse la taille maximale autorisée.', 'The TV guide exceeds the maximum allowed size.'));
+          if (core) {
+            waiting = core.push(value);
+            await giveTurn();
+            if (waiting >= ROWS_PER_TRANSACTION) await write();
+            continue;
+          }
           // Gzip is recognized by its first bytes: some transports already unpacked it.
           if (inflater === undefined) {
             inflater = value[0] === 0x1f && value[1] === 0x8b ? new Inflate({ chunkSize: 65_536 }) : null;
@@ -180,6 +205,7 @@ export async function syncXtreamGuide(playlistId: string, serverUrl: string, cre
           await giveTurn();
           if (pending.length >= ROWS_PER_TRANSACTION) await write();
         }
+        if (core) waiting = core.finish();
         if (inflater) inflater.push(new Uint8Array(0), true);
         stream.end();
       } finally {
@@ -187,6 +213,10 @@ export async function syncXtreamGuide(playlistId: string, serverUrl: string, cre
       }
     }, { fetcher, timeoutMs: 20 * 60 * 1000, idleTimeoutMs: 60_000, headers: { Accept: 'application/xml, text/xml, application/gzip' } });
     await write();
+    if (core) {
+      stats.programmes = core.programmes();
+      for (const title of core.titles()) titles.add(title);
+    }
     if (!stats.programmes) throw new Error(translate('Le guide TV ne contient aucun programme pour ces chaînes.', 'The TV guide has no programme for these channels.'));
     // What the provider no longer lists, and what is over.
     for (;;) {
@@ -222,6 +252,7 @@ export async function syncXtreamGuide(playlistId: string, serverUrl: string, cre
     throw error;
   } finally {
     await writer.close();
+    core?.close();
     notifyGuideUpdated();
   }
 }

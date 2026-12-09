@@ -834,6 +834,112 @@ const FfiConverterTypeDatabaseError = (() => {
 })();
 
 
+// Flat error type: GuideError
+export enum GuideError_Tags {
+    Compressed = "Compressed",
+    Usage = "Usage"
+}
+export const GuideError = (() => {
+    /**
+     * Gzip bytes that do not unpack.
+     */
+    class Compressed extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "GuideError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 1;
+
+        readonly tag = GuideError_Tags.Compressed;
+
+        constructor(message: string) {
+            super("GuideError", "Compressed", message);
+        }
+
+        static instanceOf(e: any): e is Compressed {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 1
+            );
+        }
+    }
+    /**
+     * The reader was used in the wrong order (bytes after `finish`).
+     */
+    class Usage extends UniffiError {
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [uniffiTypeNameSymbol]: string = "GuideError";
+        /**
+         * @private
+         * This field is private and should not be used.
+         */
+        readonly [variantOrdinalSymbol] = 2;
+
+        readonly tag = GuideError_Tags.Usage;
+
+        constructor(message: string) {
+            super("GuideError", "Usage", message);
+        }
+
+        static instanceOf(e: any): e is Usage {
+            return (
+                instanceOf(e) && (e as any)[variantOrdinalSymbol] === 2
+            );
+        }
+    }
+
+    // Utility function which does not rely on instanceof.
+    function instanceOf(e: any): e is GuideError {
+        return (e as any)[uniffiTypeNameSymbol] === "GuideError";
+    }
+    return {
+        Compressed,
+        Usage,
+        instanceOf,
+    };
+})();
+
+// Union type for GuideError error type.
+export type GuideError = InstanceType<
+    typeof GuideError['Compressed' | 'Usage']
+>;
+
+const FfiConverterTypeGuideError = (() => {
+    type TypeName = GuideError;
+    class FfiConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return new GuideError.Compressed(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                case 2: return new GuideError.Usage(
+                    FfiConverterString.readFromCursor(c)
+                );
+            
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            const obj = value as any;
+            const index = obj[variantOrdinalSymbol] as number;
+            c.writeI32(index);
+        }
+        allocationSize(value: TypeName): number {
+            return 4;
+        }
+    }
+    return new FfiConverter();
+})();
+
+
 // Flat error type: M3uError
 export enum M3uError_Tags {
     Unreadable = "Unreadable",
@@ -1622,6 +1728,219 @@ const uniffiTypeM3uReaderObjectFactory: UniffiObjectFactory<M3uReaderLike> = (()
 const FfiConverterTypeM3uReader = new FfiConverterObject(uniffiTypeM3uReaderObjectFactory);
 
 /**
+ * Reads one XMLTV guide from its bytes, keeping the programmes of `channels` that end at `from` or later
+ * and start at `to` or earlier (ISO dates).
+ */
+export interface XmltvReaderLike {
+    
+/**
+ * The guide is complete: reads what is left; returns how many programmes wait to be written.
+ */
+    finish() /*throws*/: number;
+/**
+ * Programmes kept so far, written or not.
+ */
+    programmes() /*throws*/: number;
+/**
+ * The next bytes of the guide (unpacked), cut anywhere; returns how many programmes wait to be written.
+ */
+    push(chunk: ArrayBuffer) /*throws*/: number;
+/**
+ * How many distinct titles.
+ */
+    titleCount() /*throws*/: number;
+/**
+ * The distinct titles of the programmes kept, in the order they came, as a JSON list.
+ */
+    titles() /*throws*/: string;
+}
+/**
+ * @deprecated Use `XmltvReaderLike` instead.
+ */
+export type XmltvReaderInterface = XmltvReaderLike;
+
+
+/**
+ * Reads one XMLTV guide from its bytes, keeping the programmes of `channels` that end at `from` or later
+ * and start at `to` or earlier (ISO dates).
+ */
+export class XmltvReader extends UniffiAbstractObject implements XmltvReaderLike {
+
+    readonly [uniffiTypeNameSymbol] = "XmltvReader";
+    readonly [destructorGuardSymbol]: UniffiGcObject;
+    readonly [pointerLiteralSymbol]: UniffiHandle;
+    constructor(channels: Array<string>, from: string, to: string) {
+        super();
+        const pointer =
+            uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_constructor_xmltvreader_new(
+        FfiConverterSequenceString.lower(channels, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(from, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(to, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+        this[pointerLiteralSymbol] = pointer;
+        this[destructorGuardSymbol] = uniffiTypeXmltvReaderObjectFactory.bless(pointer);
+    }
+
+    
+
+    
+/**
+ * The guide is complete: reads what is left; returns how many programmes wait to be written.
+ */
+    finish(): number /*throws*/ {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeGuideError.lift.bind(FfiConverterTypeGuideError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_xmltvreader_finish(
+                uniffiTypeXmltvReaderObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * Programmes kept so far, written or not.
+ */
+    programmes(): number /*throws*/ {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeGuideError.lift.bind(FfiConverterTypeGuideError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_xmltvreader_programmes(
+                uniffiTypeXmltvReaderObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * The next bytes of the guide (unpacked), cut anywhere; returns how many programmes wait to be written.
+ */
+    push(chunk: ArrayBuffer): number /*throws*/ {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeGuideError.lift.bind(FfiConverterTypeGuideError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_xmltvreader_push(
+                uniffiTypeXmltvReaderObjectFactory.clonePointer(this),
+        FfiConverterArrayBuffer.lower(chunk, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * How many distinct titles.
+ */
+    titleCount(): number /*throws*/ {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeGuideError.lift.bind(FfiConverterTypeGuideError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_xmltvreader_title_count(
+                uniffiTypeXmltvReaderObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * The distinct titles of the programmes kept, in the order they came, as a JSON list.
+ */
+    titles(): string /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeGuideError.lift.bind(FfiConverterTypeGuideError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_xmltvreader_titles(
+                uniffiTypeXmltvReaderObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+
+    uniffiDestroy(): void {
+        const ptr = (this as any)[destructorGuardSymbol];
+        if (ptr !== undefined) {
+            const pointer = uniffiTypeXmltvReaderObjectFactory.pointer(this);
+            uniffiTypeXmltvReaderObjectFactory.freePointer(pointer);
+            uniffiTypeXmltvReaderObjectFactory.unbless(ptr);
+            delete (this as any)[destructorGuardSymbol];
+        }
+    }
+
+    static instanceOf(obj_: any): obj_ is XmltvReader {
+        return uniffiTypeXmltvReaderObjectFactory.isConcreteType(obj_);
+    }
+
+    
+}
+
+const uniffiTypeXmltvReaderObjectFactory: UniffiObjectFactory<XmltvReaderLike> = (() => {
+    
+    return {
+    create(pointer: UniffiHandle): XmltvReaderLike {
+        const instance = Object.create(XmltvReader.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = "XmltvReader";
+        return instance;
+    },
+
+    
+    bless(p: UniffiHandle): UniffiGcObject {
+        return uniffiCaller.rustCall(
+            /*caller:*/ (status) =>
+                nativeModule().ubrn_uniffi_internal_fn_method_xmltvreader_ffi__bless_pointer(p, status),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    unbless(ptr_: UniffiGcObject) {
+        ptr_.markDestroyed();
+    },
+
+    pointer(obj_: XmltvReaderLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+            throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+    },
+
+    clonePointer(obj_: XmltvReaderLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().ubrn_uniffi_nexus_core_fn_clone_xmltvreader(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().ubrn_uniffi_nexus_core_fn_free_xmltvreader(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    isConcreteType(obj_: any): obj_ is XmltvReaderLike {
+        return obj_[destructorGuardSymbol] && obj_[uniffiTypeNameSymbol] === "XmltvReader";
+    },
+}})();
+const FfiConverterTypeXmltvReader = new FfiConverterObject(uniffiTypeXmltvReaderObjectFactory);
+
+/**
  * A connection to a database file, served by its own thread in the order calls arrive.
  */
 export interface DatabaseLike {
@@ -1687,6 +2006,11 @@ export interface DatabaseLike {
  * directory, the viewer's channel corrections and what the app knows of the catalog.
  */
     startAggregation(options: string, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<void>;
+/**
+ * Writes the guide programmes `reader` kept since the last call, in the transaction the app opened, as
+ * `syncXtreamGuide` did (`guide.rs`); `sync_stamp` marks them as this download's. Returns how many.
+ */
+    storeGuideProgrammes(reader: XmltvReaderLike, playlistId: string, syncStamp: number, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<number>;
 /**
  * Writes an M3U playlist the core read, at its first import, on this connection (inside the app's
  * transaction, after the source row); returns the channels written.
@@ -2219,6 +2543,40 @@ private constructor(pointer: UniffiHandle) {
     }
     
 /**
+ * Writes the guide programmes `reader` kept since the last call, in the transaction the app opened, as
+ * `syncXtreamGuide` did (`guide.rs`); `sync_stamp` marks them as this download's. Returns how many.
+ */
+    async storeGuideProgrammes(reader: XmltvReaderLike, playlistId: string, syncStamp: number, asyncOpts_?: { signal: AbortSignal }): Promise<number> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_database_store_guide_programmes(
+                    uniffiTypeDatabaseObjectFactory.clonePointer(this),FfiConverterTypeXmltvReader.lower(reader, nativeModule().rustbuffer_alloc),FfiConverterString.lower(playlistId, nativeModule().rustbuffer_alloc),FfiConverterFloat64.lower(syncStamp, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_u32,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_u32,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_u32,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_u32,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            /*liftFunc:*/ FfiConverterUInt32.lift.bind(FfiConverterUInt32),
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeDatabaseError.lift.bind(FfiConverterTypeDatabaseError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
+    }
+    
+/**
  * Writes an M3U playlist the core read, at its first import, on this connection (inside the app's
  * transaction, after the source row); returns the channels written.
  */
@@ -2442,6 +2800,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_start_aggregation() !== 28189) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_start_aggregation");
     }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_store_guide_programmes() !== 5669) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_store_guide_programmes");
+    }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_database_store_m3u() !== 18527) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_database_store_m3u");
     }
@@ -2456,6 +2817,24 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_m3ureader_push() !== 11718) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_m3ureader_push");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_constructor_xmltvreader_new() !== 1368) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_constructor_xmltvreader_new");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xmltvreader_finish() !== 53074) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xmltvreader_finish");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xmltvreader_programmes() !== 12753) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xmltvreader_programmes");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xmltvreader_push() !== 51342) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xmltvreader_push");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xmltvreader_title_count() !== 3122) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xmltvreader_title_count");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xmltvreader_titles() !== 53045) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xmltvreader_titles");
     }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new() !== 10407) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new");
@@ -2478,6 +2857,7 @@ export default Object.freeze({
     FfiConverterTypeCatalogError,
     FfiConverterTypeDatabase,
     FfiConverterTypeDatabaseError,
+    FfiConverterTypeGuideError,
     FfiConverterTypeM3uChanges,
     FfiConverterTypeM3uError,
     FfiConverterTypeM3uReader,
@@ -2485,6 +2865,7 @@ export default Object.freeze({
     FfiConverterTypeNativeMemory,
     FfiConverterTypeNormalizeError,
     FfiConverterTypeRunResult,
+    FfiConverterTypeXmltvReader,
     FfiConverterTypeXtreamCatalogChanges,
     FfiConverterTypeXtreamChanges,
     FfiConverterTypeXtreamError,
