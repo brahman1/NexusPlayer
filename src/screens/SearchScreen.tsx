@@ -16,6 +16,7 @@ import { MediaPoster } from '../components/MediaCards';
 import { Text } from '../components/NexusText';
 import { ContentRail, EmptyState, FilterChip, LoadingSkeleton } from '../components/NexusUI';
 import { Screen } from '../components/Screen';
+import { ListRow } from '../components/ui';
 import { RevealProvider, useFocusReveal } from '../hooks/useFocusReveal';
 import { useI18n } from '../i18n';
 import { DiscoveryRepository, type SearchResult } from '../repositories/DiscoveryRepository';
@@ -93,7 +94,16 @@ export function SearchScreen() {
   const input = <TextInput accessibilityLabel={tx('Rechercher', 'Search')} autoCapitalize="none" autoCorrect={false} autoFocus={!tv} onChangeText={changeQuery} onSubmitEditing={remember}
     placeholder={tx('Titre, chaîne, sport, langue…', 'Title, channel, sport, language…')} placeholderTextColor={colors.textMuted} returnKeyType="search" style={styles.input} value={query} />;
 
-  const suggestions = <>
+  // A phone: the last five searches as a short list, nothing else. A TV keeps chips and ideas: typing with
+  // the remote costs four times the keys, a ready-made search saves most of them.
+  const phoneRecent = !tv && recent.length > 0 && <View style={styles.suggestions} testID="search-recent">
+    <View style={styles.recentHeader}>
+      <Text style={styles.recentTitle}>{tx('Recherches récentes', 'Recent searches')}</Text>
+      <FocusableCard accessibilityRole="button" onPress={() => { experience.forgetSearches(); setRecent([]); }} still style={styles.clear}><Text style={styles.clearText}>{tx('Effacer', 'Clear')}</Text></FocusableCard>
+    </View>
+    {recent.slice(0, 5).map((text) => <ListRow icon="time-outline" key={text} onPress={() => pick(text)} testID={`recent-${text}`} title={text} />)}
+  </View>;
+  const suggestions = tv ? <>
     {recent.length > 0 && <View style={styles.suggestions}>
       <Text style={styles.groupTitle}>{tx('Recherches récentes', 'Recent searches')}</Text>
       <View style={styles.chips}>
@@ -105,10 +115,10 @@ export function SearchScreen() {
       <Text style={styles.groupTitle}>{tx('Idées de recherche', 'Search ideas')}</Text>
       <View style={styles.chips}>{ideas.map(([french, english]) => { const label = tx(french, english); return <FilterChip active={false} key={french} label={label} onPress={() => pick(label)} />; })}</View>
     </View>
-  </>;
+  </> : phoneRecent;
 
   const body = error ? <EmptyState icon="alert-circle-outline" title={tx('Recherche indisponible', 'Search unavailable')} detail={tx('Modifiez votre recherche pour réessayer.', 'Edit your search to try again.')} />
-    : !searching ? <>{!tv && <EmptyState icon="search-outline" title={tx('Que voulez-vous regarder ?', 'What would you like to watch?')} detail={tx('Tapez au moins deux lettres : chaînes, programmes, films et séries s’affichent au fil de la saisie.', 'Type at least two letters: channels, programmes, movies and series appear as you type.')} />}{suggestions}</>
+    : !searching ? <>{!tv && recent.length === 0 && <EmptyState icon="search-outline" title={tx('Que voulez-vous regarder ?', 'What would you like to watch?')} detail={tx('Tapez au moins deux lettres : chaînes, programmes, films et séries s’affichent au fil de la saisie.', 'Type at least two letters: channels, programmes, movies and series appear as you type.')} />}{suggestions}</>
     : loading && results.length === 0 ? <LoadingSkeleton />
     : groups.length === 0 ? <EmptyState icon="search-outline" title={tx('Aucun résultat', 'No results')} detail={tx('Essayez un mot plus court, ou une autre orthographe.', 'Try a shorter word, or another spelling.')} />
     // A phone lists channels, programmes and episodes one under the other, like a contact list: a long row
@@ -188,7 +198,7 @@ const styles = StyleSheet.create({
   screenTv: { flexDirection: 'row', gap: spacing.xl },
   keyboardColumn: { gap: spacing.md, width: KEY * KEYS_PER_ROW + spacing.xs * (KEYS_PER_ROW - 1) },
   pageTitle: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700' },
-  input: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.text, fontSize: textScale.body, minHeight: Platform.isTV ? layout.tvTargetHeight : 48, paddingHorizontal: spacing.md },
+  input: { backgroundColor: colors.surfaceRaised, borderRadius: Platform.isTV ? radii.md : radii.pill, color: colors.text, fontSize: textScale.body, minHeight: Platform.isTV ? layout.tvTargetHeight : 48, paddingHorizontal: spacing.md },
   keyboard: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   key: { alignItems: 'center', height: KEY, justifyContent: 'center', minHeight: 0, padding: 0, width: KEY },
   keyWide: { width: KEY * 2 + spacing.xs },
@@ -199,6 +209,10 @@ const styles = StyleSheet.create({
   resultsContent: { gap: spacing.lg, paddingBottom: 96 },
   status: { color: colors.textMuted, fontSize: textScale.meta },
   suggestions: { gap: spacing.sm },
+  recentHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  recentTitle: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600' },
+  clear: { backgroundColor: 'transparent', justifyContent: 'center', minHeight: 36, paddingHorizontal: spacing.xs },
+  clearText: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600', textDecorationLine: 'underline' },
   groupTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   tile: { gap: spacing.xs, padding: spacing.sm },
