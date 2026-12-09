@@ -192,6 +192,18 @@ Une partie du travail consiste donc à brancher et réordonner, pas à tout recr
    - On ne retélécharge que les chaînes : à l'ouverture de l'app si la liste date de plus de 3 heures, et en fin d'après-midi en arrière-plan quand le système le permet.
    - `src/services/sourceSyncPolicy.ts` et `automaticSourceSync.ts`.
 
+**État (9 décembre 2026) :** fait, avec deux écarts.
+- **« Matchs du jour » :** page `/matches`, ouverte depuis l'Accueil (carte « Tous les matchs du jour » au bout de la rangée) et depuis la puce « Matchs » du Direct.
+  - Plus aucun filtre par pays : les matchs que l'on peut suivre dans ses langues passent après les directs, puis l'ordre suit l'heure.
+- **Liste d'équipes :** `src/services/sportTeams.ts` compte 342 équipes, moins que les 500 prévues. Elle couvre les sélections, les grands championnats, le Golfe, l'Égypte, le Maghreb, la Turquie, le Portugal et la Pologne.
+  - Deux noms désignent le même match quand les deux équipes concordent et que les coups d'envoi sont à moins de 30 minutes, ou que l'un tombe dans le créneau du guide de l'autre (un créneau commence avant le match).
+- **Carte de match :** elle affiche les chaînes avec leur langue (« FR · SOCCER PPV 1 | AR · … | + 1 »). La langue d'une chaîne événement vient de son groupe, sinon de l'étiquette pays à la fin de son nom.
+- **Lecteur :** le titre indique la langue (« beIN Sports 1 · FR »). Un bouton visible, en portrait comme en plein écran, liste les autres versions, puis les autres chaînes du match ouvert depuis « Matchs du jour » ou l'Accueil. Le changement se fait dans le lecteur.
+- **Rafraîchissement (écart 1) :** une source Xtream dont les films et séries ne sont pas chargés retélécharge ses chaînes toutes les 3 heures au plus.
+  - Une source dont les films sont chargés garde l'intervalle choisi : ne rafraîchir que les chaînes demande au cœur Rust un enregistrement de la seule section Direct, qui n'existe pas encore.
+- **Rafraîchissement en fin d'après-midi (écart 2) :** il n'est pas fait, faute de tâche de fond système dans l'app.
+- **Faux serveur :** cinq chaînes événement s'ajoutent au catalogue synthétique : un match en FR, AR et ES, un match d'équipes inconnues et un créneau vide.
+
 **Critères d'acceptation :**
 - Tests avec des noms d'événements inventés en plusieurs langues : le même match en FR, AR et ES donne une seule carte avec trois versions.
 - Un match d'équipes inconnues reste visible.
