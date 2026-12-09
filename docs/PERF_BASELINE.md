@@ -919,3 +919,23 @@ Programmes identiques à ceux de `createXmltvStream` (`npm run verify:guide`) : 
 | Recherche prête après « Continuer » | 258 à 260 s | **224 et 254 s** (moyenne 239 s) |
 
 Le critère de 240 s est tenu en moyenne, pas à chaque mesure : l'écart entre les deux vient surtout du catalogue (enregistré à 52 s dans un cas, 72 s dans l'autre), que l'émulateur écrit à 32 Mo/s. Il reste à le mesurer sur un vrai boîtier.
+
+## Premier import sur un vrai iPhone (2026-12-09)
+
+Source Xtream réelle, Wi-Fi, lu dans l'onglet Sources (« Fin » comptée depuis « Continuer »). Sur iOS, le cœur
+Rust n'est pas branché : guide, classement et index tournent en JavaScript.
+
+| Étape | Durée | Fin |
+|---|---:|---:|
+| Connexion au compte | 0,2 s | 0,2 s |
+| Chaînes téléchargées | 3,6 s | 3,6 s |
+| Chaînes enregistrées | 22,7 s | 22,7 s |
+| Films téléchargés puis enregistrés | — | 23,7 s |
+| Séries enregistrées, catalogue prêt | — | 54,4 s |
+| Guide TV | 145,4 s | 201,4 s |
+| Classement du catalogue | 258,3 s | 312,5 s |
+| Index de recherche | 33,8 s | 346,4 s |
+
+Retour du test : pendant le classement, les chaînes ne se lançaient pas et l'app répondait mal ; elle restait lente
+ensuite. Corrigé sans nouvelle mesure : le travail de fond attend le toucher et le démarrage du lecteur
+(`foregroundWork.ts`), et le chien de garde du direct ne prend plus un fil occupé pour une image figée.
