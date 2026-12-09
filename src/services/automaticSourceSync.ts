@@ -2,7 +2,8 @@ import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistReposito
 import { preferences } from '../storage/preferences';
 import { invalidateCatalogData } from './catalogInvalidation';
 import { refreshM3uPlaylist } from './m3uImportService';
-import { isSourceStale } from './sourceSyncPolicy';
+import { isSourceStale, refreshIntervalHours } from './sourceSyncPolicy';
+import { mediaPlan } from '../storage/mediaPlan';
 import { refreshXtreamPlaylist } from './xtreamImportService';
 
 const repository = new SQLitePlaylistRepository();
@@ -21,8 +22,10 @@ async function performAutomaticSourceSync(now: number): Promise<AutomaticSyncRep
   const intervalHours = preferences.getAutoSyncIntervalHours();
   if (intervalHours === 0) return { checked: 0, refreshed: 0, failed: 0 };
 
+  // A source whose films and series are not loaded refreshes its channels alone (`refreshXtreamPlaylist`): every 3 hours.
+  const channelsOnly = (id: string) => { const choice = mediaPlan.choice(id); return choice === 'ask' || choice === 'tonight' || choice === 'off'; };
   const sources = (await repository.list()).filter((source) =>
-    isSourceStale(source, now, intervalHours),
+    isSourceStale(source, now, refreshIntervalHours(source, intervalHours, channelsOnly(source.id))),
   );
   const report: AutomaticSyncReport = { checked: sources.length, refreshed: 0, failed: 0 };
 

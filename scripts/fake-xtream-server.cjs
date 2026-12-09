@@ -27,6 +27,23 @@ const data = scale.endsWith('.json') ? saved(scale) : catalog(Number(scale));
 const archiveDays = Number(process.env.FAKE_ARCHIVE_DAYS ?? 0);
 // FAKE_CORS=1: answers a browser on another origin (the TV web app tried in a desktop browser). A TV app is not held to it.
 const cors = process.env.FAKE_CORS === '1';
+// Event channels (« Matchs du jour »), renamed with the time the server starts as providers rename theirs each day:
+// one match on air in French, Arabic and Spanish (three names, one card), one later between teams the app's list does
+// not know, and an empty slot. Made-up matches, for manual tests; only the synthetic catalog gets them.
+if (!scale.endsWith('.json')) {
+  const pad = (value) => String(value).padStart(2, '0');
+  const at = (minutes) => { const date = new Date(Date.now() + minutes * 60_000); return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} | ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} (GMT)`; };
+  const groups = { FR: 'FR| PPV EVENTS', AR: 'AR| PPV EVENTS', ES: 'ES| PPV EVENTS', EN: 'UK| PPV EVENTS' };
+  Object.entries(groups).forEach(([code, name], index) => data.liveCategories.push({ category_id: String(990000 + index), category_name: name, parent_id: 0 }));
+  const category = (code) => String(990000 + Object.keys(groups).indexOf(code));
+  [
+    ['FR', `Live | PSG vs. OM | Ligue 1 | ${at(-30)} | 8K EXCLUSIVE | FR: SOCCER PPV 1`],
+    ['AR', `Live | باريس سان جيرمان - مرسيليا | ${at(-30)} | AR: SOCCER PPV 1`],
+    ['ES', `Live | Paris SG vs. Marseille | Ligue 1 | ${at(-25)} | ES: SOCCER PPV 1`],
+    ['EN', `Next | Northbridge Rovers vs. Eastvale United | County Cup | ${at(150)} | UK: SOCCER PPV 2`],
+    ['FR', 'NO EVENT STREAMING NOW - | 8K EXCLUSIVE | FR: SOCCER PPV 9'],
+  ].forEach(([code, name], index) => data.liveStreams.push({ num: data.liveStreams.length + 1, stream_id: 980000 + index, name, stream_type: 'live', stream_icon: '', epg_channel_id: '', category_id: category(code), tv_archive: 0, tv_archive_duration: 0 }));
+}
 if (archiveDays > 0) for (const item of data.liveStreams) Object.assign(item, { tv_archive: 1, tv_archive_duration: archiveDays });
 const bodies = {
   get_live_categories: data.liveCategories, get_live_streams: data.liveStreams,

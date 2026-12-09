@@ -1,5 +1,17 @@
 import type { Playlist } from '../types/domain';
 
+/**
+ * Event channels are renamed every day (the match, its time): an Xtream source that refreshes its channels
+ * only (films and series not loaded) does so after 3 hours at most, a download of a few megabytes.
+ */
+export const LIVE_REFRESH_HOURS = 3;
+
+/** How often a source is refreshed: the viewer's interval, or 3 hours for channels alone. */
+export function refreshIntervalHours(playlist: Playlist, intervalHours: number, channelsOnly: boolean) {
+  if (intervalHours <= 0) return intervalHours;
+  return playlist.sourceKind === 'xtream' && channelsOnly ? Math.min(intervalHours, LIVE_REFRESH_HOURS) : intervalHours;
+}
+
 export function isSourceStale(
   playlist: Playlist,
   now: number,
