@@ -989,6 +989,10 @@ const es: Record<string, string> = {
   "Long press: next day": "Pulsación larga: día siguiente",
   "Details": "Detalles",
   "Search channels": "Buscar un canal",
+  "Search for a title": "Buscar un título",
+  "Match": "Partido",
+  "Hide this card": "Ocultar esta tarjeta",
+  "Add to My list": "Añadir a Mi lista",
 };
 
 export default es;

@@ -989,6 +989,10 @@ const sq: Record<string, string> = {
   "Long press: next day": "Shtypje e gjatë: dita tjetër",
   "Details": "Detajet",
   "Search channels": "Kërko një kanal",
+  "Search for a title": "Kërko një titull",
+  "Match": "Ndeshje",
+  "Hide this card": "Fshih këtë kartë",
+  "Add to My list": "Shto te Lista ime",
 };
 
 export default sq;

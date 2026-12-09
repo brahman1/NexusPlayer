@@ -989,6 +989,10 @@ const ar: Record<string, string> = {
   "Long press: next day": "ضغطة مطولة: اليوم التالي",
   "Details": "التفاصيل",
   "Search channels": "البحث عن قناة",
+  "Search for a title": "البحث عن عنوان",
+  "Match": "مباراة",
+  "Hide this card": "إخفاء هذه البطاقة",
+  "Add to My list": "إضافة إلى قائمتي",
 };
 
 export default ar;

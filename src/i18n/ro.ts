@@ -989,6 +989,10 @@ const ro: Record<string, string> = {
   "Long press: next day": "Apăsare lungă: ziua următoare",
   "Details": "Detalii",
   "Search channels": "Caută un canal",
+  "Search for a title": "Caută un titlu",
+  "Match": "Meci",
+  "Hide this card": "Ascunde acest card",
+  "Add to My list": "Adaugă în Lista mea",
 };
 
 export default ro;

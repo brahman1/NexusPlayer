@@ -169,7 +169,9 @@ export function CatalogScreen({ kind, kindSwitch }: { kind: CatalogKind; kindSwi
   const filter = useMemo(() => ({ ...browse?.filter, query: query.trim(), ...(sort ? { sort } : {}) }), [browse, query, sort]);
   const order = sort ?? browse?.filter.sort ?? (browse?.filter.recent ? 'recent' : 'title');
   const selectBrowse = useCallback((next: Browse) => setBrowse(next), []);
-  const showGrid = Boolean(browse || query.trim());
+  // A phone opens search from the magnifier: straight to the results page, its field already focused.
+  const [searching, setSearching] = useState(false);
+  const showGrid = Boolean(browse || query.trim() || searching);
   const openMedia = useCallback((id: string) => router.push({ pathname: '/media/[kind]/[id]', params: { kind, id } }), [kind, router]);
   const eyebrow = kind === 'movie' ? tx('FILM', 'MOVIE') : tx('SÉRIE', 'SERIES');
   const cardFeature = useCallback((card: CatalogCard, label: string): HomeFeature => { const { item, runtime } = withDetails(card); return {
@@ -228,10 +230,9 @@ export function CatalogScreen({ kind, kindSwitch }: { kind: CatalogKind; kindSwi
     <View style={styles.compactRow}>
       {kindSwitch ?? <Text accessibilityRole="header" style={[styles.pageTitle, styles.compactTitle]}>{kind === 'movie' ? tx('Films', 'Movies') : tx('Séries', 'Series')}</Text>}
       <View style={styles.spacer} />
-      <IconButton icon="grid-outline" label={tx('Tous les titres', 'All titles')} onPress={allTitles} />
+      <IconButton icon="search-outline" label={tx('Rechercher un titre', 'Search for a title')} onPress={() => setSearching(true)} />
       <IconButton icon="options-outline" label={tx('Filtres', 'Filters')} onPress={() => setTools(true)} />
     </View>
-    {searchField}
   </View> : <View style={styles.toolbar}>
     <View style={styles.titleBlock}>
       {kindSwitch ?? <Text accessibilityRole="header" style={styles.pageTitle}>{kind === 'movie' ? tx('Films', 'Movies') : tx('Séries', 'Series')}</Text>}
@@ -264,6 +265,7 @@ export function CatalogScreen({ kind, kindSwitch }: { kind: CatalogKind; kindSwi
     {!!overview?.platforms?.length && <RevealRow style={styles.section}><Text style={styles.railTitle}>{tx('Vos plateformes', 'Your platforms')}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontal}>{overview.platforms.map((platform) => <PlatformTile count={platform.count} key={platform.id} name={platform.name} onPress={() => setBrowse({ title: platform.name, filter: { categoryIds: platform.categoryIds } })} />)}</ScrollView></RevealRow>}
     {facetRow(tx('Genres et univers', 'Genres and interests'), overview?.themes)}
+    {compact && <RevealRow style={styles.row}><ActionButton icon="grid-outline" label={tx('Tous les titres', 'All titles')} onPress={allTitles} variant="secondary" /></RevealRow>}
   </View>;
 
   const footer = <View style={styles.section}>
@@ -275,11 +277,11 @@ export function CatalogScreen({ kind, kindSwitch }: { kind: CatalogKind; kindSwi
     {showGrid ? <View style={[styles.container, { paddingHorizontal: gutter }]}>
       {compact ? <View style={styles.compactBar}>
         <View style={styles.compactRow}>
-          <IconButton icon="arrow-back" label={kind === 'movie' ? tx('Films', 'Movies') : tx('Séries', 'Series')} onPress={() => { setBrowse(null); setQuery(''); }} />
+          <IconButton icon="arrow-back" label={kind === 'movie' ? tx('Films', 'Movies') : tx('Séries', 'Series')} onPress={() => { setBrowse(null); setQuery(''); setSearching(false); }} />
           <Text accessibilityRole="header" numberOfLines={1} style={[styles.pageTitle, styles.compactTitle, styles.spacer]}>{browse?.title ?? tx('Résultats de recherche', 'Search results')}</Text>
           <IconButton icon="options-outline" label={tx('Filtres', 'Filters')} onPress={() => setTools(true)} />
         </View>
-        {searchField}
+        {searching && !browse ? <TextInput accessibilityLabel={tx('Rechercher dans tout le catalogue', 'Search the entire catalog')} autoCorrect={false} autoFocus placeholder={tx('Rechercher un titre…', 'Search for a title…')} placeholderTextColor={colors.textMuted} returnKeyType="search" style={[styles.search, styles.searchCompact]} value={query} onChangeText={setQuery} /> : searchField}
         {order !== 'rating' && <View style={styles.compactRow}>{([['recent', tx('Récents', 'Latest')], ['title', tx('A à Z', 'A to Z')]] as const).map(([value, label]) =>
           <FilterChip active={order === value || (value === 'recent' && order === 'added')} key={value} label={label} onPress={() => setSorted({ browse, sort: value })} />)}</View>}
       </View> : <View style={styles.toolbar}>

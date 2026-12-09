@@ -989,6 +989,10 @@ const de: Record<string, string> = {
   "Long press: next day": "Lange drücken: nächster Tag",
   "Details": "Details",
   "Search channels": "Sender suchen",
+  "Search for a title": "Titel suchen",
+  "Match": "Spiel",
+  "Hide this card": "Diese Karte ausblenden",
+  "Add to My list": "Zu Meine Liste hinzufügen",
 };
 
 export default de;

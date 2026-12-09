@@ -989,6 +989,10 @@ const tr: Record<string, string> = {
   "Long press: next day": "Uzun basın: sonraki gün",
   "Details": "Ayrıntılar",
   "Search channels": "Kanal ara",
+  "Search for a title": "Başlık ara",
+  "Match": "Maç",
+  "Hide this card": "Bu kartı gizle",
+  "Add to My list": "Listeme ekle",
 };
 
 export default tr;

@@ -989,6 +989,10 @@ const nl: Record<string, string> = {
   "Long press: next day": "Lang indrukken: volgende dag",
   "Details": "Details",
   "Search channels": "Zender zoeken",
+  "Search for a title": "Titel zoeken",
+  "Match": "Wedstrijd",
+  "Hide this card": "Deze kaart verbergen",
+  "Add to My list": "Toevoegen aan Mijn lijst",
 };
 
 export default nl;

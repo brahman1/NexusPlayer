@@ -989,6 +989,10 @@ const pt: Record<string, string> = {
   "Long press: next day": "Toque longo: dia seguinte",
   "Details": "Detalhes",
   "Search channels": "Procurar um canal",
+  "Search for a title": "Procurar um título",
+  "Match": "Jogo",
+  "Hide this card": "Ocultar este cartão",
+  "Add to My list": "Adicionar à Minha lista",
 };
 
 export default pt;

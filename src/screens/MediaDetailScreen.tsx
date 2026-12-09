@@ -12,6 +12,7 @@ import { Image } from 'expo-image';
 import { Text } from '../components/NexusText';
 import { FocusableCard } from '../components/FocusableCard';
 import { ActionButton, ContentRail, EmptyState, FilterChip } from '../components/NexusUI';
+import { RoundButton, Segmented } from '../components/ui';
 import { showToast } from '../components/Toast';
 import { Screen } from '../components/Screen';
 import { DiscoveryRepository } from '../repositories/DiscoveryRepository';
@@ -216,16 +217,21 @@ export function MediaDetailScreen() {
       <LinearGradient colors={gradients.veilBottom} pointerEvents="none" style={styles.veilBottom} />
       <View style={[styles.heroBody, { paddingHorizontal: gutter }]}>
         <View style={styles.heroCopy}>
-          <Text style={styles.eyebrow}>{kind === 'movie' ? tx('FILM', 'MOVIE') : tx('SÉRIE', 'SERIES')}</Text>
+          <Text style={styles.eyebrow}>{kind === 'movie' ? tx('Film', 'Movie') : tx('Série', 'Series')}</Text>
           <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, compact && styles.titleCompact]}>{item.name}</Text>
           {metadata.length > 0 && <Text numberOfLines={1} style={styles.meta}>{metadata.join('  ·  ')}</Text>}
           <Text numberOfLines={compact ? 5 : 4} style={styles.plot}>{(localPlot?.id === id ? localPlot.plot : null) ?? item.plot ?? tx('La source ne fournit pas de résumé pour ce titre.', 'The source does not supply a summary for this title.')}</Text>
           {!!credits && <Text numberOfLines={2} style={styles.credits}>{credits}</Text>}
-          <View style={[styles.actions, compact && styles.actionsCompact]}>
+          {/* A phone: one primary action, My list and Sources beside it as round icons. */}
+          {compact ? <View style={styles.actionsPhone}>
+            {canPlay && <ActionButton autoFocus icon="play" label={playLabel} onPress={play} style={styles.playPhone} />}
+            <RoundButton active={favorite} icon={favorite ? 'checkmark' : 'add'} label={favorite ? tx('Dans Ma liste', 'In My list') : tx('Ajouter à Ma liste', 'Add to My list')} onPress={() => void setFavorite()} testID="detail-my-list" />
+            <RoundButton icon="options-outline" label={tx('Sources et classement', 'Sources and organization')} onPress={() => setOrganize(true)} testID="detail-organize" />
+          </View> : <View style={[styles.actions, compact && styles.actionsCompact]}>
             {canPlay && <ActionButton autoFocus icon="play" label={playLabel} onPress={play} style={compact && styles.actionCompact} />}
             <ActionButton autoFocus={!canPlay} icon={favorite ? 'checkmark' : 'add'} label={favorite ? tx('Dans Ma liste', 'In My list') : tx('Ma liste', 'My list')} onPress={() => void setFavorite()} style={compact && styles.actionCompact} variant="secondary" />
             <ActionButton accessibilityLabel={tx('Sources et classement', 'Sources and organization')} icon="options-outline" label={compact ? tx('Sources et classement', 'Sources and organization') : ''} onPress={() => setOrganize(true)} style={compact && styles.actionCompact} variant="secondary" />
-          </View>
+          </View>}
           {versions.length > 1 && <View style={styles.versions}>
             <Text style={styles.label}>{tx('Versions', 'Versions')}</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
@@ -238,7 +244,7 @@ export function MediaDetailScreen() {
     </View>
     {kind === 'series' && episodes.length > 0 && <View style={[styles.episodesHeader, { paddingHorizontal: gutter }]}>
       <Text style={styles.sectionTitle}>{tx('Épisodes', 'Episodes')}</Text>
-      {seasons.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>{seasons.map((season) => <FilterChip active={season === selectedSeason} key={season} label={seasonLabel(season, tx)} onPress={() => setSelectedSeason(season)} />)}</ScrollView>}
+      {seasons.length > 1 && <Segmented onChange={(key) => setSelectedSeason(Number(key))} options={seasons.map((season) => ({ key: String(season), label: seasonLabel(season, tx) }))} testID="detail-seasons" value={String(selectedSeason)} />}
     </View>}
   </View>;
 
@@ -282,7 +288,7 @@ const styles = StyleSheet.create({
   veilBottom: { bottom: 0, height: 120, left: 0, position: 'absolute', right: 0 },
   heroBody: { alignItems: 'center', flexDirection: 'row', gap: spacing.xl, minHeight: Platform.isTV ? 400 : 360, paddingVertical: spacing.xl },
   heroCopy: { flex: 1, gap: spacing.md, maxWidth: 760, minWidth: 0 },
-  eyebrow: { color: colors.accent, fontSize: textScale.label, fontWeight: '700', letterSpacing: 1.5 },
+  eyebrow: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600' },
   title: { color: colors.text, fontSize: textScale.display, fontWeight: '700', letterSpacing: -0.5 },
   titleCompact: { fontSize: typography.mobile.display, lineHeight: 38 },
   meta: { color: colors.text, fontSize: textScale.label, fontWeight: '600' },
@@ -291,6 +297,8 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.xs },
   actionsCompact: { flexDirection: 'column' },
   actionCompact: { justifyContent: 'center', width: '100%' },
+  actionsPhone: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
+  playPhone: { flex: 1, justifyContent: 'center' },
   versions: { gap: spacing.xs },
   label: { color: colors.textMuted, fontSize: textScale.meta, fontWeight: '600' },
   chips: { gap: spacing.sm, paddingRight: spacing.lg },

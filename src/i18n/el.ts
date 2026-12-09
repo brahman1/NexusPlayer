@@ -989,6 +989,10 @@ const el: Record<string, string> = {
   "Long press: next day": "Παρατεταμένο πάτημα: επόμενη μέρα",
   "Details": "Λεπτομέρειες",
   "Search channels": "Αναζήτηση καναλιού",
+  "Search for a title": "Αναζήτηση τίτλου",
+  "Match": "Αγώνας",
+  "Hide this card": "Απόκρυψη αυτής της κάρτας",
+  "Add to My list": "Προσθήκη στη Λίστα μου",
 };
 
 export default el;

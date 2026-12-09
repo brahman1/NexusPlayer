@@ -989,6 +989,10 @@ const italian: Record<string, string> = {
   "Long press: next day": "Pressione prolungata: giorno successivo",
   "Details": "Dettagli",
   "Search channels": "Cerca un canale",
+  "Search for a title": "Cerca un titolo",
+  "Match": "Partita",
+  "Hide this card": "Nascondi questa scheda",
+  "Add to My list": "Aggiungi a La mia lista",
 };
 
 export default italian;
