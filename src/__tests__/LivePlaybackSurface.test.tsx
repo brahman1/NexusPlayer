@@ -109,6 +109,20 @@ describe('a live that freezes after its first picture', () => {
     await screen.unmount();
   });
 
+  it('does not count a busy JavaScript thread as a frozen picture', async () => {
+    const callbacks = props();
+    const screen = await render(<NativeLiveSurface {...callbacks} />);
+    await firstFrame();
+    await playFor(5);
+    // A 12 s classification batch on an iPhone: no tick and no progress get through meanwhile.
+    jest.setSystemTime(Date.now() + 12_000);
+    await waitFor(1_000);
+    expect(callbacks.onStall).not.toHaveBeenCalled();
+    await playFor(5);
+    expect(callbacks.onStall).not.toHaveBeenCalled();
+    await screen.unmount();
+  });
+
   it('is opened again when only the HLS window moves on while the picture stands still', async () => {
     const callbacks = props();
     const screen = await render(<NativeLiveSurface {...callbacks} />);

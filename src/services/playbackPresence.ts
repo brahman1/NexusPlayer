@@ -3,14 +3,18 @@
  * details) waits meanwhile, so a match or a film never competes with it for the bandwidth.
  */
 let open = 0;
+let opened = 0;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of listeners) listener(); };
 
 export const playbackPresence = {
   active: () => open > 0,
+  /** When the last player opened (ms): its start goes before background work. */
+  openedAt: () => opened,
   /** A player opened; the function returned closes it (once). Fits a `useEffect`. */
   begin() {
     open++;
+    opened = Date.now();
     notify();
     let closed = false;
     return () => {

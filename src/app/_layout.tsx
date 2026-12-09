@@ -14,6 +14,7 @@ import { noteSelectKey, readsSelectHold } from '../navigation/selectHold';
 import { colors, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { startupMark } from '../services/perfMarkers';
+import { noteUserActivity } from '../services/foregroundWork';
 export { RouteError as ErrorBoundary } from '../components/RouteError';
 
 const navigationTheme = {
@@ -29,13 +30,16 @@ const navigationTheme = {
   },
 };
 
+const touched = () => noteUserActivity();
+
 export default function RootLayout() {
   const { tx } = useI18n();
   const pathname = usePathname();
   useEffect(() => setCurrentScreen(pathname), [pathname]);
   useEffect(() => startupMark('first-paint'), []);
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    // Every touch, wherever it lands, holds background batches back for a moment (`foregroundWork.ts`).
+    <GestureHandlerRootView onTouchEnd={touched} onTouchMove={touched} onTouchStart={touched} style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemeProvider value={navigationTheme}>
           <StatusBar style="light" />
@@ -71,6 +75,6 @@ export default function RootLayout() {
 
 /** Reads how long the remote's OK is held, for long presses on Android TV (see selectHold). */
 function SelectHoldReader() {
-  useTVEventHandler((event) => noteSelectKey(event.eventType));
+  useTVEventHandler((event) => { noteUserActivity(); noteSelectKey(event.eventType); });
   return null;
 }

@@ -86,9 +86,16 @@ export function useLiveStallWatchdog(watching: boolean, handlers: Handlers) {
     if (!active) return;
     // Counted from when watching starts (or resumes): a pause or the background is not a freeze.
     lastAdvance.current = Date.now();
+    let lastTick = Date.now();
     const timer = setInterval(() => {
+      // A tick that comes late means the JavaScript thread was busy (a classification batch on an
+      // iPhone): the player's progress waited in the queue too, so that time is not a frozen picture.
+      const now = Date.now();
+      const late = now - lastTick - 1_000;
+      lastTick = now;
+      if (late > 500) lastAdvance.current += late;
       if (!front.current) return;
-      const idle = Date.now() - lastAdvance.current;
+      const idle = now - lastAdvance.current;
       setStalled(idle >= LIVE_STALL_NOTICE_MS);
       if (idle >= LIVE_STALL_MS && !tripped.current) { tripped.current = true; latest.current.onStall(lastAdvance.current); }
     }, 1_000);
