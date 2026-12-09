@@ -5,16 +5,17 @@ import { FlatList, Modal, Platform, StyleSheet, View, type StyleProp, type ViewS
 import { TVFocusGuideView } from '../platform/tv';
 import { Text } from './NexusText';
 
-import { colors, layout, radii, spacing, typography } from '../theme/tokens';
+import { colors, overlays, layout, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
 import { useI18n, directionalIconStyle } from '../i18n';
 import { RevealRow } from '../hooks/useFocusReveal';
 
-export function PageHeader({ eyebrow, title, subtitle, action }: { eyebrow?: string; title: string; subtitle?: string; action?: ReactNode }) {
+/** `eyebrow` is accepted for older callers but no longer drawn: « Salle obscure » has no uppercase kickers. */
+export function PageHeader({ title, subtitle, action }: { eyebrow?: string; title: string; subtitle?: string; action?: ReactNode }) {
   const { compact } = useScreenSize();
   // A phone shows the title and its action on one line, nothing else: the content starts right under it.
   if (compact) return <View style={styles.headerCompact}><Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.titleCompact]}>{title}</Text>{action}</View>;
-  return <View style={styles.header}><View style={styles.headerText}>{eyebrow && <Text style={styles.eyebrow}>{eyebrow}</Text>}<Text style={styles.title}>{title}</Text>{subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}</View>{action && <View style={styles.headerAction}>{action}</View>}</View>;
+  return <View style={styles.header}><View style={styles.headerText}><Text style={styles.title}>{title}</Text>{subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}</View>{action && <View style={styles.headerAction}>{action}</View>}</View>;
 }
 
 export function ActionButton({ label, icon, variant = 'primary', ...props }: { label: string; icon?: keyof typeof Ionicons.glyphMap; variant?: 'primary' | 'secondary' | 'danger' } & React.ComponentProps<typeof FocusableCard>) {
@@ -24,7 +25,7 @@ export function ActionButton({ label, icon, variant = 'primary', ...props }: { l
 /** A round icon button for phone toolbars (search, filters, all titles): the label is read aloud. */
 export function IconButton({ icon, label, onPress, active = false }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; active?: boolean }) {
   return <FocusableCard accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} still style={[styles.iconButton, active && styles.chipActive]}>
-    <Ionicons color={active ? colors.text : colors.textMuted} name={icon} size={22} style={directionalIconStyle(icon)} />
+    <Ionicons color={active ? colors.onSelected : colors.text} name={icon} size={22} style={directionalIconStyle(icon)} />
   </FocusableCard>;
 }
 
@@ -86,25 +87,25 @@ const styles = StyleSheet.create({
   header: { alignItems: 'flex-end', flexDirection: 'row', gap: spacing.lg, justifyContent: 'space-between' }, headerCompact: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between', minHeight: layout.touchTarget },
   headerAction: { flexShrink: 1 },
   iconButton: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: layout.touchTarget / 2, height: layout.touchTarget, justifyContent: 'center', padding: 0, width: layout.touchTarget },
-  headerText: { flex: 1, minWidth: 0 }, eyebrow: { color: colors.accent, fontSize: textScale.meta, fontWeight: '700', letterSpacing: 2 },
+  headerText: { flex: 1, minWidth: 0 },
   title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700', letterSpacing: -1, marginTop: spacing.xs }, titleCompact: { flexShrink: 1, fontSize: textScale.sectionTitle + 4, lineHeight: 34, marginTop: 0 },
   subtitle: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 24, marginTop: spacing.sm },
   button: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: spacing.sm, maxWidth: '100%', minHeight: Platform.isTV ? layout.tvTargetHeight : layout.touchTarget, overflow: 'hidden', paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
-  primary: { backgroundColor: colors.accent }, primaryText: { color: colors.onAccent }, primaryFocused: { backgroundColor: colors.accentStrong }, danger: { backgroundColor: '#351720', borderColor: colors.danger },
+  primary: { backgroundColor: colors.accent }, primaryText: { color: colors.onAccent }, primaryFocused: { backgroundColor: colors.accentStrong }, danger: { backgroundColor: colors.dangerSurface, borderColor: colors.danger },
   buttonText: { color: colors.text, flexShrink: 1, fontSize: textScale.body, fontWeight: '700', textAlign: 'center' },
-  chip: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderWidth: 1, minHeight: touchTarget(44), minWidth: 92, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }, chipActive: { backgroundColor: colors.accentSurface, borderColor: colors.accent },
-  chipText: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '700' }, chipTextActive: { color: colors.text },
+  chip: { backgroundColor: colors.surfaceRaised, borderRadius: radii.pill, minHeight: touchTarget(44), minWidth: 92, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }, chipActive: { backgroundColor: colors.selected },
+  chipText: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '700' }, chipTextActive: { color: colors.onSelected },
   banner: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderLeftWidth: 4, borderRadius: radii.md, flexDirection: 'row', gap: spacing.md, padding: spacing.md },
   bannerText: { flex: 1, minWidth: 0 }, bannerTitle: { color: colors.text, fontSize: textScale.label, fontWeight: '700' }, bannerDetail: { color: colors.textMuted, fontSize: textScale.meta, marginTop: spacing.xs },
   empty: { alignItems: 'center', flex: 1, justifyContent: 'center', minHeight: 280, padding: spacing.xl }, emptyIcon: { alignItems: 'center', backgroundColor: colors.accentSurface, borderColor: colors.accentDeep, borderRadius: radii.lg, borderWidth: 1, height: 72, justifyContent: 'center', marginBottom: spacing.md, width: 72 },
   emptyTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700', textAlign: 'center' }, emptyDetail: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 24, marginBottom: spacing.lg, marginTop: spacing.sm, maxWidth: 560, textAlign: 'center' },
   emptyAction: { alignSelf: 'center' },
-  dialogBackdrop: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.72)', flex: 1, justifyContent: 'center', padding: spacing.lg },
+  dialogBackdrop: { alignItems: 'center', backgroundColor: overlays.video, flex: 1, justifyContent: 'center', padding: spacing.lg },
   dialogCard: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, gap: spacing.md, maxWidth: 640, padding: spacing.xl, width: '100%' },
   dialogTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
   dialogMessage: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 24 },
   dialogActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, justifyContent: 'flex-end', marginTop: spacing.sm },
   skeletonList: { gap: spacing.sm }, skeleton: { backgroundColor: colors.surfaceRaised, borderRadius: radii.md, height: Platform.isTV ? 76 : 64 },
   sectionHeading: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'space-between' }, sectionTitle: { color: colors.text, flexShrink: 1, fontSize: textScale.sectionTitle, fontWeight: '700' }, sectionAction: { flexShrink: 1 },
-  rail: { gap: spacing.md }, railSubtitle: { color: colors.textMuted, fontSize: textScale.label }, railContent: { gap: spacing.md, paddingRight: spacing.xl }, panel: { backgroundColor: 'rgba(21,25,34,0.94)', borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, padding: spacing.lg },
+  rail: { gap: spacing.md }, railSubtitle: { color: colors.textMuted, fontSize: textScale.label }, railContent: { gap: spacing.md, paddingRight: spacing.xl }, panel: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: spacing.lg },
 });

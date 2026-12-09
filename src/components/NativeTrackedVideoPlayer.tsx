@@ -7,7 +7,7 @@ import { Text } from './NexusText';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { describePlaybackError } from '../services/playbackError';
 import { mediaExtension } from '../services/playbackStrategy';
-import { colors, spacing, typography } from '../theme/tokens';
+import { colors, overlays, spacing, typography, radii } from '../theme/tokens';
 import type { TrackedVideoPlayerProps } from './TrackedVideoPlayer';
 import { useI18n } from '../i18n';
 import { experience } from '../storage/experience';
@@ -161,14 +161,14 @@ export function NativeTrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode
 
 const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: 'center', padding: spacing.md },
-  tvContainer: { backgroundColor: '#000', flex: 1 },
-  frame: { backgroundColor: '#000', position: 'relative', width: '100%' },
+  tvContainer: { backgroundColor: colors.video, flex: 1 },
+  frame: { backgroundColor: colors.video, position: 'relative', width: '100%' },
   video: { height: '100%', width: '100%' },
   details: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, justifyContent: 'space-between', marginTop: spacing.sm },
   title: { color: colors.text, flex: 1, fontSize: textScale.sectionTitle, fontWeight: '800', minWidth: 0 },
-  nextButton: { backgroundColor: colors.surface, borderColor: colors.accentStrong, borderRadius: 999, borderWidth: 1, minHeight: 48, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  nextButton: { backgroundColor: colors.surface, borderColor: colors.accentStrong, borderRadius: radii.pill, borderWidth: 1, minHeight: 48, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   nextLabel: { color: colors.text, fontSize: textScale.label, fontWeight: '800' },
-  error: { alignSelf: 'center', backgroundColor: 'rgba(24, 12, 18, 0.96)', padding: spacing.lg, position: 'absolute', top: '30%', width: '80%' },
+  error: { alignSelf: 'center', backgroundColor: overlays.scrimStrong, padding: spacing.lg, position: 'absolute', top: '30%', width: '80%' },
   errorTitle: { color: colors.danger, fontSize: textScale.sectionTitle, fontWeight: '900', textAlign: 'center' },
   errorDetail: { color: colors.text, marginTop: spacing.sm, textAlign: 'center' },
 });

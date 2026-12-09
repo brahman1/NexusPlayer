@@ -8,7 +8,7 @@ import Animated, { Easing, useAnimatedStyle, withTiming } from 'react-native-rea
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useRailLayout } from '../hooks/useRailLayout';
 import { useI18n } from '../i18n';
-import { colors, layout, motion, radii, spacing, typography } from '../theme/tokens';
+import { colors, overlays, layout, motion, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
 import { Text } from './NexusText';
 
@@ -112,7 +112,7 @@ export function NexusSidebar() {
 const styles = StyleSheet.create({
   slot: { width: layout.tvSidebarCollapsed, zIndex: 20 },
   rail: { backgroundColor: colors.background, bottom: 0, left: 0, overflow: 'hidden', paddingHorizontal: spacing.sm, paddingVertical: layout.tvSafeAreaVertical, position: 'absolute', top: 0 },
-  railOpen: { backgroundColor: colors.surface, boxShadow: '8px 0 32px rgba(0, 0, 0, 0.55)' },
+  railOpen: { backgroundColor: colors.surface, boxShadow: `8px 0 32px ${overlays.videoSoft}` },
   brand: { alignItems: 'center', backgroundColor: colors.accent, borderRadius: radii.md, height: 40, justifyContent: 'center', marginBottom: spacing.lg, marginLeft: 8, width: 40 },
   items: { flex: 1, gap: spacing.xs },
   spacer: { flex: 1 },

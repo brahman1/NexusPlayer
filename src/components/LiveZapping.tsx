@@ -7,7 +7,7 @@ import { useI18n } from '../i18n';
 import { guideNowNext, type StationGuide } from '../repositories/LiveProgrammeRepository';
 import { airedShare } from '../services/homeFeed';
 import type { LiveStation } from '../services/liveCatalog';
-import { colors, radii, spacing, typography } from '../theme/tokens';
+import { colors, overlays, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
 import { AiredBar, slotTime } from './LiveNowCard';
 import { Text } from './NexusText';
@@ -92,7 +92,7 @@ export function LiveChannelPanel({ title, stations, numbers, currentId, onPlay }
 }
 
 const styles = StyleSheet.create({
-  banner: { alignItems: 'center', backgroundColor: 'rgba(11,13,18,0.92)', borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, bottom: 88, flexDirection: 'row', gap: spacing.md, left: spacing.xxl, maxWidth: 760, padding: spacing.md, position: 'absolute', right: spacing.xxl },
+  banner: { alignItems: 'center', backgroundColor: overlays.scrim, borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, bottom: 88, flexDirection: 'row', gap: spacing.md, left: spacing.xxl, maxWidth: 760, padding: spacing.md, position: 'absolute', right: spacing.xxl },
   position: { alignItems: 'center', minWidth: 56 },
   number: { color: colors.accent, fontSize: textScale.pageTitle, fontVariant: ['tabular-nums'], fontWeight: '700' },
   logoBox: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radii.md, justifyContent: 'center' },
@@ -104,10 +104,10 @@ const styles = StyleSheet.create({
   progressRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
   bar: { flex: 1, maxWidth: 220 },
   meta: { color: colors.textMuted, fontSize: textScale.meta },
-  entry: { alignItems: 'flex-end', backgroundColor: 'rgba(11,13,18,0.92)', borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, gap: 2, maxWidth: 420, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, position: 'absolute', right: spacing.xxl, top: spacing.xxl },
+  entry: { alignItems: 'flex-end', backgroundColor: overlays.scrim, borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, gap: 2, maxWidth: 420, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, position: 'absolute', right: spacing.xxl, top: spacing.xxl },
   entryNumber: { color: colors.accent, fontSize: textScale.pageTitle * 1.6, fontVariant: ['tabular-nums'], fontWeight: '800' },
   entryName: { color: colors.text, fontSize: textScale.label, fontWeight: '600' },
-  panel: { backgroundColor: 'rgba(11,13,18,0.96)', borderRightColor: colors.border, borderRightWidth: 1, bottom: 0, gap: spacing.xs, left: 0, paddingHorizontal: spacing.md, paddingTop: spacing.lg, position: 'absolute', top: 0, width: Platform.isTV ? 420 : 320 },
+  panel: { backgroundColor: overlays.scrimStrong, borderRightColor: colors.border, borderRightWidth: 1, bottom: 0, gap: spacing.xs, left: 0, paddingHorizontal: spacing.md, paddingTop: spacing.lg, position: 'absolute', top: 0, width: Platform.isTV ? 420 : 320 },
   panelTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
   item: { alignItems: 'center', backgroundColor: 'transparent', flexDirection: 'row', gap: spacing.sm, height: 72, marginBottom: 4, paddingHorizontal: spacing.sm, paddingVertical: 0 },
   itemCurrent: { backgroundColor: colors.accentSurface },

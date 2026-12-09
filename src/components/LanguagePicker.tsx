@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Modal, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { APP_LANGUAGES, LANGUAGE_NAMES, useI18n, type AppLanguage } from '../i18n';
-import { colors, radii, spacing, typography } from '../theme/tokens';
+import { colors, overlays, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
 import { ActionButton } from './NexusUI';
 import { Text } from './NexusText';
@@ -32,7 +32,7 @@ export function LanguagePicker({ visible, onChoose, onClose }: { visible: boolea
 }
 
 const styles = StyleSheet.create({
-  backdrop: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.72)', flex: 1, justifyContent: 'center', padding: spacing.lg },
+  backdrop: { alignItems: 'center', backgroundColor: overlays.video, flex: 1, justifyContent: 'center', padding: spacing.lg },
   card: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, gap: spacing.md, maxHeight: '90%', maxWidth: 760, padding: spacing.lg, width: '100%' },
   title: { color: colors.text, flexShrink: 1, fontSize: sizes.sectionTitle, fontWeight: '700' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },

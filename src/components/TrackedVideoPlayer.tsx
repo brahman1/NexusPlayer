@@ -11,7 +11,7 @@ import { Text } from './NexusText';
 
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { describePlaybackError } from '../services/playbackError';
-import { colors, radii, spacing, typography } from '../theme/tokens';
+import { colors, overlays, radii, spacing, typography } from '../theme/tokens';
 import { reachedSeekTarget } from '../services/playbackActivity';
 import { vlcDecoderOptions } from '../services/runtimeDevice';
 import { useI18n } from '../i18n';
@@ -451,14 +451,14 @@ function ControlButton({ accessibilityLabel, compact = false, iconOnly = false, 
 const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: 'center', padding: spacing.lg },
   containerCompact: { justifyContent: 'flex-start', padding: 12 },
-  containerFullscreen: { backgroundColor: '#000', padding: 0 },
-  playerFrame: { aspectRatio: 16 / 9, backgroundColor: '#000', position: 'relative', width: '100%' },
+  containerFullscreen: { backgroundColor: colors.video, padding: 0 },
+  playerFrame: { aspectRatio: 16 / 9, backgroundColor: colors.video, position: 'relative', width: '100%' },
   playerFrameFullscreen: { aspectRatio: undefined, flex: 1 },
   video: { flex: 1 },
   loading: { alignSelf: 'center', bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 },
   fullscreenTouchLayer: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0, zIndex: 1 },
   controlPanel: { width: '100%' },
-  controlPanelFullscreen: { backgroundColor: 'rgba(3, 6, 13, 0.82)', bottom: 0, left: 0, padding: spacing.md, position: 'absolute', right: 0, zIndex: 2 },
+  controlPanelFullscreen: { backgroundColor: overlays.scrimMedium, bottom: 0, left: 0, padding: spacing.md, position: 'absolute', right: 0, zIndex: 2 },
   timeline: { marginTop: spacing.sm },
   slider: { height: 38, width: '100%' },
   timeRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -spacing.xs },
@@ -486,7 +486,7 @@ const styles = StyleSheet.create({
   notice: { color: colors.warning, fontSize: textScale.meta, marginTop: spacing.xs, textAlign: 'center' },
   title: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '800', marginTop: spacing.sm },
   resume: { color: colors.accentStrong, fontSize: textScale.label, marginTop: spacing.xs },
-  errorPanel: { alignSelf: 'center', backgroundColor: 'rgba(24, 12, 18, 0.96)', borderColor: colors.danger, borderRadius: 12, borderWidth: 1, maxWidth: 760, padding: spacing.lg, position: 'absolute', top: '28%', width: '78%' },
+  errorPanel: { alignSelf: 'center', backgroundColor: overlays.scrimStrong, borderColor: colors.danger, borderRadius: radii.md, borderWidth: 1, maxWidth: 760, padding: spacing.lg, position: 'absolute', top: '28%', width: '78%' },
   errorTitle: { color: colors.danger, fontSize: textScale.sectionTitle, fontWeight: '900', textAlign: 'center' },
   errorDetail: { color: colors.text, fontSize: textScale.body, lineHeight: 24, marginTop: spacing.sm, textAlign: 'center' },
 });

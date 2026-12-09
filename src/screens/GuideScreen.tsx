@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
   timeline: { flexDirection: 'row', height: 28, marginTop: spacing.xs },
   lane: { overflow: 'hidden', position: 'relative' },
   slot: { color: colors.textMuted, fontSize: textScale.meta, fontWeight: '600', paddingLeft: 6, position: 'absolute', top: 4 },
-  nowMark: { backgroundColor: colors.live, borderRadius: 4, bottom: 0, height: 8, position: 'absolute', width: 8 },
+  nowMark: { backgroundColor: colors.live, borderRadius: radii.xs, bottom: 0, height: 8, position: 'absolute', width: 8 },
   rows: { paddingBottom: 96 },
   row: { borderBottomColor: colors.border, borderBottomWidth: 1, flexDirection: 'row' },
   channel: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, paddingRight: spacing.sm },

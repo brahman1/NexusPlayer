@@ -10,7 +10,7 @@ import { livePlayerTitle, liveProgrammeState } from '../services/livePlayerPrese
 import { localizedCountryName, localizedLanguageName } from '../services/channelPresentation';
 import type { LiveStation } from '../services/liveCatalog';
 import type { Channel, EpgProgramme } from '../types/domain';
-import { colors, radii, typography } from '../theme/tokens';
+import { colors, overlays, radii, typography } from '../theme/tokens';
 import { Screen } from './Screen';
 import { FocusableCard } from './FocusableCard';
 import { LiveLogo } from './LiveCatalogUI';
@@ -84,19 +84,19 @@ export function LiveWatchLayout(props: Props) {
 }
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 6 },
-  icon: { padding: 8, width: touchTarget(44), minHeight: touchTarget(44), alignItems: 'center', justifyContent: 'center', borderRadius: touchTarget(44) / 2, backgroundColor: 'rgba(255,255,255,0.04)' },
+  icon: { padding: 8, width: touchTarget(44), minHeight: touchTarget(44), alignItems: 'center', justifyContent: 'center', borderRadius: touchTarget(44) / 2, backgroundColor: overlays.glassFaint },
   eyebrow: { color: colors.accent, fontSize: textScale.badge, fontWeight: '900', letterSpacing: 1.4 },
   headerTitle: { color: colors.text, fontSize: textScale.body, fontWeight: '700', flex: 1 },
-  livePill: { flexDirection: 'row', gap: 5, alignItems: 'center', backgroundColor: 'rgba(255,77,94,0.16)', borderRadius: 20, paddingVertical: 7, paddingHorizontal: 9 },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.live }, liveText: { color: colors.live, fontSize: textScale.badge, fontWeight: '900' },
-  body: { flex: 1, minHeight: 0 }, wideBody: { flexDirection: 'row', paddingHorizontal: 24, gap: 24 }, fullBody: { backgroundColor: '#000' },
-  watchColumn: { flexShrink: 0 }, wideWatch: { flex: 1, minWidth: 0 }, stage: { width: '100%', backgroundColor: '#000', overflow: 'hidden', position: 'relative' }, fullStage: { flex: 1 },
+  livePill: { flexDirection: 'row', gap: 5, alignItems: 'center', backgroundColor: overlays.liveGlow, borderRadius: radii.lg, paddingVertical: 7, paddingHorizontal: 9 },
+  dot: { width: 6, height: 6, borderRadius: radii.xs, backgroundColor: colors.live }, liveText: { color: colors.live, fontSize: textScale.badge, fontWeight: '900' },
+  body: { flex: 1, minHeight: 0 }, wideBody: { flexDirection: 'row', paddingHorizontal: 24, gap: 24 }, fullBody: { backgroundColor: colors.video },
+  watchColumn: { flexShrink: 0 }, wideWatch: { flex: 1, minWidth: 0 }, stage: { width: '100%', backgroundColor: colors.video, overflow: 'hidden', position: 'relative' }, fullStage: { flex: 1 },
   informationViewport: { flex: 1, minHeight: 0, minWidth: 0 }, informationContent: { padding: 16, paddingBottom: 48, gap: 16 }, wideInformation: { padding: 0, paddingBottom: 32 },
   identity: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }, identityCopy: { flex: 1, minWidth: 100, gap: 4 }, stationTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '800' }, metadata: { color: colors.textMuted, fontSize: textScale.badge, lineHeight: 18 },
   tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  programme: { backgroundColor: 'rgba(21,25,34,0.65)', borderRadius: radii.lg, borderColor: colors.border, borderWidth: 1, padding: 16, gap: 10 }, emptyProgramme: { padding: 10, borderWidth: 0, backgroundColor: 'transparent' },
+  programme: { backgroundColor: overlays.scrimSoft, borderRadius: radii.lg, borderColor: colors.border, borderWidth: 1, padding: 16, gap: 10 }, emptyProgramme: { padding: 10, borderWidth: 0, backgroundColor: 'transparent' },
   programmeTitle: { color: colors.text, fontSize: textScale.sectionTitle, lineHeight: 29, fontWeight: '800' }, timeRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  progressTrack: { height: 3, backgroundColor: colors.border, borderRadius: 2, overflow: 'hidden' }, progressFill: { height: 3, backgroundColor: colors.accent }, description: { color: colors.textMuted, fontSize: textScale.label, lineHeight: 21 },
+  progressTrack: { height: 3, backgroundColor: colors.border, borderRadius: radii.xs, overflow: 'hidden' }, progressFill: { height: 3, backgroundColor: colors.accent }, description: { color: colors.textMuted, fontSize: textScale.label, lineHeight: 21 },
   next: { marginTop: 6, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.border, flexDirection: 'row', gap: 14 }, nextTime: { color: colors.accentStrong, fontSize: textScale.label, fontWeight: '800' }, nextTitle: { color: colors.text, fontSize: textScale.label, fontWeight: '700' },
   zapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, related: { gap: 12 }, sectionTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '800' }, relatedRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 }, relatedTitle: { color: colors.text, fontSize: textScale.body, fontWeight: '800' }, notice: { color: colors.accent, fontSize: textScale.label }, error: { color: colors.danger, fontSize: textScale.label },
 });

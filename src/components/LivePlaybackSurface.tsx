@@ -11,7 +11,7 @@ import { explainPlaybackError } from '../services/playerDiagnostics';
 import { isRecoverableLiveError, LIVE_RESUME_MAX_AWAY_MS, liveReconnectDelay, MAX_LIVE_RECONNECT_ATTEMPTS } from '../services/liveReconnect';
 import { vlcDecoderOptions } from '../services/runtimeDevice';
 import type { Channel } from '../types/domain';
-import { colors, typography } from '../theme/tokens';
+import { colors, overlays, typography } from '../theme/tokens';
 import { ActionButton } from './NexusUI';
 import { experience } from '../storage/experience';
 import { preferredTrack, trackDisplayName } from '../services/trackPreferences';
@@ -186,7 +186,7 @@ export function VlcLiveSurface({ channel, paused, muted, onEngineFailure, onEngi
 
 const styles = StyleSheet.create({
   surface: { flex: 1, width: '100%', height: '100%' }, video: { width: '100%', height: '100%' },
-  loading: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: 'rgba(0,0,0,0.25)' }, loadingText: { color: colors.text, fontSize: textScale.meta, fontWeight: '700' },
-  problem: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 60, backgroundColor: 'rgba(11,13,18,0.92)' }, problemContent: { padding: 18, gap: 10 },
+  loading: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: overlays.shadow }, loadingText: { color: colors.text, fontSize: textScale.meta, fontWeight: '700' },
+  problem: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 60, backgroundColor: overlays.scrim }, problemContent: { padding: 18, gap: 10 },
   problemTitle: { color: colors.text, fontSize: textScale.body, fontWeight: '800' }, problemDetail: { color: colors.textMuted, fontSize: textScale.meta, lineHeight: 19 }, reconnect: { color: colors.warning, fontSize: textScale.meta },
 });

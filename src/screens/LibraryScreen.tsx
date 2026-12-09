@@ -11,7 +11,7 @@ import { ActionButton as DialogButton, EmptyState, PageHeader, StatusBanner, use
 import { Screen } from '../components/Screen';
 import { SQLitePlaylistRepository } from '../repositories/SQLitePlaylistRepository';
 import { refreshM3uPlaylist } from '../services/m3uImportService';
-import { colors, radii, spacing, typography } from '../theme/tokens';
+import { colors, overlays, radii, spacing, typography } from '../theme/tokens';
 import type { Playlist } from '../types/domain';
 import { endpointForDisplay } from '../utils/endpoint';
 import { refreshXtreamPlaylist, removeXtreamCredentials } from '../services/xtreamImportService';
@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
   emptyTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
   emptyText: { color: colors.textMuted, fontSize: textScale.body, marginTop: spacing.sm },
   error: { color: colors.danger, fontSize: textScale.label, marginTop: spacing.md },
-  modalBackdrop: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.72)', flex: 1, justifyContent: 'center', padding: 20 },
+  modalBackdrop: { alignItems: 'center', backgroundColor: overlays.video, flex: 1, justifyContent: 'center', padding: 20 },
   modalCard: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, gap: spacing.md, maxWidth: 680, padding: spacing.xl, width: '100%' },
   modalTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
   input: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.text, fontSize: textScale.body, minHeight: 56, paddingHorizontal: spacing.md },

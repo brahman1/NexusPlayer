@@ -7,7 +7,7 @@ import { Image } from 'expo-image';
 import { Text } from './NexusText';
 
 import { useI18n } from '../i18n';
-import { colors, motion, radii, spacing, typography } from '../theme/tokens';
+import { colors, overlays, motion, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
 import { ActionButton } from './NexusUI';
 
@@ -43,8 +43,8 @@ export function HeroCarousel({ slides, autoFocus = false }: { slides: HeroSlide[
       {current.imageUrl && !broken.has(current.imageUrl) ? <Image accessible={false} onError={() => setBroken((set) => new Set(set).add(current.imageUrl!))} contentFit="cover" source={{ uri: current.imageUrl }} style={StyleSheet.absoluteFill} /> : <LinearGradient colors={[colors.accentSurface, colors.accentSurface]} end={{ x: 1, y: 1 }} start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />}
     </Animated.View>
     {/* Text stays readable over any artwork: dark from the left (wide screens) and from the bottom. */}
-    {!compact && <LinearGradient colors={['rgba(11,13,18,0.96)', 'rgba(11,13,18,0.78)', 'rgba(11,13,18,0.18)', 'rgba(11,13,18,0)']} end={{ x: 1, y: 0 }} locations={[0, 0.38, 0.7, 1]} pointerEvents="none" start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />}
-    <LinearGradient colors={['rgba(11,13,18,0)', 'rgba(11,13,18,0.55)', colors.background]} locations={[0.35, 0.7, 1]} pointerEvents="none" style={StyleSheet.absoluteFill} />
+    {!compact && <LinearGradient colors={[overlays.scrimStrong, overlays.scrimMedium, overlays.scrimFaint, overlays.clear]} end={{ x: 1, y: 0 }} locations={[0, 0.38, 0.7, 1]} pointerEvents="none" start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />}
+    <LinearGradient colors={[overlays.clear, overlays.scrimSoft, colors.background]} locations={[0.35, 0.7, 1]} pointerEvents="none" style={StyleSheet.absoluteFill} />
     <Animated.View style={[styles.copy, compact && styles.copyCompact, { opacity: fade }]}>
       <Text style={styles.eyebrow}>{current.eyebrow}</Text>
       <Text numberOfLines={2} style={[styles.title, compact && styles.titleCompact]}>{current.title}</Text>
@@ -73,7 +73,7 @@ export function WideCard({ title, subtitle, imageUrl, badge, progress, onPress, 
   return <FocusableCard accessibilityLabel={[title, subtitle, badge].filter(Boolean).join(', ')} focusKey={focusKey ?? `wide:${title}:${subtitle ?? ''}`} onFocus={onFocus} onPress={onPress} style={[styles.wide, { width: cardWidth }]}>
     <View style={styles.wideArt}>
       {imageUrl && !failed ? <Image accessible={false} onError={() => setFailed(true)} contentFit="cover" source={{ uri: imageUrl }} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, styles.wideFallback]}><Ionicons color={colors.textMuted} name="film-outline" size={36} /></View>}
-      <LinearGradient colors={['rgba(11,13,18,0)', 'rgba(11,13,18,0.92)']} locations={[0.4, 1]} pointerEvents="none" style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={[overlays.clear, overlays.scrim]} locations={[0.4, 1]} pointerEvents="none" style={StyleSheet.absoluteFill} />
       {!!badge && <Text style={styles.wideBadge}>{badge}</Text>}
       <View style={styles.wideCopy}><Text numberOfLines={1} style={styles.wideTitle}>{title}</Text>{!!subtitle && <Text numberOfLines={1} style={styles.wideSubtitle}>{subtitle}</Text>}</View>
       {progress !== undefined && progress > 0 && <View style={styles.wideTrack}><View style={[styles.progressFill, { width: `${Math.min(100, Math.round(progress * 100))}%` }]} /></View>}
@@ -85,7 +85,7 @@ export function WideCard({ title, subtitle, imageUrl, badge, progress, onPress, 
 export function PlatformTile({ name, count, onPress }: { name: string; count: number; onPress: () => void }) {
   const { tx } = useI18n();
   return <FocusableCard accessibilityLabel={tx(`${name}, ${count} titres`, `${name}, ${count} titles`)} accessibilityRole="button" onPress={onPress} style={styles.platform}>
-    <LinearGradient colors={['rgba(255,178,62,0.14)', 'rgba(255,178,62,0)']} end={{ x: 1, y: 1 }} pointerEvents="none" start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />
+    <LinearGradient colors={[overlays.accentGlow, overlays.accentClear]} end={{ x: 1, y: 1 }} pointerEvents="none" start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />
     <Text numberOfLines={1} style={styles.platformName}>{name}</Text>
     <Text style={styles.platformCount}>{tx(`${count} titres`, `${count} titles`)}</Text>
   </FocusableCard>;
@@ -103,12 +103,12 @@ const styles = StyleSheet.create({
   description: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 24 },
   actions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   arrow: { justifyContent: 'center', minWidth: 56, paddingHorizontal: spacing.md },
-  progressTrack: { backgroundColor: 'rgba(247,249,252,0.18)', borderRadius: radii.pill, height: 5, maxWidth: 320, overflow: 'hidden' },
+  progressTrack: { backgroundColor: overlays.glass, borderRadius: radii.pill, height: 5, maxWidth: 320, overflow: 'hidden' },
   progressFill: { backgroundColor: colors.accent, height: '100%' },
   pager: { alignItems: 'center', bottom: Platform.isTV ? spacing.xxl : spacing.xl, flexDirection: 'row', gap: spacing.md, position: 'absolute', right: Platform.isTV ? spacing.xxl : spacing.xl },
   pagerCompact: { bottom: undefined, right: spacing.lg, top: spacing.lg },
   dots: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
-  dot: { backgroundColor: 'rgba(247,249,252,0.35)', borderRadius: radii.pill, height: 8, width: 8 },
+  dot: { backgroundColor: overlays.glassStrong, borderRadius: radii.pill, height: 8, width: 8 },
   dotActive: { backgroundColor: colors.text, width: 24 },
   wide: { padding: 0 },
   wideArt: { aspectRatio: 16 / 9, borderRadius: radii.md, justifyContent: 'flex-end', overflow: 'hidden', width: '100%' },
@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
   wideCopy: { gap: 2, padding: spacing.md },
   wideTitle: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '900' },
   wideSubtitle: { color: colors.textMuted, fontSize: textScale.meta },
-  wideTrack: { backgroundColor: 'rgba(247,249,252,0.18)', height: 4 },
+  wideTrack: { backgroundColor: overlays.glass, height: 4 },
   platform: { justifyContent: 'flex-end', minHeight: Platform.isTV ? 128 : 104, overflow: 'hidden', width: Platform.isTV ? 240 : 190 },
   platformName: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '900', letterSpacing: -0.4 },
   platformCount: { color: colors.textMuted, fontSize: textScale.meta, marginTop: 2 },

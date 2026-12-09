@@ -3,7 +3,7 @@ import { useContext, useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 
-import { colors, typography } from '../theme/tokens';
+import { colors, typography, radii } from '../theme/tokens';
 import { Text } from './NexusText';
 
 type Toast = { id: number; text: string };
@@ -50,6 +50,6 @@ export function ToastHost() {
 
 const styles = StyleSheet.create({
   host: { alignItems: 'center', left: 0, position: 'absolute', right: 0 },
-  pill: { alignItems: 'center', backgroundColor: colors.background, borderColor: colors.border, borderRadius: 999, borderWidth: 1, flexDirection: 'row', gap: 10, maxWidth: '86%', paddingHorizontal: 22, paddingVertical: Platform.isTV ? 14 : 10 },
+  pill: { alignItems: 'center', backgroundColor: colors.background, borderColor: colors.border, borderRadius: radii.pill, borderWidth: 1, flexDirection: 'row', gap: 10, maxWidth: '86%', paddingHorizontal: 22, paddingVertical: Platform.isTV ? 14 : 10 },
   text: { color: colors.text, flexShrink: 1, fontSize: Platform.isTV ? typography.tv.body : typography.mobile.label, fontWeight: '600' },
 });

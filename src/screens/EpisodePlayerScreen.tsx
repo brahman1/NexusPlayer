@@ -12,7 +12,7 @@ import { WatchProgressRepository } from '../repositories/WatchProgressRepository
 import { resolveXtreamMedia } from '../services/xtreamImportService';
 import { PlaybackLaunchTrace } from '../services/playbackPerformance';
 import { nextEpisodeCountdown } from '../services/playbackActivity';
-import { colors, radii, spacing, typography } from '../theme/tokens';
+import { colors, overlays, radii, spacing, typography } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { episodeTitle } from '../services/episodeNames';
 import { safeErrorMessage } from '../services/safeError';
@@ -136,7 +136,7 @@ const styles = StyleSheet.create({
   nextPanelCompact: { bottom: spacing.sm, padding: spacing.md, width: '94%' },
   nextTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
   nextName: { color: colors.textMuted, fontSize: textScale.body, marginTop: spacing.xs },
-  upcoming: { backgroundColor: 'rgba(11,13,18,0.94)', borderColor: colors.accent, borderRadius: radii.lg, borderWidth: 1, bottom: Platform.isTV ? 140 : 110, maxWidth: 460, padding: spacing.md, position: 'absolute', right: Platform.isTV ? spacing.xxl : spacing.md },
+  upcoming: { backgroundColor: overlays.scrim, borderColor: colors.accent, borderRadius: radii.lg, borderWidth: 1, bottom: Platform.isTV ? 140 : 110, maxWidth: 460, padding: spacing.md, position: 'absolute', right: Platform.isTV ? spacing.xxl : spacing.md },
   upcomingCompact: { left: spacing.sm, maxWidth: undefined, right: spacing.sm },
   upcomingEyebrow: { color: colors.accent, fontSize: textScale.label, fontVariant: ['tabular-nums'], fontWeight: '700' },
   upcomingName: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600', marginTop: spacing.xs },

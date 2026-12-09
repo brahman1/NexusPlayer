@@ -12,7 +12,7 @@ import { experience } from '../storage/experience';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { preferences } from '../storage/preferences';
 import { invalidateCatalogData } from '../services/catalogInvalidation';
-import { colors, spacing, typography } from '../theme/tokens';
+import { colors, spacing, typography, radii } from '../theme/tokens';
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
 const COMMON_LANGUAGES = ['fr', 'en', 'ar', 'es', 'pt', 'de', 'it', 'tr', 'ru', 'hi'];
@@ -58,5 +58,5 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: textScale.body, fontWeight: '700' }, detail: { color: colors.textMuted, fontSize: textScale.label, lineHeight: 21, marginVertical: 8 },
   themes: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }, chips: { gap: 8, paddingVertical: 8, paddingHorizontal: 3 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 }, notice: { color: colors.accent, fontSize: textScale.label },
-  input: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text, minHeight: 48 },
+  input: { borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, padding: 12, color: colors.text, minHeight: 48 },
 });

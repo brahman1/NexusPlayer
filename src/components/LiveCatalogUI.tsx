@@ -9,7 +9,7 @@ import { EpgRepository } from '../repositories/EpgRepository';
 import { localizedCountryName, localizedLanguageName, localizePresentationName } from '../services/channelPresentation';
 import { contentThemeLabel, type ContentQuality, type ContentThemeId } from '../services/contentTaxonomy';
 import { bestLiveVariant, contextualLiveFacets, filterLiveCatalog, liveSearchKey, type LiveFacet, type LiveFacets, type LiveFilters, type LiveStation, type LiveVariant } from '../services/liveCatalog';
-import { colors, radii, spacing, typography } from '../theme/tokens';
+import { colors, overlays, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
 import { ActionButton, FilterChip } from './NexusUI';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
@@ -123,9 +123,9 @@ export function LiveStationSheet({ station, preferredLanguages, onPlay, onFavori
 const styles = StyleSheet.create({
   live: { color: colors.live, fontWeight: '900', fontSize: textScale.badge, letterSpacing: 1 },
   caption: { color: colors.textMuted, fontSize: textScale.meta, lineHeight: 19 },
-  logo: { backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', width: 86, height: 60, overflow: 'hidden' },
+  logo: { backgroundColor: overlays.glassFaint, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', width: 86, height: 60, overflow: 'hidden' },
   logoImage: { height: 48, width: 72 }, logoText: { color: colors.text, fontWeight: '900', fontSize: textScale.pageTitle },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', alignItems: 'center', justifyContent: 'center', padding: 12 },
+  backdrop: { flex: 1, backgroundColor: overlays.video, alignItems: 'center', justifyContent: 'center', padding: 12 },
   modalSafe: { flex: 1 },
   sheet: { backgroundColor: colors.background, borderColor: colors.border, borderWidth: 1, borderRadius: radii.lg, width: '100%', maxWidth: 820, maxHeight: '96%', flex: 1, padding: 18, gap: 12 },
   sheetHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, justifyContent: 'space-between' },

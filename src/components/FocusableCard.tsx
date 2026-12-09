@@ -13,7 +13,7 @@ import Animated, { Easing, useAnimatedStyle, withTiming } from 'react-native-rea
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { focusMemory, useCurrentScreen } from '../navigation/focusMemory';
 import { readsSelectHold, selectWasHeld } from '../navigation/selectHold';
-import { colors, motion, radii, spacing } from '../theme/tokens';
+import { colors, overlays, motion, radii, spacing } from '../theme/tokens';
 
 type FocusableCardProps = PropsWithChildren<
   Omit<PressableProps, 'style'> & {
@@ -127,7 +127,7 @@ const styles = StyleSheet.create({
   focused: {
     backgroundColor: colors.surfaceRaised,
     borderColor: colors.focus,
-    boxShadow: '0 0 16px 2px rgba(255, 178, 62, 0.45)',
+    boxShadow: `0 0 16px 2px ${overlays.accentHalo}`,
     zIndex: 1,
   },
   pressed: {

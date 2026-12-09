@@ -3,7 +3,7 @@ import { Text } from './NexusText';
 import { ActionButton } from './NexusUI';
 import { useI18n } from '../i18n';
 import type { PlaybackProblem } from '../services/playerDiagnostics';
-import { colors, spacing, typography } from '../theme/tokens';
+import { colors, overlays, spacing, typography } from '../theme/tokens';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 
@@ -27,7 +27,7 @@ export function LiveFailurePanel({ problem, onRetry, onNext, onBack }: { problem
 }
 
 const styles = StyleSheet.create({
-  panel: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', backgroundColor: 'rgba(6,8,12,0.94)', justifyContent: 'center', padding: spacing.lg },
+  panel: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', backgroundColor: overlays.scrim, justifyContent: 'center', padding: spacing.lg },
   card: { gap: spacing.md, maxWidth: 820, width: '100%' },
   title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700' },
   detail: { color: colors.textMuted, fontSize: textScale.body, lineHeight: Platform.isTV ? 34 : 24 },

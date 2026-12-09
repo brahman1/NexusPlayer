@@ -3,7 +3,7 @@ import { I18nManager, Pressable, StyleSheet, View, type GestureResponderEvent } 
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from './NexusText';
 import { useI18n } from '../i18n';
-import { colors, typography } from '../theme/tokens';
+import { colors, overlays, typography, radii } from '../theme/tokens';
 
 /** Two taps closer than this make a double tap. */
 export const DOUBLE_TAP_MS = 280;
@@ -122,7 +122,7 @@ export function DoubleTapSeekLayer({ onTap, onSeek, seekable, accessibilityLabel
 const PHYSICALLY_SWAPPED = I18nManager.isRTL && I18nManager.doLeftAndRightSwapInRTL;
 
 const styles = StyleSheet.create({
-  bubble: { position: 'absolute', top: '50%', marginTop: -40, width: 96, height: 80, borderRadius: 40, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center', gap: 2 },
+  bubble: { position: 'absolute', top: '50%', marginTop: -40, width: 96, height: 80, borderRadius: radii.pill, backgroundColor: overlays.videoSoft, alignItems: 'center', justifyContent: 'center', gap: 2 },
   // Physical sides, like the thirds of the picture that were tapped (React Native swaps left and right in RTL).
   bubbleBack: PHYSICALLY_SWAPPED ? { right: '10%' } : { left: '10%' },
   bubbleForward: PHYSICALLY_SWAPPED ? { left: '10%' } : { right: '10%' },

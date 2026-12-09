@@ -5,7 +5,7 @@ import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, View, type Vi
 import { TVFocusGuideView, useTVEventHandler } from '../platform/tv';
 import { Text } from './NexusText';
 import { useI18n } from '../i18n';
-import { colors, radii, spacing, typography } from '../theme/tokens';
+import { colors, overlays, radii, spacing, typography } from '../theme/tokens';
 import { formatTime } from '../services/playbackTime';
 import { focusOn } from './tvFocus';
 
@@ -116,7 +116,7 @@ export function VodRemoteChrome({ title, paused, position, duration, onTogglePau
     {!suppressed && <Pressable ref={anchor} testID="vod-remote-anchor" accessibilityRole="button" accessibilityLabel={paused ? tx('Reprendre la lecture', 'Resume playback') : tx('Mettre en pause', 'Pause playback')}
       hasTVPreferredFocus={target === 'picture'} onPress={() => { onTogglePause(); reveal(); }} style={StyleSheet.absoluteFill} />}
     {visible && !suppressed && <View pointerEvents="box-none" testID="vod-remote-bar" style={StyleSheet.absoluteFill}>
-      <LinearGradient pointerEvents="none" colors={['transparent', 'rgba(0,0,0,0.88)']} locations={[0.55, 1]} style={StyleSheet.absoluteFill} />
+      <LinearGradient pointerEvents="none" colors={['transparent', overlays.videoStrong]} locations={[0.55, 1]} style={StyleSheet.absoluteFill} />
       {panel && <TVFocusGuideView trapFocusDown trapFocusLeft trapFocusRight trapFocusUp style={styles.panel} testID="vod-track-list">
         <Text style={styles.panelTitle}>{panel === 'audio' ? tx('Langue audio', 'Audio language') : tx('Sous-titres', 'Subtitles')}</Text>
         <ScrollView contentContainerStyle={styles.panelList}>
@@ -153,20 +153,20 @@ const styles = StyleSheet.create({
   bottom: { bottom: 0, gap: spacing.sm, left: 0, paddingBottom: spacing.xl, paddingHorizontal: spacing.xxl, position: 'absolute', right: 0 },
   heading: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
   title: { color: colors.text, flex: 1, fontSize: textScale.sectionTitle, fontWeight: '800', minWidth: 0 },
-  track: { backgroundColor: 'rgba(255,255,255,0.24)', borderRadius: 3, height: 6, overflow: 'hidden' },
+  track: { backgroundColor: overlays.glassStrong, borderRadius: radii.xs, height: 6, overflow: 'hidden' },
   played: { backgroundColor: colors.accent, height: '100%' },
   times: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between' },
   time: { color: colors.text, fontSize: textScale.label, fontVariant: ['tabular-nums'], fontWeight: '700' },
   hint: { color: colors.textMuted, flexShrink: 1, fontSize: textScale.meta },
-  button: { alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.14)', borderColor: 'transparent', borderRadius: radii.pill, borderWidth: 2, flexDirection: 'row', gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.lg },
+  button: { alignItems: 'center', backgroundColor: overlays.glass, borderColor: 'transparent', borderRadius: radii.pill, borderWidth: 2, flexDirection: 'row', gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.lg },
   focused: { backgroundColor: colors.accentSurface, borderColor: colors.focus },
   buttonLabel: { color: colors.text, fontSize: textScale.label, fontWeight: '800' },
-  panel: { backgroundColor: 'rgba(16,16,20,0.94)', borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, bottom: 190, maxHeight: '58%', padding: spacing.md, position: 'absolute', right: spacing.xxl, width: 460 },
+  panel: { backgroundColor: overlays.scrim, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, bottom: 190, maxHeight: '58%', padding: spacing.md, position: 'absolute', right: spacing.xxl, width: 460 },
   panelTitle: { color: colors.textMuted, fontSize: textScale.meta, fontWeight: '800', marginBottom: spacing.sm, paddingHorizontal: spacing.sm, textTransform: 'uppercase' },
   panelList: { gap: spacing.xs },
   option: { alignItems: 'center', borderColor: 'transparent', borderRadius: radii.sm, borderWidth: 2, flexDirection: 'row', gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.sm },
   optionLabel: { color: colors.text, flex: 1, fontSize: textScale.label, fontWeight: '600' },
   optionActive: { fontWeight: '800' },
   checkSpace: { width: 24 },
-  mark: { backgroundColor: colors.accent, borderRadius: radii.sm, color: '#111', fontSize: textScale.meta, fontWeight: '900', overflow: 'hidden', paddingHorizontal: spacing.xs },
+  mark: { backgroundColor: colors.accent, borderRadius: radii.sm, color: colors.onAccent, fontSize: textScale.meta, fontWeight: '900', overflow: 'hidden', paddingHorizontal: spacing.xs },
 });

@@ -8,7 +8,7 @@ import { buildCastLoad, castMayFail, type CastMedia } from '../services/castMedi
 import { formatTime } from '../services/playbackTime';
 import { WatchProgressRepository } from '../repositories/WatchProgressRepository';
 import { castRequest, stopCasting, useCastDeviceName, useCastMediaStatus, useCastSession, useCastStreamPosition } from '../platform/cast';
-import { colors, spacing, typography } from '../theme/tokens';
+import { colors, overlays, spacing, typography, radii } from '../theme/tokens';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
 const progressRepository = new WatchProgressRepository();
@@ -124,14 +124,14 @@ export function CastStage({ media, startSeconds, progress, onEnded, onLeave }: P
 }
 
 const styles = StyleSheet.create({
-  stage: { flex: 1, minHeight: 220, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  stage: { flex: 1, minHeight: 220, backgroundColor: colors.video, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: 0.28 },
   content: { alignItems: 'center', gap: spacing.sm, padding: spacing.lg, maxWidth: 560, width: '100%' },
   where: { color: colors.accent, fontSize: textScale.label, fontWeight: '700', textAlign: 'center' },
   title: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '800', textAlign: 'center' },
   subtitle: { color: colors.textMuted, fontSize: textScale.body, textAlign: 'center' },
   timeline: { width: '100%', gap: 6, marginTop: spacing.xs },
-  track: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.2)', overflow: 'hidden' },
+  track: { height: 4, borderRadius: radii.xs, backgroundColor: overlays.glass, overflow: 'hidden' },
   fill: { height: 4, backgroundColor: colors.accent },
   time: { color: colors.textMuted, fontSize: textScale.label, textAlign: 'center', fontVariant: ['tabular-nums'] },
   error: { color: colors.danger, fontSize: textScale.body, textAlign: 'center' },

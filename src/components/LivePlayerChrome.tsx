@@ -9,7 +9,7 @@ import { Text } from './NexusText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { livePictureInPicture } from '../services/livePictureInPicture';
 import { useI18n, directionalIconStyle } from '../i18n';
-import { colors, typography } from '../theme/tokens';
+import { colors, overlays, typography, radii } from '../theme/tokens';
 import { focusOn } from './tvFocus';
 
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
@@ -110,7 +110,7 @@ export function LivePlayerChrome({ title, fullscreen, paused, muted, disabled, b
     {/* Phones in full screen: a swipe across the picture changes channel. */}
     <Pressable ref={touch} testID="live-video-touch" focusable={autoHide} onTouchStart={swipe.onTouchStart} onTouchEnd={swipe.onTouchEnd} hasTVPreferredFocus={pictureFocused} pointerEvents={blocked ? 'none' : 'auto'} accessible={!visible} accessibilityRole="button" accessibilityLabel={tx('Afficher les commandes vidéo', 'Show video controls')} onPress={() => { if (swipe.swiped()) return; if (visible && !paused && !screenReader) { clear(); setVisible(false); } else reveal(); }} style={StyleSheet.absoluteFill} />
     {(shown || blocked && !suppressed) && <View pointerEvents="box-none" testID="live-video-controls" style={StyleSheet.absoluteFill}>
-      <LinearGradient pointerEvents="none" colors={['rgba(0,0,0,0.76)', 'transparent', 'transparent', 'rgba(0,0,0,0.90)']} locations={[0, 0.36, 0.52, 1]} style={StyleSheet.absoluteFill} />
+      <LinearGradient pointerEvents="none" colors={[overlays.video, 'transparent', 'transparent', overlays.videoStrong]} locations={[0, 0.36, 0.52, 1]} style={StyleSheet.absoluteFill} />
       {fullscreen && !blocked && <View pointerEvents="box-none" style={[styles.top, { paddingTop: Math.max(8, insets.top), paddingLeft: Math.max(12, insets.left), paddingRight: Math.max(12, insets.right) }]}>
         {action(Platform.isTV ? tx('Retour', 'Back') : tx('Quitter le plein écran', 'Exit full screen'), 'chevron-back', onBack)}<Text numberOfLines={1} style={styles.title}>{title}</Text>
       </View>}
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
   bottom: { position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 4 },
   group: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   button: { width: touchTarget(44), height: touchTarget(44), alignItems: 'center', justifyContent: 'center', borderRadius: touchTarget(44) / 2, borderWidth: 2, borderColor: 'transparent' },
-  primary: { backgroundColor: 'rgba(255,255,255,0.14)' }, focused: { borderColor: colors.focus, backgroundColor: colors.accentSurface }, pressed: { opacity: 0.7 },
-  live: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4 }, liveButtonTight: { width: touchTarget(44), paddingHorizontal: 0, justifyContent: 'center' }, liveButton: { height: touchTarget(44), paddingHorizontal: 14, borderRadius: touchTarget(44) / 2, borderWidth: 2, borderColor: 'transparent', backgroundColor: 'rgba(255,255,255,0.14)' }, dotBehind: { backgroundColor: colors.textMuted }, dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.live },
+  primary: { backgroundColor: overlays.glass }, focused: { borderColor: colors.focus, backgroundColor: colors.accentSurface }, pressed: { opacity: 0.7 },
+  live: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4 }, liveButtonTight: { width: touchTarget(44), paddingHorizontal: 0, justifyContent: 'center' }, liveButton: { height: touchTarget(44), paddingHorizontal: 14, borderRadius: touchTarget(44) / 2, borderWidth: 2, borderColor: 'transparent', backgroundColor: overlays.glass }, dotBehind: { backgroundColor: colors.textMuted }, dot: { width: 6, height: 6, borderRadius: radii.xs, backgroundColor: colors.live },
   liveText: { color: colors.text, fontSize: textScale.badge, fontWeight: '900', letterSpacing: 1 }, title: { flex: 1, color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '800' },
 });

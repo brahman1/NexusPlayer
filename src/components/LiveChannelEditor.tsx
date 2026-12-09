@@ -7,7 +7,7 @@ import { localizedCountryName, localizedLanguageName } from '../services/channel
 import { classificationEvidence, type LiveStation } from '../services/liveCatalog';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import { correctionKey } from '../services/channelDirectory';
-import { colors, typography } from '../theme/tokens';
+import { colors, typography, radii } from '../theme/tokens';
 import { ActionButton, FilterChip } from './NexusUI';
 import { LiveModal } from './LiveCatalogUI';
 import { showToast } from './Toast';
@@ -58,4 +58,4 @@ export function LiveChannelEditor({ station, onClose, onSaved, countries = [], l
     </ScrollView>
   </LiveModal>;
 }
-const styles = StyleSheet.create({ body: { gap: 14, paddingBottom: 30 }, choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, label: { color: colors.text, fontWeight: '800', fontSize: textScale.body }, caption: { color: colors.textMuted, lineHeight: 21 }, input: { color: colors.text, backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: 14, minHeight: 48 }, error: { color: colors.danger } });
+const styles = StyleSheet.create({ body: { gap: 14, paddingBottom: 30 }, choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, label: { color: colors.text, fontWeight: '800', fontSize: textScale.body }, caption: { color: colors.textMuted, lineHeight: 21 }, input: { color: colors.text, backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderWidth: 1, borderRadius: radii.md, padding: 14, minHeight: 48 }, error: { color: colors.danger } });

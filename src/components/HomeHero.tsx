@@ -7,7 +7,7 @@ import { Animated, Platform, StyleSheet, View } from 'react-native';
 
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useI18n } from '../i18n';
-import { colors, motion, radii, spacing, typography } from '../theme/tokens';
+import { colors, overlays, motion, radii, spacing, typography } from '../theme/tokens';
 import { AiredBar } from './LiveNowCard';
 import { ActionButton } from './NexusUI';
 import { Text } from './NexusText';
@@ -85,14 +85,14 @@ export function HomeHero({ feature, autoFocus = false, bleed = 0, inset = bleed 
   return <View accessibilityLabel={tx('À la une', 'Featured')} style={[styles.hero, shortHeight && styles.heroShort, { marginHorizontal: -bleed, marginTop: -bleed }]}>
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: fade }]}>
       {image ? <Image accessible={false} blurRadius={28} contentFit="cover" source={{ uri: image }} style={[StyleSheet.absoluteFill, styles.blurred]} />
-        : <LinearGradient colors={['#1A1F2B', colors.background]} end={{ x: 0, y: 1 }} start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />}
+        : <LinearGradient colors={[colors.surfaceHigh, colors.background]} end={{ x: 0, y: 1 }} start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />}
       {image ? <Image accessible={false} contentFit="cover" onError={broken(image)} onLoad={(event) => { const { width: w, height: h } = event.source; if (w > 0 && h > 0) setAspect((known) => ({ ...known, [image]: w / h })); }}
         source={{ uri: image }} style={[styles.art, { height: artHeight, width: Math.round(artHeight * Math.min(16 / 9, Math.max(0.5, ratio))) }]} />
         : logo ? <View style={[styles.art, styles.logoCard, { height: artHeight * 0.8, width: Math.round(artHeight * 0.8 * ratio) }]}><Image accessible={false} contentFit="contain" onError={broken(logo)} source={{ uri: logo }} style={styles.logo} /></View> : null}
     </Animated.View>
     {/* Text stays readable over any artwork: dark from the left and from the bottom. */}
-    <LinearGradient colors={[colors.background, 'rgba(11,13,18,0.85)', 'rgba(11,13,18,0)']} end={{ x: 1, y: 0 }} locations={[0, 0.38, 0.75]} pointerEvents="none" start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />
-    <LinearGradient colors={['rgba(11,13,18,0)', colors.background]} locations={[0.55, 1]} pointerEvents="none" style={StyleSheet.absoluteFill} />
+    <LinearGradient colors={[colors.background, overlays.scrimMedium, overlays.clear]} end={{ x: 1, y: 0 }} locations={[0, 0.38, 0.75]} pointerEvents="none" start={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />
+    <LinearGradient colors={[overlays.clear, colors.background]} locations={[0.55, 1]} pointerEvents="none" style={StyleSheet.absoluteFill} />
     <Animated.View style={[styles.copy, { opacity: fade, paddingLeft: inset }]}>
       <View style={styles.eyebrowRow}>{badge}<Text numberOfLines={1} style={styles.eyebrow}>{feature.eyebrow}</Text></View>
       <Text numberOfLines={2} style={styles.title}>{feature.title}</Text>

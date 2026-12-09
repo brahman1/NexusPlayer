@@ -5,7 +5,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 
 import { useI18n } from '../i18n';
 import { airedShare, type LiveTile } from '../services/homeFeed';
-import { colors, radii, spacing, typography } from '../theme/tokens';
+import { colors, overlays, radii, spacing, typography } from '../theme/tokens';
 import { FocusableCard } from './FocusableCard';
 import { Text } from './NexusText';
 
@@ -98,14 +98,14 @@ const styles = StyleSheet.create({
   art: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderTopLeftRadius: radii.md, borderTopRightRadius: radii.md, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: spacing.lg },
   logo: { height: '58%', width: '70%' },
   name: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700', textAlign: 'center' },
-  badge: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: radii.sm, flexDirection: 'row', gap: 5, left: spacing.sm, paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: spacing.sm },
-  dot: { backgroundColor: colors.live, borderRadius: 4, height: 7, width: 7 },
+  badge: { alignItems: 'center', backgroundColor: overlays.videoSoft, borderRadius: radii.sm, flexDirection: 'row', gap: 5, left: spacing.sm, paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: spacing.sm },
+  dot: { backgroundColor: colors.live, borderRadius: radii.xs, height: 7, width: 7 },
   badgeText: { color: colors.text, fontSize: textScale.badge, fontWeight: '700', letterSpacing: 0.6 },
-  favorite: { backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: radii.sm, padding: 4, position: 'absolute', right: spacing.sm, top: spacing.sm },
+  favorite: { backgroundColor: overlays.videoSoft, borderRadius: radii.sm, padding: 4, position: 'absolute', right: spacing.sm, top: spacing.sm },
   body: { gap: 6, padding: spacing.md, paddingTop: 12 },
   title: { color: colors.text, fontSize: textScale.cardTitle, fontWeight: '600' },
   unknown: { color: colors.textMuted, fontWeight: '500' },
   meta: { color: colors.textMuted, fontSize: textScale.meta },
-  track: { backgroundColor: colors.border, borderRadius: 3, height: 4, overflow: 'hidden' },
-  fill: { backgroundColor: colors.accent, borderRadius: 3, height: '100%' },
+  track: { backgroundColor: colors.border, borderRadius: radii.xs, height: 4, overflow: 'hidden' },
+  fill: { backgroundColor: colors.accent, borderRadius: radii.xs, height: '100%' },
 });
