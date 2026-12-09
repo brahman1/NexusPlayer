@@ -807,3 +807,28 @@ Des lots de 4 096 sources au lieu de 1 024 réduiraient aussi les pages écrites
 **Essai écarté : pages lues dans l'ordre physique des lignes.** Lues par `id`, les lignes des films et leurs données brutes sont dans un ordre physique aléatoire (70 % de retours en arrière). Lues par `rowid`, elles deviennent séquentielles : lecture des pages 37 → 19,6 s sur l'émulateur. Mais les sources et les titres arrivent alors dans le désordre de leurs identifiants, et chaque transaction écrit un tiers de pages de plus : validation 40 → 49,5 s, écritures 20 → 28 s, classement 193,1 s au lieu de 187,8 s. Sur l'appareil, ce sont les pages écrites qui comptent.
 
 Une première mesure s'est arrêtée au téléchargement des films (aucune erreur dans les journaux, le faux serveur avait bien reçu la demande) ; la suivante s'est déroulée normalement. Non expliqué à ce jour.
+
+### Catalogue allégé (V37, 2026-12-09)
+
+**Ce qui était écrit.** Sur PC (passe 1, `NEXUS_FRAMES`, pages du journal rattachées à leur arbre), une transaction écrivait 2 270 à 2 583 pages. Les sources en prenaient 772 : chaque ligne gardait l'entrée du fournisseur (`raw_json`) et sa forme normalisée (`normalized_json`), 1,5 ko par source. Les genres (`canonical_assignments`) en prenaient 501, dans deux arbres : la table rangée par rowid et l'index de sa clé.
+
+**Changement.** Une source garde en colonnes ce que lisent les écrans et la passe suivante : nom, adresse, pays, qualité, genres, et l'empreinte de son entrée de normalisation (`raw_hash`, même calcul en TypeScript et en Rust). `raw_json` et `normalized_json` restent vides. Les genres deviennent une table sans rowid, rangée par sa clé : un arbre au lieu de deux. La migration V37 ajoute les colonnes et recopie les genres (une ligne par titre et genre, 204 000 sur la vraie source). Les règles passent en version 6 : la passe suivante réécrit toutes les sources, plutôt qu'une mise à jour de chaque ligne pendant la migration, qui bloquerait l'écran de démarrage. Séparer une copie (`splitSource`) normalise à nouveau son entrée au lieu de relire le JSON gardé.
+
+**Équivalence.** `npm run verify:core-xtream` sur la vraie source : mêmes lignes dans toutes les tables, au premier classement comme à l'actualisation.
+
+| Vraie source, PC (passe 1, cœur) | Avant | Catalogue allégé |
+|---|---|---|
+| Pages écrites par transaction | 2 270 | 1 603 |
+| Passe complète | 67,5 s | 43,9 s |
+| Base après le premier classement | 1 807 Mo | 1 249 Mo |
+
+| Premier import, vraie source (émulateur) | Avant (1 mesure) | Catalogue allégé (médiane de 2) |
+|---|---|---|
+| Lecture des pages | 37 s | 39,3 s |
+| Écriture des titres, sources et genres | 20,1 s | 16,8 s |
+| Validation des transactions | 40,2 s | 38,0 s |
+| **Classement complet** | **187,8 s** | **183,0 s** (178,5 et 187,7) |
+
+Sur l'émulateur, le gain se limite à 5 s : la validation d'une transaction y coûte surtout sa synchronisation sur disque, pas le nombre de pages. Le gain principal est la place : 558 Mo de moins (−31 %), utile pour le critère de base de 600 Mo ou moins. Une troisième mesure, faite pendant que la machine compilait, a donné 229 s ; elle est écartée.
+
+Le téléchargement des films s'est figé une deuxième fois, sans erreur : le faux serveur a reçu la demande, l'app n'a plus rien reçu ni écrit pendant 20 min. L'import n'a pas de délai d'abandon sur une réponse qui n'avance plus. À traiter avec l'import, hors R3.

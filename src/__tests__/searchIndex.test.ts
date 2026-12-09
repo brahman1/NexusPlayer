@@ -8,7 +8,13 @@ const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: new (path: st
 function database() {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE canonical_contents(id TEXT PRIMARY KEY, title TEXT NOT NULL, search_key TEXT NOT NULL);
-    CREATE TABLE aggregation_sources(id TEXT PRIMARY KEY, canonical_id TEXT NOT NULL, raw_json TEXT NOT NULL, normalized_json TEXT);
+    CREATE TABLE aggregation_sources(id TEXT PRIMARY KEY, canonical_id TEXT NOT NULL, name TEXT, language TEXT, country TEXT, quality TEXT);
+    -- Fixtures give a source's provider entry and normalized fields as JSON; the app keeps the fields read in columns.
+    CREATE VIEW fixture_sources(id, canonical_id, raw_json, normalized_json) AS SELECT id, canonical_id, NULL, NULL FROM aggregation_sources;
+    CREATE TRIGGER fixture_source INSTEAD OF INSERT ON fixture_sources BEGIN
+      INSERT INTO aggregation_sources VALUES(NEW.id, NEW.canonical_id, json_extract(NEW.raw_json, '$.name'), json_extract(NEW.normalized_json, '$.language'),
+        json_extract(NEW.normalized_json, '$.country'), json_extract(NEW.normalized_json, '$.quality'));
+    END;
     CREATE TABLE canonical_assignments(canonical_id TEXT NOT NULL, category_id TEXT NOT NULL, origin TEXT NOT NULL, confidence INTEGER NOT NULL);
     -- Indexed like the app's tables (aggregation_by_canonical, the assignments' key): a title's sources are found by it.
     CREATE INDEX sources_by_canonical ON aggregation_sources(canonical_id);
@@ -53,7 +59,7 @@ describe('catalog word index', () => {
   it('finds identities by their title or any source name and follows source moves', async () => {
     const { db, store } = database();
     db.exec(`INSERT INTO canonical_contents VALUES('c1','La Casa de Papel','la casa de papel'),('c2','Money Heist Documentary','money heist documentary');
-      INSERT INTO aggregation_sources(id,canonical_id,raw_json) VALUES('s1','c1','{"name":"ES| La Casa de Papel"}'),('s2','c1','{"name":"EN - Money Heist"}'),('s3','c2','{"name":"Money Heist: The Phenomenon"}');`);
+      INSERT INTO fixture_sources(id,canonical_id,raw_json) VALUES('s1','c1','{"name":"ES| La Casa de Papel"}'),('s2','c1','{"name":"EN - Money Heist"}'),('s3','c2','{"name":"Money Heist: The Phenomenon"}');`);
     await refreshSearchTerms(store, ['c1', 'c2']);
     expect(matching(db, 'casa papel')).toEqual(['c1']);
     expect(matching(db, 'money hei')).toEqual(['c1', 'c2']);
@@ -76,7 +82,7 @@ describe('catalog word index', () => {
   it('stores categories and the language, country and quality of every source as words typing cannot produce', async () => {
     const { db, store } = database();
     db.exec(`INSERT INTO canonical_contents VALUES('c1','beIN Sports 1','bein sports 1'),('c2','Canal+ Sport','canal sport');
-      INSERT INTO aggregation_sources VALUES('s1','c1','{"name":"AR| beIN Sports 1 4K"}','{"language":"ar","country":"QA","quality":"4K"}'),
+      INSERT INTO fixture_sources VALUES('s1','c1','{"name":"AR| beIN Sports 1 4K"}','{"language":"ar","country":"QA","quality":"4K"}'),
         ('s2','c1','{"name":"FR| beIN Sports 1"}','{"language":"fr","quality":"FHD"}'),('s3','c2','{"name":"Canal+ Sport"}','{}');
       INSERT INTO canonical_assignments VALUES('c1','sports','rules',80),('c1','sports','provider',90),('c1','platform:bein','rules',80);`);
     await refreshSearchTerms(store, ['c1', 'c2']);
@@ -95,13 +101,13 @@ describe('catalog word index', () => {
 
   it('rebuilds the whole index with the words identity-by-identity updates give', async () => {
     const catalog = `INSERT INTO canonical_contents VALUES('c1','Élite','elite'),('c2','الحب الأول','الحب الاول'),('c3','é 2 Ω','e 2 ω'),('c4','名探偵コナン','名探偵コナン'),('c5','24','24');
-      INSERT INTO aggregation_sources VALUES('s1','c1','{"name":"ES| Élite 4K"}','{"language":"es","quality":"4K"}'),('s2','c2','{"name":"AR| الحب الأول"}','{"language":"ar","country":"EG"}'),
+      INSERT INTO fixture_sources VALUES('s1','c1','{"name":"ES| Élite 4K"}','{"language":"es","quality":"4K"}'),('s2','c2','{"name":"AR| الحب الأول"}','{"language":"ar","country":"EG"}'),
         ('s3','c3','{"name":"é"}','{}'),('s4','c4','{"name":"JP| Detective Conan"}','{"language":"ja"}'),('s5','c5','{"name":"24 (2001)"}','{}');
       INSERT INTO canonical_assignments VALUES('c1','drama','provider',90),('c2','romance','rules',80),('c5','action','folder',60);`;
     // Many sources: their names in source order fill the 64 words kept. A title word cut at 40 code units
     // ends inside a surrogate pair (U+20000 is a letter).
     const sources = Array.from({ length: 30 }, (_, n) => `('m${n}','c6','{"name":"Source ${n} mot${n}a mot${n}b"}','{"language":"l${n % 3}"}')`).join(',');
-    const many = `INSERT INTO canonical_contents VALUES('c6','${'a'.repeat(39)}\u{20000} Final','final'); INSERT INTO aggregation_sources VALUES${sources};`;
+    const many = `INSERT INTO canonical_contents VALUES('c6','${'a'.repeat(39)}\u{20000} Final','final'); INSERT INTO fixture_sources VALUES${sources};`;
     const updated = database(), rebuilt = database();
     for (const { db } of [updated, rebuilt]) { db.exec(catalog); db.exec(many); }
     await refreshSearchTerms(updated.store, ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']);
@@ -135,7 +141,7 @@ describe('catalog word index', () => {
     const titles = Array.from({ length: 8500 }, (_, n) => `('t${String(n).padStart(5, '0')}','Title ${n % 97} ${n}','title ${n % 97} ${n}')`).join(',');
     const sources = Array.from({ length: 8500 }, (_, n) => `('s${n}','t${String(n).padStart(5, '0')}','{"name":"Name ${n % 13}"}','{"language":"l${n % 5}"}')`).join(',');
     const updated = database(), rebuilt = database();
-    for (const { db } of [updated, rebuilt]) db.exec(`INSERT INTO canonical_contents VALUES${titles}; INSERT INTO aggregation_sources VALUES${sources};`);
+    for (const { db } of [updated, rebuilt]) db.exec(`INSERT INTO canonical_contents VALUES${titles}; INSERT INTO fixture_sources VALUES${sources};`);
     await refreshSearchTerms(updated.store, Array.from({ length: 8500 }, (_, n) => `t${String(n).padStart(5, '0')}`));
     await markSearchIndexStale(rebuilt.store, false);
     let pauses = 0;
@@ -149,7 +155,7 @@ describe('catalog word index', () => {
   it('leaves an unreadable index to its rebuild, then brings identities changed meanwhile in line', async () => {
     const { db, store } = database();
     db.exec(`INSERT INTO canonical_contents VALUES('c1','La Casa de Papel','la casa de papel');
-      INSERT INTO aggregation_sources(id,canonical_id,raw_json) VALUES('s1','c1','{"name":"La Casa de Papel"}');`);
+      INSERT INTO fixture_sources(id,canonical_id,raw_json) VALUES('s1','c1','{"name":"La Casa de Papel"}');`);
     await markSearchIndexStale(store, false);
     await refreshSearchTerms(store, ['c1']);
     expect(words(db, 'c1')).toEqual([]);
@@ -173,11 +179,11 @@ describe('catalog word index', () => {
   it('keeps the former index readable during a rebuild and replaces it at once', async () => {
     const { db, store } = database();
     db.exec(`INSERT INTO canonical_contents VALUES('c1','La Casa de Papel','la casa de papel'),('c2','Narcos','narcos');
-      INSERT INTO aggregation_sources(id,canonical_id,raw_json) VALUES('s1','c1','{"name":"La Casa de Papel"}'),('s2','c2','{"name":"Narcos"}');`);
+      INSERT INTO fixture_sources(id,canonical_id,raw_json) VALUES('s1','c1','{"name":"La Casa de Papel"}'),('s2','c2','{"name":"Narcos"}');`);
     await refreshSearchTerms(store, ['c1', 'c2']);
     // A large pass renames c1 and adds c3 without touching the index, then a source removal deletes c2.
     db.exec(`UPDATE canonical_contents SET title='Money Heist', search_key='money heist' WHERE id='c1';
-      INSERT INTO canonical_contents VALUES('c3','Dark','dark'); INSERT INTO aggregation_sources(id,canonical_id,raw_json) VALUES('s3','c3','{"name":"Dark"}');`);
+      INSERT INTO canonical_contents VALUES('c3','Dark','dark'); INSERT INTO fixture_sources(id,canonical_id,raw_json) VALUES('s3','c3','{"name":"Dark"}');`);
     await markSearchIndexStale(store, true);
     expect(await searchIndexReady(store)).toBe(true);
     const seen: string[][] = [];

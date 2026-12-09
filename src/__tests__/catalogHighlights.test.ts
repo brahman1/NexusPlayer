@@ -22,8 +22,8 @@ function title(id: string, extra: { addedDaysAgo?: number; rating?: number | nul
     .run(id, id, id, stamp, stamp, extra.year ?? year - 1);
   db.prepare("INSERT INTO movies(id, playlist_id, name, stream_url, added_at, rating, release_year) VALUES (?, 'p', ?, 'xtream://movie/1.mkv', ?, ?, ?)")
     .run(`m:${id}`, id, extra.addedDaysAgo === undefined ? null : new Date(now - extra.addedDaysAgo * DAY).toISOString(), extra.rating ?? null, extra.year ?? year - 1);
-  db.prepare("INSERT INTO aggregation_sources(id, playlist_id, origin_kind, origin_id, legacy_kind, legacy_id, canonical_id, raw_json, normalized_json, decision_json, fingerprint) VALUES (?, 'p', 'movie', ?, 'movie', ?, ?, '{}', ?, '{}', '')")
-    .run(`s:${id}`, `m:${id}`, `m:${id}`, id, JSON.stringify(extra.language ? { language: extra.language } : {}));
+  db.prepare("INSERT INTO aggregation_sources(id, playlist_id, origin_kind, origin_id, legacy_kind, legacy_id, canonical_id, raw_json, normalized_json, language, decision_json, fingerprint) VALUES (?, 'p', 'movie', ?, 'movie', ?, ?, '', '', ?, '{}', '')")
+    .run(`s:${id}`, `m:${id}`, `m:${id}`, id, extra.language ?? null);
 }
 
 beforeEach(() => {
@@ -85,7 +85,7 @@ describe('catalog rows a viewer looks for first', () => {
   it('shows the rating of another copy when the copy shown has none', async () => {
     // A second copy of `week-old`, listed first and rated 0 (no rating, for a provider): the card keeps the 6 of the other.
     db.prepare("INSERT INTO movies(id, playlist_id, name, stream_url, rating) VALUES ('m:a-copy', 'p', 'week-old', 'xtream://movie/2.mkv', 0)").run();
-    db.prepare("INSERT INTO aggregation_sources(id, playlist_id, origin_kind, origin_id, legacy_kind, legacy_id, canonical_id, raw_json, normalized_json, decision_json, fingerprint) VALUES ('a-copy', 'p', 'movie', 'm:a-copy', 'movie', 'm:a-copy', 'week-old', '{}', '{}', '{}', '')").run();
+    db.prepare("INSERT INTO aggregation_sources(id, playlist_id, origin_kind, origin_id, legacy_kind, legacy_id, canonical_id, raw_json, normalized_json, decision_json, fingerprint) VALUES ('a-copy', 'p', 'movie', 'm:a-copy', 'movie', 'm:a-copy', 'week-old', '', '', '{}', '')").run();
     const { items } = await aggregationRepository.catalogPage('movie', { canonicalIds: ['week-old'] }, 0, 48);
     expect(items).toMatchObject([{ id: 'm:a-copy', rating: 6 }]);
   });

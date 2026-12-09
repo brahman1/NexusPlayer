@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 36;
+export const DATABASE_VERSION = 37;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -594,4 +594,28 @@ export const migrationV35 = `
 // searches keep reading the former one: the rebuild still owed survives a restart.
 export const migrationV36 = `
   ALTER TABLE search_index_state ADD COLUMN rebuild INTEGER NOT NULL DEFAULT 0;
+`;
+
+// V37: a lighter catalog. A source row keeps the fields the screens read (name, url, country,
+// quality, genres) in columns and the hash of its normalization input (raw_hash) instead of the raw
+// and normalized JSON: 1.5 kB less a source, a third of the writes of a classification. Rows are
+// filled by the next pass (the rules version moved), not here: rewriting every row would hold the
+// start screen. Genre assignments become a table without rowid, ordered by its key: one tree to write
+// instead of two. The table is small (one row per title and genre), so it is copied here.
+export const migrationV37 = `
+  ALTER TABLE aggregation_sources ADD COLUMN raw_hash INTEGER;
+  ALTER TABLE aggregation_sources ADD COLUMN name TEXT;
+  ALTER TABLE aggregation_sources ADD COLUMN url TEXT;
+  ALTER TABLE aggregation_sources ADD COLUMN country TEXT;
+  ALTER TABLE aggregation_sources ADD COLUMN quality TEXT;
+  ALTER TABLE aggregation_sources ADD COLUMN genres TEXT;
+  CREATE TABLE canonical_assignments_v37 (canonical_id TEXT NOT NULL REFERENCES canonical_contents(id), category_id TEXT NOT NULL REFERENCES canonical_categories(id), origin TEXT NOT NULL, confidence INTEGER NOT NULL, PRIMARY KEY(canonical_id, category_id, origin)) WITHOUT ROWID;
+  INSERT INTO canonical_assignments_v37 SELECT canonical_id, category_id, origin, confidence FROM canonical_assignments ORDER BY canonical_id, category_id, origin;
+  DROP TABLE canonical_assignments;
+  ALTER TABLE canonical_assignments_v37 RENAME TO canonical_assignments;
+  CREATE INDEX IF NOT EXISTS canonical_category_contents ON canonical_assignments(category_id, canonical_id);
+  CREATE TRIGGER canonical_assignment_added AFTER INSERT ON canonical_assignments WHEN ${BULK_OFF} BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  CREATE TRIGGER canonical_assignment_removed AFTER DELETE ON canonical_assignments WHEN ${BULK_OFF} BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
+  CREATE TRIGGER live_assignment_added AFTER INSERT ON canonical_assignments WHEN ${BULK_OFF} AND ${CHANNEL_OF('NEW.canonical_id')} ${BUMP_LIVE}
+  CREATE TRIGGER live_assignment_removed AFTER DELETE ON canonical_assignments WHEN ${BULK_OFF} AND ${CHANNEL_OF('OLD.canonical_id')} ${BUMP_LIVE}
 `;

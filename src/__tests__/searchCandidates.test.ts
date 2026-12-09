@@ -20,8 +20,8 @@ function identity(id: string, kind: string, title: string, copies: { country?: s
   db.prepare("INSERT INTO canonical_contents(id,kind,title,search_key,metadata_json,status,adult,created_at,updated_at) VALUES(?,?,?,?,'{}','verified',0,'now','now')").run(id, kind, title, key(title));
   for (const copy of copies) {
     const n = ++sources;
-    db.prepare(`INSERT INTO aggregation_sources(id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,canonical_id,raw_json,normalized_json,decision_json,fingerprint)
-      VALUES(?,'p',?,?,?,?,?,?,?,'{}','f')`).run(`s${n}`, kind, `o${n}`, kind === 'live' ? 'channel' : kind, `${id}-${n}`, id, JSON.stringify({ name: title }), JSON.stringify(copy));
+    db.prepare(`INSERT INTO aggregation_sources(id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,canonical_id,raw_json,normalized_json,name,country,language,decision_json,fingerprint)
+      VALUES(?,'p',?,?,?,?,?,'','',?,?,?,'{}','f')`).run(`s${n}`, kind, `o${n}`, kind === 'live' ? 'channel' : kind, `${id}-${n}`, id, title, copy.country ?? null, copy.language ?? null);
   }
   for (const category of categories) db.prepare("INSERT INTO canonical_assignments(canonical_id,category_id,origin,confidence) VALUES(?,?,'rule',90)").run(id, category);
 }

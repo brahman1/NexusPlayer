@@ -18,7 +18,7 @@ describe('pages of unchanged sources', () => {
     mockDatabase = { ...connection, getAllAsync: async (sql: string, ...params: unknown[]) => {
       const rows = await connection.getAllAsync(sql, ...params);
       // The catalog moves while the first page is read: that page is unchanged, so it is skipped.
-      if (changeCatalog && sql.startsWith('SELECT id,canonical_id,fingerprint,raw_json FROM aggregation_sources WHERE id IN')) {
+      if (changeCatalog && sql.startsWith('SELECT id,canonical_id,fingerprint,raw_hash FROM aggregation_sources WHERE id IN')) {
         changeCatalog = false;
         db.exec('UPDATE aggregation_clock SET value=value+1');
       }

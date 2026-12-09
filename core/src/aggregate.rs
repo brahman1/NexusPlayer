@@ -144,14 +144,10 @@ impl Pass {
         })
     }
 
-    /// `sameSource`: the stored row needs no new pass.
-    fn same_source(&self, fingerprint: &str, stored_raw: &str, kind: &str, raw_json: &str, correction: &str) -> bool {
+    /// `sameSource`: the stored row needs no new pass. A row written before `raw_hash` has none.
+    fn same_source(&self, fingerprint: &str, stored_hash: Option<i64>, kind: &str, raw_hash: i64, correction: &str) -> bool {
         let fingerprint: Cow<'_, str> = if kind == "channel" { Cow::Borrowed(fingerprint) } else { self.other_directory(fingerprint) };
-        if fingerprint == format!("[{},{}]", self.versions, correction) {
-            stored_raw == raw_json
-        } else {
-            fingerprint == format!("[{},{},{}]", self.versions, raw_json, correction)
-        }
+        fingerprint == format!("[{},{}]", self.versions, correction) && stored_hash == Some(raw_hash)
     }
 
     /// `fingerprint.replace(/^\[<rules>,\d+,/, '[<versions>,')`: another directory version counts only for channels.
@@ -413,8 +409,8 @@ fn parse_payload(value: Option<&Value>) -> Object {
     }
 }
 
-/// A source of the page (`RawContent`): the fields the persist loop reads, the object normalization reads
-/// (`normalizationInput`) and the full object an old `raw_json` is compared to.
+/// A source of the page (`RawContent`): the fields the persist loop reads and the object normalization reads
+/// (`normalizationInput`), hashed into `raw_hash`.
 struct Raw {
     source_id: String,
     playlist_id: String,
@@ -429,7 +425,6 @@ struct Raw {
     parent_id: Value,
     parent_name: Value,
     is_favorite: bool,
-    full: Object,
     input: Object,
 }
 
@@ -449,30 +444,28 @@ fn raw_content(row: &Row, payload_fields: &[String]) -> Raw {
         }
     }
     let url = cell("url");
-    let mut full = Map::new();
-    full.insert("sourceId".into(), Value::String(source_id.clone()));
-    full.insert("playlistId".into(), cell("playlist_id"));
-    full.insert("legacyKind".into(), cell("kind"));
-    full.insert("legacyId".into(), cell("id"));
-    full.insert("sourceKind".into(), cell("source_kind"));
-    full.insert("providerId".into(), cell("provider_id"));
-    full.insert("name".into(), cell("name"));
-    full.insert("category".into(), cell("category"));
+    let mut input = Map::new();
+    input.insert("sourceId".into(), Value::String(source_id.clone()));
+    input.insert("playlistId".into(), cell("playlist_id"));
+    input.insert("legacyKind".into(), cell("kind"));
+    input.insert("legacyId".into(), cell("id"));
+    input.insert("sourceKind".into(), cell("source_kind"));
+    input.insert("providerId".into(), cell("provider_id"));
+    input.insert("name".into(), cell("name"));
+    input.insert("category".into(), cell("category"));
     if !url.is_null() {
-        full.insert("url".into(), url.clone());
+        input.insert("url".into(), url.clone());
     }
-    full.insert("tvgId".into(), cell("tvg_id"));
-    full.insert("language".into(), if xtream { Value::Null } else { cell("language") });
-    full.insert("country".into(), if xtream { Value::Null } else { cell("country") });
-    full.insert("year".into(), cell("year"));
-    full.insert("genre".into(), cell("genre"));
-    full.insert("season".into(), cell("season"));
-    full.insert("episode".into(), cell("episode"));
-    full.insert("duration".into(), cell("duration"));
-    full.insert("parentId".into(), cell("parent_id"));
-    let mut input = full.clone();
+    input.insert("tvgId".into(), cell("tvg_id"));
+    input.insert("language".into(), if xtream { Value::Null } else { cell("language") });
+    input.insert("country".into(), if xtream { Value::Null } else { cell("country") });
+    input.insert("year".into(), cell("year"));
+    input.insert("genre".into(), cell("genre"));
+    input.insert("season".into(), cell("season"));
+    input.insert("episode".into(), cell("episode"));
+    input.insert("duration".into(), cell("duration"));
+    input.insert("parentId".into(), cell("parent_id"));
     input.insert("payload".into(), Value::Object(input_payload));
-    full.insert("payload".into(), Value::Object(payload));
     Raw {
         source_id,
         playlist_id,
@@ -487,7 +480,6 @@ fn raw_content(row: &Row, payload_fields: &[String]) -> Raw {
         parent_id: cell("parent_id"),
         parent_name: cell("parent_name"),
         is_favorite: truthy(row.get("is_favorite")),
-        full,
         input,
     }
 }
@@ -557,10 +549,11 @@ const CANONICAL_UPSERT_HEAD: &str = "canonical_contents(id,kind,title,search_key
 const CANONICAL_UPSERT_TAIL: &str = "ON CONFLICT(id) DO UPDATE SET title=excluded.title,search_key=excluded.search_key,
     release_year=excluded.release_year,parent_id=excluded.parent_id,season_number=excluded.season_number,episode_number=excluded.episode_number,
     episode_end=excluded.episode_end,metadata_json=excluded.metadata_json,adult=excluded.adult,updated_at=excluded.updated_at,provider_ref=excluded.provider_ref";
-const SOURCE_UPSERT_HEAD: &str = "INSERT INTO aggregation_sources(id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,provider_id,canonical_id,raw_json,normalized_json,decision_json,fingerprint,language,available) VALUES";
+/// `sourceUpsertHead`/`Tail`: the fields screens read in columns, `raw_json` and `normalized_json` left empty.
+const SOURCE_UPSERT_HEAD: &str = "INSERT INTO aggregation_sources(id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,provider_id,canonical_id,raw_json,normalized_json,raw_hash,name,url,country,quality,genres,decision_json,fingerprint,language,available) VALUES";
 const SOURCE_UPSERT_TAIL: &str = " ON CONFLICT(id) DO UPDATE SET legacy_kind=excluded.legacy_kind,legacy_id=excluded.legacy_id,
     provider_id=excluded.provider_id,canonical_id=excluded.canonical_id,raw_json=excluded.raw_json,normalized_json=excluded.normalized_json,
-    decision_json=excluded.decision_json,fingerprint=excluded.fingerprint,language=excluded.language,available=1";
+    raw_hash=excluded.raw_hash,name=excluded.name,url=excluded.url,country=excluded.country,quality=excluded.quality,genres=excluded.genres,decision_json=excluded.decision_json,fingerprint=excluded.fingerprint,language=excluded.language,available=1";
 const ASSIGNMENT_INSERT: &str = "INSERT OR IGNORE INTO canonical_assignments(canonical_id,category_id,origin,confidence) VALUES";
 
 /// Time spent per stage, in milliseconds, under the names of the TypeScript pass.
@@ -944,7 +937,7 @@ impl<'c> Batch<'c> {
         params.extend(ids);
         exists_uncached(
             self.connection,
-            &format!("SELECT id FROM aggregation_sources WHERE canonical_id=? AND playlist_id=? AND available=0 AND json_extract(raw_json,'$.url')=?{sql} LIMIT 1"),
+            &format!("SELECT id FROM aggregation_sources WHERE canonical_id=? AND playlist_id=? AND available=0 AND url=?{sql} LIMIT 1"),
             &params,
         )
     }
@@ -1020,7 +1013,7 @@ impl<'c> Batch<'c> {
                     "WITH t(cid,origin,confidence) AS (VALUES",
                     &rows,
                     ") INSERT OR IGNORE INTO canonical_assignments(canonical_id,category_id,origin,confidence)
-        SELECT DISTINCT t.cid,j.value,t.origin,t.confidence FROM t JOIN aggregation_sources s ON s.canonical_id=t.cid AND s.available=1,json_each(s.normalized_json,'$.genres') j",
+        SELECT DISTINCT t.cid,j.value,t.origin,t.confidence FROM t JOIN aggregation_sources s ON s.canonical_id=t.cid AND s.available=1,json_each(s.genres) j",
                 )?;
             }
             let merged: Vec<Sql> = ops.iter().filter(|(_, op)| matches!(op, AssignmentOp::Sources { .. })).map(|(id, _)| text_sql(id)).collect();
@@ -1296,20 +1289,21 @@ fn materialize_m3u(connection: &Connection, raw: &Raw, value: &Object, canonical
         execute(connection, "INSERT OR IGNORE INTO aggregation_materialized(kind,legacy_id,source_id) VALUES('series',?,?)", &[text_sql(&series_id), text_sql(&raw.source_id)])?;
         if let Some(parent) = parent {
             let series_source = source_id(&raw.playlist_id, "materialized-series", &series_id);
-            let mut series_value = value.clone();
-            series_value.insert("kind".into(), Value::String("series".into()));
-            series_value.insert("title".into(), series_title.cloned().unwrap_or(Value::Null));
             execute(
                 connection,
-                "INSERT INTO aggregation_sources(id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,canonical_id,raw_json,normalized_json,decision_json,fingerprint)
-        VALUES(?,?,'materialized-series',?,'series',?,?,'{}',?,'{}','') ON CONFLICT(id) DO UPDATE SET available=1,normalized_json=excluded.normalized_json",
+                "INSERT INTO aggregation_sources(id,playlist_id,origin_kind,origin_id,legacy_kind,legacy_id,canonical_id,raw_json,normalized_json,name,country,quality,genres,decision_json,fingerprint,language)
+        VALUES(?,?,'materialized-series',?,'series',?,?,'{}','',?,?,?,?,'{}','',?) ON CONFLICT(id) DO UPDATE SET available=1,name=excluded.name,country=excluded.country,quality=excluded.quality,genres=excluded.genres,language=excluded.language",
                 &[
                     text_sql(&series_source),
                     text_sql(&raw.playlist_id),
                     text_sql(&series_id),
                     text_sql(&series_id),
                     text_sql(parent),
-                    Sql::Text(js::stringify(&Value::Object(series_value))),
+                    bind(series_title),
+                    bind(value.get("country")),
+                    bind(value.get("quality")),
+                    value.get("genres").map_or(Sql::Null, |genres| Sql::Text(js::stringify(genres))),
+                    bind(value.get("language")),
                 ],
             )?;
         }
@@ -1370,15 +1364,18 @@ struct Outcome {
     source_ids: Vec<String>,
 }
 
+/// A stored source row: its identity, fingerprint and `raw_hash`.
+type Previous = (String, String, Option<i64>);
+
 /// A page read, compared and normalized before its transaction (`prepare` of `rebuildBatches`): a page
 /// whose sources are all unchanged then needs no transaction at all.
 pub(crate) struct Prepared {
     cursor: String,
     outcome: Outcome,
     raws: Vec<Raw>,
-    raw_jsons: Vec<String>,
+    raw_hashes: Vec<i64>,
     fingerprints: Vec<String>,
-    previous_by_id: HashMap<String, (String, String, String)>,
+    previous_by_id: HashMap<String, Previous>,
     unchanged: Vec<bool>,
     values: HashMap<String, Object>,
 }
@@ -1408,9 +1405,9 @@ pub(crate) fn aggregate_batch(connection: &Connection, pass: &mut Pass, cursor: 
         Some(prepared) if prepared.cursor == cursor => prepared,
         _ => prepare(connection, pass, cursor, &mut stages)?,
     };
-    let Prepared { mut outcome, raws, raw_jsons, fingerprints, previous_by_id, unchanged, values, .. } = prepared;
+    let Prepared { mut outcome, raws, raw_hashes, fingerprints, previous_by_id, unchanged, values, .. } = prepared;
     if outcome.rows > 0 && !outcome.skipped {
-        persist(connection, pass, epoch, &raws, &raw_jsons, &fingerprints, &previous_by_id, &unchanged, values, &mut stages, &mut outcome, &mut search_ids)?;
+        persist(connection, pass, epoch, &raws, &raw_hashes, &fingerprints, &previous_by_id, &unchanged, values, &mut stages, &mut outcome, &mut search_ids)?;
     }
     Ok(outcome_json(&outcome, search_ids, stages))
 }
@@ -1452,7 +1449,7 @@ fn prepare(connection: &Connection, pass: &Pass, cursor: &str, stages: &mut Stag
             cursor: cursor.to_string(),
             outcome,
             raws: Vec::new(),
-            raw_jsons: Vec::new(),
+            raw_hashes: Vec::new(),
             fingerprints: Vec::new(),
             previous_by_id: HashMap::new(),
             unchanged: Vec::new(),
@@ -1462,7 +1459,7 @@ fn prepare(connection: &Connection, pass: &Pass, cursor: &str, stages: &mut Stag
     outcome.last_page_key = last.page_key.clone();
     let at = Instant::now();
     let raws: Vec<Raw> = rows.iter().map(|row| raw_content(row, &pass.payload_fields)).collect();
-    let raw_jsons: Vec<String> = raws.iter().map(|raw| js::stringify(&Value::Object(raw.input.clone()))).collect();
+    let raw_hashes: Vec<i64> = raws.iter().map(|raw| js::content_hash(&js::stringify(&Value::Object(raw.input.clone())))).collect();
     let corrections: Vec<String> = raws
         .iter()
         .map(|raw| {
@@ -1471,27 +1468,24 @@ fn prepare(connection: &Connection, pass: &Pass, cursor: &str, stages: &mut Stag
         })
         .collect();
     let fingerprints: Vec<String> = corrections.iter().map(|correction| format!("[{},{}]", pass.versions, correction)).collect();
-    let mut previous_by_id: HashMap<String, (String, String, String)> = HashMap::new();
+    let mut previous_by_id: HashMap<String, Previous> = HashMap::new();
     {
         let params: Vec<Sql> = raws.iter().map(|raw| text_sql(&raw.source_id)).collect();
-        let sql = format!("SELECT id,canonical_id,fingerprint,raw_json FROM aggregation_sources WHERE id IN({})", placeholders(params.len()));
+        let sql = format!("SELECT id,canonical_id,fingerprint,raw_hash FROM aggregation_sources WHERE id IN({})", placeholders(params.len()));
         let mut statement = connection.prepare(&sql).map_err(sql_error)?;
         let mut found = statement.query(params_from_iter(params.iter())).map_err(sql_error)?;
         while let Some(row) = found.next().map_err(sql_error)? {
             let cell = |index: usize| row.get_ref(index).map(text_of).map_err(sql_error);
-            previous_by_id.insert(cell(0)?.unwrap_or_default(), (cell(1)?.unwrap_or_default(), cell(2)?.unwrap_or_default(), cell(3)?.unwrap_or_default()));
+            let hash = row.get_ref(3).map_err(sql_error)?.as_i64().ok();
+            previous_by_id.insert(cell(0)?.unwrap_or_default(), (cell(1)?.unwrap_or_default(), cell(2)?.unwrap_or_default(), hash));
         }
     }
     let unchanged: Vec<bool> = raws
         .iter()
         .enumerate()
         .map(|(index, raw)| {
-            let Some((_, fingerprint, stored_raw)) = previous_by_id.get(&raw.source_id) else { return false };
-            if pass.same_source(fingerprint, stored_raw, &raw.kind, &raw_jsons[index], &corrections[index]) {
-                return true;
-            }
-            js::length(stored_raw) > js::length(&raw_jsons[index])
-                && pass.same_source(fingerprint, stored_raw, &raw.kind, &js::stringify(&Value::Object(raw.full.clone())), &corrections[index])
+            let Some((_, fingerprint, stored_hash)) = previous_by_id.get(&raw.source_id) else { return false };
+            pass.same_source(fingerprint, *stored_hash, &raw.kind, raw_hashes[index], &corrections[index])
         })
         .collect();
     let changed: Vec<Object> = raws.iter().zip(&unchanged).filter(|(_, same)| !**same).map(|(raw, _)| raw.input.clone()).collect();
@@ -1517,7 +1511,7 @@ fn prepare(connection: &Connection, pass: &Pass, cursor: &str, stages: &mut Stag
         outcome.skipped = true;
         outcome.unchanged = raws.len() as u32;
     }
-    Ok(Prepared { cursor: cursor.to_string(), outcome, raws, raw_jsons, fingerprints, previous_by_id, unchanged, values })
+    Ok(Prepared { cursor: cursor.to_string(), outcome, raws, raw_hashes, fingerprints, previous_by_id, unchanged, values })
 }
 
 fn correction_key(playlist: &str, id: &str) -> String {
@@ -1530,9 +1524,9 @@ fn persist(
     pass: &mut Pass,
     epoch: f64,
     raws: &[Raw],
-    raw_jsons: &[String],
+    raw_hashes: &[i64],
     fingerprints: &[String],
-    previous_by_id: &HashMap<String, (String, String, String)>,
+    previous_by_id: &HashMap<String, Previous>,
     unchanged: &[bool],
     mut values: HashMap<String, Object>,
     stages: &mut Stages,
@@ -1645,7 +1639,7 @@ fn persist(
             continue;
         }
         let head_at = Instant::now();
-        let mut previous: Option<&(String, String, String)> = previous_by_id.get(&raw.source_id);
+        let mut previous: Option<&Previous> = previous_by_id.get(&raw.source_id);
         let previous_canonical = previous.map(|(canonical, _, _)| canonical.clone());
         let mut is_favorite = raw.is_favorite;
         let mut value = values.remove(&raw.source_id).unwrap_or_default();
@@ -1870,11 +1864,8 @@ fn persist(
         }
         let serialize_at = Instant::now();
         let mut merged = merged_value(&value, holder.as_ref(), &pass.preferred);
-        let value_json = match &mut merged {
-            Some(merged) => {
-                batch.canonical(&canonical_id, merged, parent.as_deref(), &verified, &mut pass.genres)?;
-                js::stringify(&Value::Object(value.clone()))
-            }
+        match &mut merged {
+            Some(merged) => batch.canonical(&canonical_id, merged, parent.as_deref(), &verified, &mut pass.genres)?,
             None => batch.canonical(&canonical_id, &mut value, parent.as_deref(), &verified, &mut pass.genres)?,
         };
         let tail_at = Instant::now();
@@ -1908,8 +1899,14 @@ fn persist(
                 text_sql(&legacy_id),
                 bind(Some(&raw.provider_id)),
                 text_sql(&canonical_id),
-                Sql::Text(raw_jsons[index].clone()),
-                Sql::Text(value_json),
+                text_sql(""),
+                text_sql(""),
+                Sql::Integer(raw_hashes[index]),
+                bind(Some(&raw.name)),
+                bind(raw.url.as_ref()),
+                bind(value.get("country")),
+                bind(value.get("quality")),
+                value.get("genres").map_or(Sql::Null, |genres| Sql::Text(js::stringify(genres))),
                 Sql::Text(js::stringify(&Value::Object(decision))),
                 text_sql(&fingerprints[index]),
                 bind(value.get("language")),

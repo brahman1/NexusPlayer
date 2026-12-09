@@ -38,7 +38,7 @@ async function classify(fromMemory: boolean, prefer?: string) {
   let repository!: Repository;
   let preferred = false;
   mockDatabase = { ...connection, runAsync: (sql: string, ...params: unknown[]) => {
-    if (sql.includes("json_each(s.normalized_json,'$.genres')")) sourceReads++;
+    if (sql.includes("json_each(s.genres)")) sourceReads++;
     return connection.runAsync(sql, ...params);
   }, withTransactionAsync: async (task: () => Promise<void>) => {
     await connection.withTransactionAsync(task);
@@ -51,7 +51,7 @@ async function classify(fromMemory: boolean, prefer?: string) {
   });
   if (!fromMemory) jest.spyOn(repository.PassGenres.prototype, 'of').mockReturnValue(null);
   await new repository.AggregationRepository().ensure();
-  const rows = db.prepare('SELECT rowid AS rid,canonical_id,category_id,origin,confidence FROM canonical_assignments ORDER BY rowid').all();
+  const rows = db.prepare('SELECT canonical_id,category_id,origin,confidence FROM canonical_assignments ORDER BY canonical_id,category_id,origin').all();
   const most = (db.prepare('SELECT MAX(n) AS n FROM (SELECT COUNT(*) AS n FROM canonical_assignments GROUP BY canonical_id)').get() as { n: number }).n;
   const merged = (db.prepare('SELECT COUNT(DISTINCT canonical_id) AS n FROM aggregation_sources').get() as { n: number }).n;
   db.close();
@@ -68,7 +68,7 @@ describe('genres of the titles a pass creates', () => {
     expect(read.most).toBeGreaterThanOrEqual(3);
     expect(read.sourceReads).toBeGreaterThan(0);
     expect(remembered.sourceReads).toBe(0);
-    // Same rows, same order (rowids).
+    // Same rows.
     expect(remembered.rows).toEqual(read.rows);
   });
 

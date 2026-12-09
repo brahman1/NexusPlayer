@@ -32,6 +32,21 @@ pub fn stable_id(prefix: &str, value: &str) -> String {
     stable_id_of_hash(prefix, hash)
 }
 
+/// `contentHash` (src/utils/ids.ts): cyrb53 over the UTF-16 code units, below 2^53.
+#[cfg_attr(not(feature = "database"), allow(dead_code))]
+pub fn content_hash(value: &str) -> i64 {
+    let (mut h1, mut h2): (u32, u32) = (0xdead_beef, 0x41c6_ce57);
+    for unit in value.encode_utf16() {
+        h1 = (h1 ^ u32::from(unit)).wrapping_mul(2_654_435_761);
+        h2 = (h2 ^ u32::from(unit)).wrapping_mul(1_597_334_677);
+    }
+    h1 = (h1 ^ (h1 >> 16)).wrapping_mul(2_246_822_507);
+    h1 ^= (h2 ^ (h2 >> 13)).wrapping_mul(3_266_489_909);
+    h2 = (h2 ^ (h2 >> 16)).wrapping_mul(2_246_822_507);
+    h2 ^= (h1 ^ (h1 >> 13)).wrapping_mul(3_266_489_909);
+    i64::from(h2 & 2_097_151) * 4_294_967_296 + i64::from(h1)
+}
+
 /// `stableId` from a hash computed as `stable_id` does, over text read piece by piece.
 pub fn stable_id_of_hash(prefix: &str, hash: u32) -> String {
     format!("{prefix}_{}", base36(hash))
@@ -406,6 +421,17 @@ mod tests {
         assert_eq!(stable_id("channel", "bench:live:1"), "channel_zjfeba");
         assert_eq!(stable_id("l", ""), "l_ztntfp");
         assert_eq!(xtream_id("movie", "playlist2_a_b:12"), "movie_v2_playlist2_a_b:12");
+    }
+
+    const CONTENT_HASHES: &[(&str, i64)] = &[("", 3_338_908_027_751_811), ("a", 7_929_297_801_672_961), ("{\"name\":\"Été 😀\",\"x\":1}", 3_676_819_071_591_422)];
+
+    #[test]
+    fn content_hashes_match_the_app() {
+        // Values computed by `contentHash` (src/utils/ids.ts).
+        for (value, hash) in CONTENT_HASHES {
+            assert_eq!(content_hash(value), *hash, "{value}");
+        }
+        assert_eq!(content_hash(&"x".repeat(1000)), 7_451_676_703_532_859);
     }
 
     #[test]

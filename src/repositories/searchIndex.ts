@@ -111,8 +111,7 @@ function identityTerms(title: string, json: string | null, categories: string | 
 /** Title, title key, sources' `[name, language, country, quality]` and categories of these identities (at most CHUNK). */
 function identityRows(db: DB, ids: readonly string[]) {
   return db.getAllAsync<{ id: string; title: string; search_key: string; sources: string | null; categories: string | null }>(`SELECT c.id,c.title,c.search_key,
-      (SELECT json_group_array(json_array(json_extract(s.raw_json,'$.name'),json_extract(s.normalized_json,'$.language'),
-        json_extract(s.normalized_json,'$.country'),json_extract(s.normalized_json,'$.quality'))) FROM aggregation_sources s WHERE s.canonical_id=c.id) AS sources,
+      (SELECT json_group_array(json_array(s.name,s.language,s.country,s.quality)) FROM aggregation_sources s WHERE s.canonical_id=c.id) AS sources,
       (SELECT json_group_array(DISTINCT a.category_id) FROM canonical_assignments a WHERE a.canonical_id=c.id) AS categories
       FROM canonical_contents c WHERE c.id IN(${ids.map(() => '?').join(',')})`, ...ids);
 }
