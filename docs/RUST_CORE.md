@@ -100,7 +100,7 @@ Chaque build consomme le quota EAS du compte : ne le lancer qu'avec ton accord.
 
    Le profil `preview` (installation directe) marche aussi, mais seulement sur les iPhone enregistrés dans le profil de provisionnement.
 
-4. Dans le journal EAS, étape « Pre-install hook » : `nexus-core: building for aarch64-apple-ios`, puis le chemin de l'xcframework. Compter quelques minutes de compilation Rust (LTO, SQLite intégré).
+4. Dans le journal EAS, étape « Pre-install hook » : `nexus-core: building for aarch64-apple-ios`, puis le chemin de l'xcframework. Au premier build (n° 8, 9 déc. 2026, réussi en 10 min 30 au total), le hook a pris 43 s, dont 33 s de compilation Rust ; `pod install` a pris `NexusCore` sans expo-sqlite, et l'archive est passée. Reste à voir le cœur répondre sur un vrai iPhone.
 5. Installer par TestFlight, regarder la console (Xcode, Console.app) au lancement : `perf:app:core`. Les sources et réglages déjà présents doivent être retrouvés (même fichier `Documents/SQLite/nexusplayer.db`).
 6. Ensuite l'Apple TV : `npx eas-cli build --platform ios --profile production-tv` (identifiants locaux, voir `eas.json`).
 7. Mesurer à la fin seulement, sur iPhone réel : Live regardable, recherche prête (346 s aujourd'hui), fluidité pendant l'import.
