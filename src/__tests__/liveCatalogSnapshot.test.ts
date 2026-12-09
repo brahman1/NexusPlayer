@@ -34,3 +34,13 @@ describe('the saved channel catalog', () => {
     expect(liveCatalogPreferences.revision()).toBe(before);
   });
 });
+
+describe('the saved channel catalog, read part by part', () => {
+  it('hands each part over in order, and nothing for another revision', async () => {
+    await liveCatalogSnapshot.write('r1', ['{}', '[1]', '[2]']);
+    const seen: string[] = [];
+    await expect(liveCatalogSnapshot.readEach('r1', (part, index) => { seen.push(`${index}:${part}`); })).resolves.toBe(true);
+    expect(seen).toEqual(['0:{}', '1:[1]', '2:[2]']);
+    await expect(liveCatalogSnapshot.readEach('r2', () => { throw new Error('read'); })).resolves.toBe(false);
+  });
+});

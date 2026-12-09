@@ -861,4 +861,29 @@ Sans céder la place, chacune des 75 transactions du guide attendait jusqu'à 1,
 
 **Essai écarté : cache de 32 Mo et journal recopié tous les 128 Mo** pour la connexion du classement (au lieu de 16 et 32 Mo). Sur l'émulateur, médiane de 2 : classement en 189,2 s au lieu de 159,9 s ; lecture des pages 40 s, attente de la file d'écriture 16 s au lieu de 2 s, guide 142 s. Un journal plus long ralentit chaque lecture (elle cherche d'abord la page dans le journal) et la recopie, plus grosse, bloque plus longtemps les autres écritures. La simulation sur PC ne comptait que les octets écrits.
 
-**Bilan de R3 sur l'émulateur.** Classement complet : 283 s au départ, 160 s aujourd'hui, pour un critère de 60 s. Sur PC, le cœur classe la vraie source en 33 s. L'émulateur est limité par son disque (environ 32 Mo/s en écriture, base plus grande que la mémoire libre). Ce qui reste : lecture des pages (37 s, lectures dispersées), validation des transactions (34 s) et préparation des entrées (14 s). Le prochain gain demanderait de ranger les tables du catalogue dans l'ordre où le classement les lit, donc de changer l'import et le schéma ; il sera mesuré d'abord sur un vrai boîtier (`nexusplayer-test-devices` : pas d'achat prévu, à faire quand un appareil Android sera disponible).
+**Bilan de R3 sur l'émulateur.** Classement complet : 283 s au départ, 160 s aujourd'hui, pour un critère de 60 s. Sur PC, le cœur classe la vraie source en 33 s. L'émulateur est limité par son disque (environ 32 Mo/s en écriture, base plus grande que la mémoire libre). Ce qui reste : lecture des pages (37 s, lectures dispersées), validation des transactions (34 s) et préparation des entrées (14 s). Le prochain gain demanderait de ranger les tables du catalogue dans l'ordre où le classement les lit, donc de changer l'import et le schéma ; il sera mesuré d'abord sur un vrai boîtier Android, quand il y en aura un pour les tests.
+
+## R4 — Démarrage du Live (2026-12-09)
+
+**Avant.** Au lancement, le catalogue Live enregistré (34 037 chaînes regroupées, 36 854 flux, vraie source) faisait 49 Mo de JSON en 19 fichiers. `perf:live:catalog-snapshot` : 1,5 s sur l'émulateur TV (lecture 0,95 s, décodage 0,35 à 0,42 s, vérification 0,09 s), pour un critère de 1 s.
+
+**Ce qui pesait** (copie de la vraie source sur PC, 102,6 Mo pour 80 101 flux) : les noms des champs, répétés à chaque chaîne ; les champs que la requête lit seulement pour filtrer et regrouper (identité, genre, adulte, masqué : 15 %) ; les noms de source, de dossier, de pays et de langue, répétés ; la dérivation de chaque chaîne (23 %), qui ne sert qu'à reconstruire le catalogue après une synchronisation.
+
+**Changement** (`src/services/liveCatalogCodec.ts`, format 3) :
+- une station ou une chaîne est un tableau dans un ordre fixe ; les noms répétés sont des numéros dans une table de l'en-tête ;
+- une chaîne ne garde plus les champs de filtrage ;
+- les dérivations sont enregistrées après les stations, dans des fichiers à part : le lancement ne lit que les stations, la reconstruction lit les dérivations ;
+- chaque fichier est décodé pendant que le suivant se lit, et la lecture commence pendant la vérification de la révision ;
+- la vérification se fait pendant le décodage, champ par champ, au lieu d'un second parcours.
+
+Relu à l'identique sur la copie de la vraie source (test d'aller-retour) ; stations : 26 Mo au lieu de 49 sur l'émulateur.
+
+| Émulateur TV, démarrage à froid | Avant | Après (5 lancements) |
+|---|---|---|
+| `perf:live:catalog-snapshot` | 1,5 s | **0,67 à 0,73 s** |
+| dont attente de lecture | 0,95 s | 0,40 à 0,47 s |
+| dont décodage | 0,35 à 0,42 s | 0,27 s |
+| Vérification | 0,09 s | incluse dans le décodage |
+
+La première ouverture après la mise à jour reconstruit le catalogue Live une fois (environ 20 s sur l'émulateur), car l'ancien format n'est plus lu.
+

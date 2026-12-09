@@ -35,6 +35,25 @@ export const liveCatalogSnapshot = {
     // Written again while it was read: the parts may belong to another revision.
     return this.revision() === saved ? { revision: saved, parts } : null;
   },
+  /**
+   * The saved parts from `from` on, one at a time, to `consume` while the next one is read (reading 26 MB took
+   * 0.55 s and decoding it 0.4 s on a TV emulator, one after the other), until `consume` answers false.
+   * False when nothing was saved for this revision or a part is missing.
+   */
+  async readEach(revision: string, consume: (part: string, index: number) => boolean | void, from = 0): Promise<boolean> {
+    const count = savedParts();
+    if (this.revision() !== revision || !count) return false;
+    let next = from < count ? cacheFiles.read(part(from)) : null;
+    for (let index = from; index < count; index++) {
+      const text = await next;
+      if (text === null) return false;
+      // The next part is read while this one is consumed; one too many at most when it stops here.
+      next = index + 1 < count ? cacheFiles.read(part(index + 1)) : null;
+      if (consume(text, index) === false) break;
+    }
+    // Written again while it was read: the parts may belong to another revision.
+    return this.revision() === revision;
+  },
   /** Writes one part per turn of the JavaScript thread, so the screen keeps answering the remote. */
   async write(revision: string, parts: string[]) {
     // The revision goes last: a write cut short leaves no revision, so nothing half-written is read.

@@ -8,6 +8,7 @@ import { isContentThemeId } from '../services/contentTaxonomy';
 import { catalogParental } from '../storage/catalogParental';
 import { foregroundWork } from '../services/foregroundWork';
 import { liveCatalogSnapshot } from '../storage/liveCatalogSnapshot';
+import { encodeLiveCatalog, liveCatalogDecoder, readDerivations } from '../services/liveCatalogCodec';
 
 type SourceRow = { id: string; name: string; channel_count: number };
 export type LiveSource = { id: string; name: string; expected: number; imported: number };
@@ -28,8 +29,8 @@ export function staleLiveCatalog() { return cached?.resolved ?? previous; }
 /** Settles once the last built catalog is saved (or its save gave up). */
 export function liveCatalogSaved() { return saving; }
 export function clearLiveCatalogCache() { cached = null; previous = null; staleRead = null; derived.clear(); }
-// 7: channels carry the provider's order.
-const INDEX_VERSION = 10;
+// 7: channels carry the provider's order. 11: saved in the compact format (`liveCatalogCodec.ts`).
+const INDEX_VERSION = 11;
 /**
  * What the channels saved for the home screen must have been built with to be shown at startup: the
  * same catalog format and personal corrections, parental controls locked. Null while they are
@@ -62,44 +63,19 @@ async function hasChannelIdentityIndex(db: Database) {
   return identityIndexed;
 }
 
+/** A channel row as the catalog keeps it: without what the query read to filter and group it (identity, kind, genres). */
+const liveRecord = (row: MetadataRow): LiveRecord => ({ id: row.id, playlistId: row.playlistId, sourceName: row.sourceName, sourceKind: row.sourceKind,
+  categoryName: row.categoryName, name: row.name, tvgId: row.tvgId, tvgName: row.tvgName, logoUrl: row.logoUrl, country: row.country,
+  language: row.language, isFavorite: Boolean(row.isFavorite), lastWatchedAt: row.lastWatchedAt, providerOrder: row.providerOrder });
+/** A saved catalog read for `stale`, kept unless `load` finished meanwhile: its catalog wins. */
+function keepStale(snapshot: { value: LiveCatalog } | null) {
+  if (!snapshot || staleLiveCatalog()) return staleLiveCatalog();
+  previous = snapshot.value;
+  return snapshot.value;
+}
 const hiddenBySystem = (genres: string | null | undefined) => Boolean(genres && /(?:^|,)(?:separator|placeholder)(?:,|$)/.test(genres));
 
-function validSnapshot(value: unknown): value is LiveCatalog {
-  if (!value || typeof value !== 'object') return false;
-  const catalog = value as LiveCatalog;
-  const nullableText = (item: unknown) => item === null || typeof item === 'string';
-  if (!Array.isArray(catalog.stations) || !Array.isArray(catalog.sources) || !Number.isSafeInteger(catalog.streamCount) || catalog.streamCount < 0) return false;
-  const ids = new Set<string>();
-  for (const station of catalog.stations) {
-    if (!station || typeof station.id !== 'string' || typeof station.name !== 'string' || typeof station.searchText !== 'string' || typeof station.sortKey !== 'string' || typeof station.isFavorite !== 'boolean' || !nullableText(station.network) || !nullableText(station.country) || !nullableText(station.logoUrl) || !nullableText(station.lastWatchedAt) || !isContentThemeId(station.theme) || !Array.isArray(station.variants) || !station.variants.length) return false;
-    for (const variant of station.variants) {
-      if (!variant || typeof variant.id !== 'string' || ids.has(variant.id) || typeof variant.playlistId !== 'string' || typeof variant.name !== 'string' || typeof variant.sourceName !== 'string' || typeof variant.categoryName !== 'string' || typeof variant.displayName !== 'string' || typeof variant.searchText !== 'string' || typeof variant.isFavorite !== 'boolean' || !nullableText(variant.country) || !nullableText(variant.language) || !nullableText(variant.logoUrl) || !nullableText(variant.tvgId) || !nullableText(variant.tvgName) || !nullableText(variant.lastWatchedAt) || ![null, '4k', 'fhd', 'hd', 'sd'].includes(variant.quality)) return false;
-      ids.add(variant.id);
-    }
-  }
-  return ids.size === catalog.streamCount && catalog.sources.every((source) => source && typeof source.id === 'string' && typeof source.name === 'string' && Number.isSafeInteger(source.expected) && source.expected >= 0 && Number.isSafeInteger(source.imported) && source.imported >= 0);
-}
-
 type Database = Awaited<ReturnType<typeof getDatabase>>;
-
-/** About 2.5 MB of text per saved part with a large provider. */
-const STATIONS_PER_PART = 2000;
-function snapshotParts(catalog: LiveCatalog) {
-  const parts = [JSON.stringify({ sources: catalog.sources, streamCount: catalog.streamCount })];
-  for (let offset = 0; offset < catalog.stations.length; offset += STATIONS_PER_PART) parts.push(JSON.stringify(catalog.stations.slice(offset, offset + STATIONS_PER_PART)));
-  return parts;
-}
-function fromSnapshotParts([head, ...rest]: string[]): unknown {
-  const header: unknown = JSON.parse(head ?? 'null');
-  if (!header || typeof header !== 'object') return null;
-  const stations: unknown[] = [];
-  for (const part of rest) {
-    const chunk: unknown = JSON.parse(part);
-    if (!Array.isArray(chunk)) return null;
-    for (const station of chunk) stations.push(station);
-  }
-  return { ...header, stations };
-}
 
 /**
  * What a snapshot was built from. Before the bar: what must match for an older snapshot to be shown
@@ -176,6 +152,17 @@ export function groupByIdentity(named: LiveStation[], canonical: ReadonlyMap<str
   return [...grouped.values()];
 }
 
+/** The saved catalog of `revision`, each part decoded while the next is read; null when none reads back. */
+async function readSnapshot(revision: string) {
+  const readAt = Date.now();
+  const decoder = liveCatalogDecoder<LiveSource>();
+  let parts = 0;
+  if (!await liveCatalogSnapshot.readEach(revision, (part) => { parts++; return decoder.add(part); })) return null;
+  // Checked while decoded, part by part (`liveCatalogCodec.ts`).
+  const value = decoder.finish();
+  return value ? { value, parts, readMs: Date.now() - readAt - decoder.ms, decodeMs: decoder.ms } : null;
+}
+
 export class LiveCatalogRepository {
   /**
    * The last saved catalog while the current one is being built, after a synchronization changed
@@ -197,21 +184,20 @@ export class LiveCatalogRepository {
       const { revision, stableKey } = await catalogRevision(db);
       const saved = liveCatalogSnapshot.revision();
       if (!saved || saved === revision || !saved.startsWith(`${stableKey}|`)) return null;
-      const snapshot = await liveCatalogSnapshot.read(saved);
-      if (!snapshot) return null;
-      const value = fromSnapshotParts(snapshot.parts);
-      // `load` may have finished meanwhile: its catalog wins.
-      if (staleLiveCatalog() || !validSnapshot(value)) return staleLiveCatalog();
-      previous = value;
-      return value;
+      return keepStale(await readSnapshot(saved));
     } catch { return null; }
   }
 
   async load(_invalidationGeneration = 0, onProgress?: (stage: 'sources' | 'channels' | 'grouping') => void): Promise<LiveCatalog> {
     const started = Date.now();
     onProgress?.('sources');
+    // At launch, the catalog saved last is read while its revision is checked (0.15 s on a TV emulator).
+    const saved = cached ? null : liveCatalogSnapshot.revision();
+    const early = saved ? readSnapshot(saved).catch(() => null) : null;
     const db = await getDatabase();
-    const { sources, counter, revision } = await catalogRevision(db);
+    const { sources, counter, revision, stableKey } = await catalogRevision(db);
+    // Saved for other channels: still what `stale` shows while they are read again.
+    if (early && saved !== revision && saved!.startsWith(`${stableKey}|`) && !staleLiveCatalog()) staleRead ??= early.then(keepStale);
     if (cached?.revision === revision) return cached.resolved ?? cached.pending;
     onProgress?.('channels');
     const entry = { revision } as NonNullable<typeof cached>;
@@ -225,7 +211,13 @@ export class LiveCatalogRepository {
       // from the catalog saved last, for the same sources and corrections, instead of deriving them all.
       const seedAt = Date.now();
       const seedCatalog = derived.size ? null : staleLiveCatalog() ?? await this.stale();
-      const seeds = seedCatalog ? new Map(seedCatalog.stations.flatMap((station) => station.variants.map((variant) => [variant.id, variant] as const))) : undefined;
+      // Read beside the saved catalog's stations, by the one build that uses them.
+      const savedRevision = seedCatalog ? liveCatalogSnapshot.revision() : null;
+      const derivations = savedRevision ? await readDerivations((from, consume) => liveCatalogSnapshot.readEach(savedRevision, consume, from)) : null;
+      const seeds = seedCatalog && derivations ? new Map(seedCatalog.stations.flatMap((station) => station.variants.flatMap((variant) => {
+        const derivation = variant.derivation ?? derivations.get(variant.id);
+        return derivation ? [[variant.id, { ...variant, derivation }] as const] : [];
+      }))) : undefined;
       const seeding = Date.now() - seedAt;
       superseded();
       const index = createLiveCatalogIndex(corrections, derived, seeds);
@@ -263,7 +255,7 @@ export class LiveCatalogRepository {
         streamCount += liveRows.length;
         for (let offset = 0; offset < liveRows.length; offset += 32) {
           const groupAt = Date.now();
-          index.add(liveRows.slice(offset, offset + 32).map((row) => ({ ...row, isFavorite: Boolean(row.isFavorite) })));
+          index.add(liveRows.slice(offset, offset + 32).map(liveRecord));
           spent.group += Date.now() - groupAt;
           // Use a time budget, not 750 records (~hundreds of ms on a small TV). Each yield costs a
           // native timer round trip (8-14 ms on a TV): 12 ms slices spent as long waiting as working.
@@ -290,19 +282,14 @@ export class LiveCatalogRepository {
     const pending = foregroundWork(async () => {
       try {
         const readAt = Date.now();
-        const snapshot = await liveCatalogSnapshot.read(revision);
+        const snapshot = early && saved === revision ? await early : await readSnapshot(revision);
         if (snapshot) {
-          const parseAt = Date.now();
-          const value = fromSnapshotParts(snapshot.parts);
-          const checkAt = Date.now();
-          if (validSnapshot(value)) {
-            perfMark('catalog-snapshot', started, { stations: value.stations.length, before: readAt - started, read: parseAt - readAt, parse: checkAt - parseAt, check: Date.now() - checkAt, parts: snapshot.parts.length }, 'live');
-            return value;
-          }
+          perfMark('catalog-snapshot', started, { stations: snapshot.value.stations.length, before: readAt - started, read: snapshot.readMs, parse: snapshot.decodeMs, parts: snapshot.parts, early: early && saved === revision ? 1 : 0 }, 'live');
+          return snapshot.value;
         }
         // Why the catalog is built again: nothing saved, or saved for another revision.
-        const saved = liveCatalogSnapshot.revision();
-        perfMark('catalog-unsaved', readAt, { saved: saved ? 1 : 0, sameSources: saved?.split('|')[0] === revision.split('|')[0] ? 1 : 0 }, 'live');
+        const savedNow = liveCatalogSnapshot.revision();
+        perfMark('catalog-unsaved', readAt, { saved: savedNow ? 1 : 0, sameSources: savedNow?.split('|')[0] === revision.split('|')[0] ? 1 : 0 }, 'live');
       } catch (error) {
         // A corrupt/evicted derived snapshot must never block the real catalog.
         console.warn(`perf:live:catalog-unreadable ${error instanceof Error ? error.message.slice(0, 160) : 'unknown'}`);
@@ -321,7 +308,7 @@ export class LiveCatalogRepository {
         const latest = await db.getFirstAsync<{ value: number }>('SELECT value FROM live_catalog_revision WHERE id = 1');
         if (latest?.value !== counter?.value) { perfMark('catalog-save-skipped', started, { counter: counter?.value ?? 0, latest: latest?.value ?? 0 }, 'live'); return; }
         const savingAt = Date.now();
-        const parts = snapshotParts(value);
+        const parts = encodeLiveCatalog(value);
         const writeAt = Date.now();
         await liveCatalogSnapshot.write(revision, parts);
         perfMark('catalog-saved', savingAt, { stringify: writeAt - savingAt, write: Date.now() - writeAt, kb: Math.round(parts.reduce((total, part) => total + part.length, 0) / 1024) }, 'live');
