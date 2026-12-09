@@ -8,6 +8,7 @@ import { useRailLayout } from '../../hooks/useRailLayout';
 import { colors } from '../../theme/tokens';
 import { useI18n } from '../../i18n';
 
+// Outline at rest, filled for the active tab.
 const icons = {
   index: 'home-outline',
   live: 'tv-outline',
@@ -38,7 +39,9 @@ export default function TabLayout() {
           ? { display: 'none' }
           : {
               backgroundColor: colors.background,
-              borderTopColor: colors.surfaceRaised,
+              // No separator line: the bar stands apart by the content scrolling under it.
+              borderTopWidth: 0,
+              elevation: 0,
               // Each tab keeps at least 48 dp of height for a thumb, above the system bar.
               height: 60 + insets.bottom,
               paddingBottom: Math.max(insets.bottom, 4),
@@ -47,22 +50,20 @@ export default function TabLayout() {
         tabBarAllowFontScaling: true,
         tabBarHideOnKeyboard: true,
         tabBarLabelStyle: { fontSize: compactLabels ? 10 : 11, ...fontFor('600') },
-        tabBarIcon: ({ color, size }) => (
-          <Ionicons
-            color={color}
-            name={icons[route.name as keyof typeof icons] ?? 'ellipse-outline'}
-            size={size}
-          />
-        ),
+        tabBarIcon: ({ color, size, focused }) => {
+          const outline = icons[route.name as keyof typeof icons] ?? 'ellipse-outline';
+          const name = (focused ? outline.replace('-outline', '') : outline) as keyof typeof Ionicons.glyphMap;
+          return <Ionicons color={color} name={name} size={size} />;
+        },
       })}
     >
       <Tabs.Screen name="index" options={{ title: tx('Accueil', 'Home') }} />
       <Tabs.Screen name="live" options={{ title: tx('Direct', 'Live') }} />
       <Tabs.Screen name="explore" options={{ title: tx('Films & Séries', 'Movies & Series') }} />
+      <Tabs.Screen name="search" options={{ title: tx('Recherche', 'Search') }} />
       <Tabs.Screen name="my-list" options={{ title: tx('Ma liste', 'My list') }} />
-      <Tabs.Screen name="more" options={{ title: tx('Profil', 'Profile') }} />
-      {/* Search sits at the top of each screen. */}
-      <Tabs.Screen name="search" options={{ href: null }} />
+      {/* Profile, sources and settings open from the avatar at the top of Home. */}
+      <Tabs.Screen name="more" options={{ href: null, title: tx('Profil', 'Profile') }} />
       <Tabs.Screen name="movies" options={{ href: null }} />
       <Tabs.Screen name="series" options={{ href: null }} />
       <Tabs.Screen name="settings" options={{ href: null }} />
