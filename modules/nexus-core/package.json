@@ -6,12 +6,15 @@
   "main": "src/index.tsx",
   "react-native": "src/index.tsx",
   "types": "src/index.tsx",
+  "homepage": "https://nexusplayer.invalid/core",
   "repository": {
     "url": "https://nexusplayer.invalid/core"
   },
+  "author": "NexusPlayer",
   "license": "UNLICENSED",
   "scripts": {
-    "ubrn:android": "ubrn build android --and-generate --config ubrn.config.yaml --release"
+    "ubrn:android": "ubrn build android --and-generate --config ubrn.config.yaml --release",
+    "ubrn:ios-files": "ubrn generate jsi turbo-module --config ubrn.config.yaml nexus_core"
   },
   "codegenConfig": {
     "name": "NexusCoreSpec",
@@ -19,6 +22,11 @@
     "jsSrcsDir": "src",
     "android": {
       "javaPackageName": "com.nexusplayer.core"
+    },
+    "ios": {
+      "modulesProvider": {
+        "NexusCore": "NexusCore"
+      }
     }
   },
   "peerDependencies": {

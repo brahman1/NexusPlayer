@@ -25,7 +25,7 @@ export function explainCoreError(error: unknown) {
 const arrayBuffer = (bytes: Uint8Array) => (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer) as ArrayBuffer;
 
 /**
- * Android: the list goes to the Rust core as it downloads. The core reads it, names and sorts its entries
+ * Android, iOS and Apple TV: the list goes to the Rust core as it downloads. The core reads it, names and sorts its entries
  * and keeps their rows until `save`, which it writes on the transaction's connection. JavaScript never
  * holds the list, which on a large source was hundreds of MB of objects.
  */
@@ -61,7 +61,7 @@ export async function downloadXtreamSection(playlistId: string, endpoint: string
 }
 
 /**
- * Android: a refresh's three lists go to the core as they download, one after the other. The core keeps
+ * Android, iOS and Apple TV: a refresh's three lists go to the core as they download, one after the other. The core keeps
  * their rows; `save` has it compare them with the stored catalog and write only what changed.
  */
 export async function downloadXtreamCatalog(playlistId: string, endpoint: string, credentials: XtreamCredentials, onAccount?: (status: SubscriptionStatus) => void): Promise<DownloadedXtreamCatalog> {

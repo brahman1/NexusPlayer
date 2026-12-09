@@ -1,7 +1,7 @@
 import { perfMark, setNativeMemoryProbe } from './perfMarkers';
 import { loadNexusCore, type NexusCoreModule } from './nativeCoreModule';
 
-// The Rust core (`core/`, exposed by the local module `nexus-core`). Where it is absent (iOS, web, or a missing
+// The Rust core (`core/`, exposed by the local module `nexus-core`). Where it is absent (web, tests, or a missing
 // native library), callers keep their JavaScript path.
 let loaded: NexusCoreModule | null | undefined;
 
@@ -22,7 +22,7 @@ export function nativeCore(): NexusCoreModule | null {
 
 /**
  * Loads the core once the app is up and checks a round trip with data: `perf:app:core <ms>ms {"entries":3}` in
- * logcat. Returns false where the core is absent or the call fails.
+ * logcat or the Xcode console. Returns false where the core is absent or the call fails.
  */
 export function checkNativeCore() {
   const startedAt = Date.now();

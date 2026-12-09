@@ -2,8 +2,9 @@ import type { SQLiteDatabase } from '../storage/sqliteTypes';
 
 /**
  * A guide read by the core (`core/src/guide.rs`): it unpacks gzip, keeps the programmes of the wanted
- * channels in the window and holds them until `store` writes them on a transaction's connection. Only
- * Android has it (`guideReader.android.ts`); elsewhere TypeScript reads the guide (`createXmltvStream`).
+ * channels in the window and holds them until `store` writes them on a transaction's connection.
+ * Android, iOS and Apple TV have it (`guideReader.native.ts`); the web and the tests read the guide in TypeScript
+ * (`createXmltvStream`).
  */
 export type CoreGuideReader = {
   /** The next bytes as downloaded, cut anywhere; returns how many programmes wait to be written. */

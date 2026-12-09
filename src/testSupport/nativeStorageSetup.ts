@@ -6,6 +6,13 @@ console.warn = (...args: unknown[]) => {
   if (typeof args[0] === 'string' && args[0].includes("requiring the 'ExpoModulesCoreJSLogger' module")) return;
   warn(...args);
 };
+// jest-expo resolves files as on iOS, where the Rust core now runs; Node has no core. The tests run the JavaScript
+// paths, and load the core's by their names (`*.native`, `sqliteDriver.android`, `sqliteDriver.ios`).
+jest.mock('../storage/sqliteDriver', () => jest.requireActual('../storage/sqliteDriver.ts'));
+jest.mock('../services/nativeCoreModule', () => jest.requireActual('../services/nativeCoreModule.ts'));
+jest.mock('../services/m3uRead', () => jest.requireActual('../services/m3uRead.ts'));
+jest.mock('../services/xtreamSectionDownload', () => jest.requireActual('../services/xtreamSectionDownload.ts'));
+jest.mock('../services/guideReader', () => jest.requireActual('../services/guideReader.ts'));
 jest.mock('../aggregation/worker', () => ({
   normalizeOffThread: async (...args: unknown[]) => jest.requireActual('../aggregation/pipeline').processBatch(...args),
   parseM3uOffThread: async (content: string) => jest.requireActual('../services/m3uParser').parseM3u(content),

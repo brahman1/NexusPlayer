@@ -27,12 +27,11 @@ jest.mock('../repositories/M3uImportRepository', () => ({
   replaceM3uContentFromCore: jest.fn(async () => ({ added: 1, modified: 0, removed: 0, unchanged: 1 })),
 }));
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { readM3uBytes, readM3uResponse } = require('../services/m3uRead.android') as typeof import('../services/m3uRead.android');
+const { readM3uBytes, readM3uResponse } = jest.requireActual('../services/m3uRead.native') as typeof import('../services/m3uRead.native');
 
 const playlist = new TextEncoder().encode(`#EXTM3U\n${Array.from({ length: 4000 }, (_, index) => `#EXTINF:-1,Chaîne ${index}\nhttp://a.test/${index}`).join('\n')}`);
 
-describe('m3uRead.android', () => {
+describe('m3uRead.native', () => {
   beforeEach(() => { mockReaders.length = 0; mockFailWith = undefined; });
 
   it('hands a file over 64 KB at a time and lets the core write it after the source row', async () => {

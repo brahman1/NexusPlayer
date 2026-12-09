@@ -91,12 +91,18 @@
     "verify:search-index": "node scripts/verify-search-index.cjs",
     "verify:guide": "node scripts/verify-guide.cjs",
     "core:android": "cd modules/nexus-core && ubrn build android --and-generate --config ubrn.config.yaml --release",
+    "core:ios-files": "cd modules/nexus-core && ubrn generate jsi turbo-module --config ubrn.config.yaml nexus_core",
     "validate": "npm run typecheck && npm run lint && npm test && npm run test:core && npm run bench:gate",
     "doctor": "npx expo-doctor"
   },
   "expo": {
     "autolinking": {
       "android": {
+        "exclude": [
+          "expo-sqlite"
+        ]
+      },
+      "ios": {
         "exclude": [
           "expo-sqlite"
         ]

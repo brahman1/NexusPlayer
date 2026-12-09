@@ -11,7 +11,7 @@ function explain(error: unknown) {
   return GuideError.Compressed.instanceOf(error) ? new Error(translate('Le guide TV compressé est invalide.', 'The compressed TV guide is invalid.')) : error;
 }
 
-/** Android: the guide goes to the Rust core as it downloads, gzip included; JavaScript only passes the bytes on. */
+/** Android, iOS and Apple TV: the guide goes to the Rust core as it downloads, gzip included; JavaScript only passes the bytes on. */
 export function createCoreGuideReader(channels: string[], from: string, to: string): CoreGuideReader | null {
   const reader = new XmltvReader(channels, from, to);
   return {

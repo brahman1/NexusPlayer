@@ -38,13 +38,12 @@ jest.mock('../repositories/XtreamImportRepository', () => ({ storeXtreamSectionF
 jest.mock('../repositories/XtreamSyncRepository', () => ({ syncXtreamCatalogFromCore: jest.fn(async () => ({ channels: { added: 1, modified: 0, removed: 0, unchanged: 1 } })) }));
 
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { downloadXtreamCatalog, downloadXtreamSection } = require('../services/xtreamSectionDownload.android') as typeof import('../services/xtreamSectionDownload.android');
+const { downloadXtreamCatalog, downloadXtreamSection } = jest.requireActual('../services/xtreamSectionDownload.native') as typeof import('../services/xtreamSectionDownload.native');
 
 const credentials = { username: 'bench', password: 'bench-local' };
 const list = JSON.stringify(Array.from({ length: 3000 }, (_, index) => ({ stream_id: index, name: `Chaîne ${index}` })));
 
-describe('xtreamSectionDownload.android', () => {
+describe('xtreamSectionDownload.native', () => {
   beforeEach(() => {
     mockReaders.length = 0;
     mockFailWith = undefined;

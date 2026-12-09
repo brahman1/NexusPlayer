@@ -15,7 +15,7 @@ export async function parseM3uOffThread(content: string) {
 let runtime: ReturnType<typeof createWorkletRuntime> | null = null;
 export async function normalizeOffThread(records: RawContent[], config: AggregationConfig) {
   const recordsJson = JSON.stringify(records), configJson = JSON.stringify(config);
-  // Android: the Rust core normalizes and classifies (`core/src/normalize.rs`, the same JSON as
+  // Android, iOS and Apple TV: the Rust core normalizes and classifies (`core/src/normalize.rs`, the same JSON as
   // `processBatchJson`). The worklet stays where the core is absent, or if it refuses a batch.
   const core = nativeCore();
   if (core) {

@@ -1,7 +1,7 @@
 import type { M3uChanges, M3uReaderLike, XmltvReaderLike, XtreamCatalogChanges, XtreamSectionReaderLike } from 'nexus-core';
 
-// The part of expo-sqlite's API the app uses. Android runs it on the Rust core (`sqliteDriver.android.ts`); iOS and
-// the web still run expo-sqlite (`sqliteDriver.ts`) until the core is built for them.
+// The part of expo-sqlite's API the app uses. Android, iOS and Apple TV run it on the Rust core
+// (`sqliteDriver.android.ts`, `sqliteDriver.ios.ts`); the web still runs expo-sqlite (`sqliteDriver.ts`).
 export type SQLiteBindValue = string | number | boolean | null;
 /** Parameters one by one, or one list of them, as expo-sqlite accepts both. */
 export type SQLiteBindParams = SQLiteBindValue[] | [readonly SQLiteBindValue[]];

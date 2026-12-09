@@ -51,11 +51,9 @@ describe('nativeCore', () => {
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     const core = { countCatalogEntries: jest.fn() };
     jest.doMock('nexus-core', () => core, { virtual: true });
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    expect((require('../services/nativeCoreModule.android') as typeof import('../services/nativeCoreModule.android')).loadNexusCore()).toBe(core);
+    expect((jest.requireActual('../services/nativeCoreModule.native') as typeof import('../services/nativeCoreModule.native')).loadNexusCore()).toBe(core);
     jest.resetModules();
     jest.doMock('nexus-core', () => { throw new Error('TurboModuleRegistry: NexusCore not found'); }, { virtual: true });
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    expect((require('../services/nativeCoreModule.android') as typeof import('../services/nativeCoreModule.android')).loadNexusCore()).toBeNull();
+    expect((jest.requireActual('../services/nativeCoreModule.native') as typeof import('../services/nativeCoreModule.native')).loadNexusCore()).toBeNull();
   });
 });

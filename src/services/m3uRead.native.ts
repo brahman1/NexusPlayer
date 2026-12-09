@@ -23,7 +23,7 @@ export function explainM3uError(error: unknown) {
 const arrayBuffer = (bytes: Uint8Array) => (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer) as ArrayBuffer;
 
 /**
- * Android: the playlist goes to the Rust core as it arrives, 64 KB at a time. The core decodes and reads
+ * Android, iOS and Apple TV: the playlist goes to the Rust core as it arrives, 64 KB at a time. The core decodes and reads
  * it, names and sorts its channels and keeps their rows; JavaScript never holds the playlist.
  */
 async function readWith(playlistId: string, charset: string | null | undefined, feed: (push: (bytes: Uint8Array) => void) => Promise<void>): Promise<ReadM3u> {

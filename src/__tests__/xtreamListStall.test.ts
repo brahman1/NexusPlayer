@@ -29,8 +29,7 @@ const { createServer, get } = require('node:http') as {
   createServer(handler: (request: IncomingMessage, response: ServerResponse) => void): Server;
   get(url: string, onResponse: (incoming: IncomingMessage) => void): Events & { destroy(error?: Error): void };
 };
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { downloadXtreamSection } = require('../services/xtreamSectionDownload.android') as typeof import('../services/xtreamSectionDownload.android');
+const { downloadXtreamSection } = jest.requireActual('../services/xtreamSectionDownload.native') as typeof import('../services/xtreamSectionDownload.native');
 
 const credentials = { username: 'bench', password: 'bench-local' };
 const movies = JSON.stringify(Array.from({ length: 2000 }, (_, index) => ({ stream_id: index, name: `Film ${index}`, category_id: '1' })));
