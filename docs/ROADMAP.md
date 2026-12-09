@@ -262,7 +262,7 @@ Plan adopté le 7 décembre 2026, après un test sur une vraie source Xtream
 | L — Lecteur | Passer l'introduction, épisode suivant automatique, style des sous-titres, qualité et format d'image, préconnexion des chaînes voisines. | Moyen |
 | P — Confort | Profils, contrôle parental par code (vérifier l'existant), import et export des réglages (fichier ou QR code), diagnostic de source sans données sensibles. | Moyen |
 | T — Téléphones Android | Import qui continue en arrière-plan (WorkManager), guide en Wi-Fi par défaut, tests sur émulateur téléphone. | Moyen |
-| A — Apple | Builds iPhone, iPad et Apple TV avec le cœur, AirPlay. Demande un Mac et un compte Apple. | Moyen |
+| A — Apple | Builds iPhone, iPad et Apple TV avec le cœur, AirPlay. Le 9 déc. 2026, le cœur est branché dans le code sur iPhone et Apple TV (base, import Xtream et M3U, guide, classement, index de recherche), compilé par EAS faute de Mac ; premier build EAS à lancer avec ton accord (`docs/RUST_CORE.md`, « iPhone et Apple TV »). Import en arrière-plan d'iOS 26 à faire ensuite. | Moyen |
 | F — Finition | Feuille de route à jour, captures, fiches des stores, test fermé Google Play. | Moyen |
 
 **Remplacé par ce plan :** op-sqlite (P1) est remplacé par R1. Le catalogue allégé et le classement des seuls changements (P1, P2) sont intégrés à R2–R4. P4 devient R0–R5. L'ancien ordre A–I s'arrête là : A, B et la partie Chromecast de G sont faits.

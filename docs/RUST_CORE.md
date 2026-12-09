@@ -15,6 +15,8 @@ Le plan est décrit dans `docs/ROADMAP.md` (étapes R0 à R5).
 | `modules/nexus-core/ubrn.config.yaml` | Où trouver le crate, les cibles Android, où écrire le code généré. |
 | `modules/nexus-core/src/generated`, `cpp/`, `android/` | Code généré par ubrn, suivi par git pour que le typecheck marche sans Rust. |
 | `modules/nexus-core/android/src/main/jniLibs/` | Bibliothèques compilées, non suivies : à produire avant chaque build Android. |
+| `modules/nexus-core/NexusCore.podspec`, `ios/` | Le module iOS et Apple TV (Turbo Module en Objective-C++), généré par ubrn (`npm run core:ios-files`) et suivi par git. Le podspec déclare iOS et tvOS grâce à `scripts/patch-ubrn.cjs`. |
+| `modules/nexus-core/NexusCoreFramework.xcframework` | La bibliothèque Rust pour iPhone ou Apple TV, non suivie : produite sur un Mac par `scripts/build-core-apple.sh`, sur EAS par `scripts/eas-build-pre-install.sh`. |
 | `core/src/database.rs` | SQLite du cœur (rusqlite, SQLite intégré) : une connexion = un fil d'exécution ; lignes rendues en un texte JSON par appel. |
 | `core/src/xtream.rs` | Une section Xtream (Live, films, séries) lue au fil du téléchargement (`XtreamSectionReader`) et écrite par `Database.storeXtreamSection`, dans la transaction de l'app. |
 | `core/src/refresh.rs` | L'actualisation Xtream (`Database.refreshXtreamCatalog`) : les trois listes lues sont comparées aux lignes en base, réduites à des empreintes, et seules les lignes nouvelles ou changées sont écrites ; celles qui ont disparu sont supprimées. Même rapport que `syncXtreamCatalog`. Les épisodes restent en TypeScript, dans la même transaction (`syncXtreamCatalogFromCore`). |
@@ -24,10 +26,12 @@ Le plan est décrit dans `docs/ROADMAP.md` (étapes R0 à R5).
 | `core/src/presentation.rs`, `presentation_tables.rs` | Noms affichés, catégories, pays, langue et clés de tri, portés de `src/services/channelPresentation.ts`. Les tables sont générées : `node scripts/generate-core-tables.cjs`. |
 | `core/src/aggregate.rs` | La passe de classement après un import (`rebuildBatches` de `src/repositories/AggregationRepository.ts`, avec `AggregationBatch`) : lecture des pages, comparaison aux sources déjà classées, normalisation, annuaire des chaînes, identification, doublons et écritures des identités, sources, catégories et entrées M3U matérialisées. `prepareAggregation` lit et normalise une page hors transaction (une page inchangée n'attend donc pas la file d'écriture) ; `aggregateBatch` l'écrit dans la transaction ouverte par l'app, qui garde la vérification de la révision du catalogue, l'index des mots, les horloges et le curseur. Sans le cœur, la boucle TypeScript reste. |
 | `core/src/js.rs` | Les règles de JavaScript que les lignes doivent suivre à l'identique : `stableId`, `Number(…)`, `String(nombre)`, `JSON.stringify`, `toISOString`. |
-| `src/services/xtreamSectionDownload.android.ts` | Android : la liste téléchargée passe au cœur 64 Ko par 64 Ko ; le JavaScript n'en garde rien. Ailleurs, `xtreamSectionDownloadJs.ts` (lecture et écriture en TypeScript). `downloadXtreamCatalog` fait de même pour les trois listes d'une actualisation. |
-| `src/services/m3uRead.android.ts` | Android : la playlist téléchargée (ou le fichier choisi) passe au cœur 64 Ko par 64 Ko. Ailleurs, `m3uReadJs.ts` (lecture en TypeScript, `parseM3uBytesOffThread`). Les deux rendent le même `ReadM3u` : comptes, puis `store` ou `replace`. |
-| `src/storage/sqliteDriver.android.ts` | Android : l'API d'expo-sqlite utilisée par l'app (`sqliteTypes.ts`), servie par le cœur sur le même fichier (`files/SQLite/nexusplayer.db`). iOS et le web gardent expo-sqlite (`sqliteDriver.ts`) ; expo-sqlite est exclu du build Android (`expo.autolinking.android.exclude`), pour ne jamais avoir deux SQLite sur un même fichier. |
-| `src/services/nativeCore.ts` | Point d'entrée de l'app. Renvoie `null` là où le cœur est absent (iOS, web pour l'instant), et l'appelant garde alors son chemin JavaScript. |
+| `src/services/xtreamSectionDownload.native.ts` | Android, iPhone et Apple TV : la liste téléchargée passe au cœur 64 Ko par 64 Ko ; le JavaScript n'en garde rien. Sur le web et dans les tests, `xtreamSectionDownloadJs.ts` (lecture et écriture en TypeScript). `downloadXtreamCatalog` fait de même pour les trois listes d'une actualisation. |
+| `src/services/m3uRead.native.ts`, `guideReader.native.ts` | Android, iPhone et Apple TV : la playlist téléchargée (ou le fichier choisi) et le guide XMLTV passent au cœur 64 Ko par 64 Ko. Sur le web et dans les tests, `m3uReadJs.ts` (lecture en TypeScript, `parseM3uBytesOffThread`). Les deux rendent le même `ReadM3u` : comptes, puis `store` ou `replace`. |
+| `src/storage/coreDatabase.ts` | L'API d'expo-sqlite utilisée par l'app (`sqliteTypes.ts`), servie par le cœur. |
+| `src/storage/sqliteDriver.android.ts`, `sqliteDriver.ios.ts` | Le fichier ouvert par le cœur, là où expo-sqlite le gardait : `files/SQLite/nexusplayer.db` sur Android, `Documents/SQLite/` sur iPhone et iPad, `Library/Caches/SQLite/` sur Apple TV (tvOS n'a pas de dossier Documents durable ; le système peut vider ce cache, et les sources sont alors importées de nouveau). Le web garde expo-sqlite (`sqliteDriver.ts`). expo-sqlite est exclu des builds Android et iOS (`expo.autolinking.android.exclude`, `expo.autolinking.ios.exclude`), pour ne jamais avoir deux SQLite sur un même fichier. |
+| `src/services/nativeCore.ts`, `nativeCoreModule.native.ts` | Point d'entrée de l'app. Renvoie `null` là où le cœur est absent (web, tests, bibliothèque native manquante), et l'appelant garde alors son chemin JavaScript. |
+| `src/testSupport/nativeStorageSetup.ts` | jest résout les fichiers comme sur iOS (jest-expo) : les tests y sont renvoyés aux chemins JavaScript. Les fichiers du cœur se testent par leur nom (`jest.requireActual('../services/m3uRead.native')`). |
 
 ## Outils (Windows)
 
@@ -59,7 +63,71 @@ cargo build --manifest-path core/Cargo.toml --release --no-default-features --ta
 - `npm run test:core` lance les tests Rust. Ils font aussi partie de `npm run validate` et de la CI.
 - `npm run core:android` compile le cœur pour les 4 ABI et régénère le module. Il faut le lancer avant `gradlew assembleRelease`.
   - Pour l'émulateur seul, ajouter `-- --targets i686-linux-android`.
+- `npm run core:ios-files` régénère le module iOS (`NexusCore.podspec`, `ios/`) avec le reste du module. Il ne faut le relancer que si ubrn change ; il marche sous Windows.
+- `npm run core:apple` (sur un Mac) compile le cœur et crée `NexusCoreFramework.xcframework` ; `EXPO_TV=1` pour l'Apple TV.
 - La dernière commande vérifie que le cœur compile en WebAssembly. Sur `wasm32`, uniffi utilise la fonction `wasm-unstable-single-threaded`, et la base (fonction `database`, qui demande des fils d'exécution) est retirée jusqu'à l'étape Samsung/LG.
+
+## iPhone et Apple TV
+
+Le PC est sous Windows : le cœur ne se compile pour Apple que sur un Mac, donc sur les machines d'EAS.
+
+### Ce qui se passe dans un build EAS iOS
+
+1. `eas-build-pre-install` (`scripts/eas-build-pre-install.sh`), avant `npm install`, et seulement si `EAS_BUILD_PLATFORM` vaut `ios` :
+   - installe rustup et la chaîne Rust du PC (1.100.1, réglable par `NEXUS_RUST_TOOLCHAIN`) ;
+   - lance `scripts/build-core-apple.sh`, qui ajoute la cible et compile `core/` en bibliothèque statique : `aarch64-apple-ios` (profils `EXPO_TV=0`) ou `aarch64-apple-tvos` (profils `EXPO_TV=1`), avec le système minimum de React Native 0.86 (15.1) ;
+   - réunit le tout dans `modules/nexus-core/NexusCoreFramework.xcframework` (`xcodebuild -create-xcframework`).
+   - Le simulateur n'est pas compilé, sauf si un profil met `"NEXUS_CORE_SIMULATOR": "1"` dans `env`.
+2. `npm install` : `scripts/patch-ubrn.cjs` corrige la fuite d'ubrn et ajoute tvOS aux deux podspecs.
+3. `expo prebuild` puis `pod install` : l'autolinking prend `NexusCore.podspec` (module, C++ généré, xcframework) et le pod `uniffi-bindgen-react-native` (en-têtes C++ d'ubrn) ; il laisse expo-sqlite de côté.
+4. Au lancement, `nativeCore()` charge le module ; `checkNativeCore()` écrit `perf:app:core <ms>ms {"entries":3}` dans la console Xcode.
+
+Les liaisons TypeScript et C++ ne sont pas régénérées sur EAS : elles sont suivies par git, comme pour Android. Si elles ne correspondent plus au Rust (fonction exportée modifiée sans `npm run core:android`), le module refuse de s'initialiser.
+
+`ubrn build ios` n'est pas utilisé : il ne connaît pas les cibles tvOS.
+
+### Premier build EAS iOS : la marche à suivre
+
+Chaque build consomme le quota EAS du compte : ne le lancer qu'avec ton accord.
+
+1. Vérifier sur le PC : `npm run typecheck`, `npm run lint`, `npx jest`, `npm run test:core`, `node scripts/verify-release-config.cjs`.
+2. Committer : EAS n'envoie que les fichiers suivis par git ou non ignorés par `.easignore` (`core/target/` en est exclu).
+3. Lancer le build iPhone et l'envoyer sur TestFlight (profil `production`, App Store Connect déjà relié dans `eas.json`) :
+
+   ```powershell
+   npx eas-cli build --platform ios --profile production --auto-submit
+   ```
+
+   Le profil `preview` (installation directe) marche aussi, mais seulement sur les iPhone enregistrés dans le profil de provisionnement.
+
+4. Dans le journal EAS, étape « Pre-install hook » : `nexus-core: building for aarch64-apple-ios`, puis le chemin de l'xcframework. Compter quelques minutes de compilation Rust (LTO, SQLite intégré).
+5. Installer par TestFlight, regarder la console (Xcode, Console.app) au lancement : `perf:app:core`. Les sources et réglages déjà présents doivent être retrouvés (même fichier `Documents/SQLite/nexusplayer.db`).
+6. Ensuite l'Apple TV : `npx eas-cli build --platform ios --profile production-tv` (identifiants locaux, voir `eas.json`).
+7. Mesurer à la fin seulement, sur iPhone réel : Live regardable, recherche prête (346 s aujourd'hui), fluidité pendant l'import.
+
+En cas d'échec :
+- **Rust ou cible absente** : vérifier dans le journal que `rustup target add` a réussi ; une cible tvOS manquante demande une chaîne Rust plus récente.
+- **`pod install` refuse le pod pour tvOS** : `scripts/patch-ubrn.cjs` n'a pas tourné (ubrn a changé de version ?).
+- **Symbole `uniffi_nexus_core_*` introuvable à l'édition des liens** : l'xcframework manque ou ne contient pas la bonne plateforme (iOS pour iPhone, tvOS pour Apple TV).
+- **En-tête `NexusCoreSpec.h` introuvable ou module `NexusCore` absent au lancement** : le Turbo Module d'ubrn ne suit plus le codegen de React Native 0.86. `codegenConfig.ios.modulesProvider` (dans `modules/nexus-core/package.json`) déclare la classe `NexusCore` ; sinon, passer au plan B.
+
+### Plan B : liaisons Swift d'UniFFI dans un module Expo
+
+Si ubrn bloque sur iOS (codegen, en-têtes, JSI), le cœur reste le même ; seule la couche React Native change :
+
+1. Générer les liaisons Swift d'UniFFI depuis la bibliothèque compilée (`cargo run --bin uniffi-bindgen generate --library libnexus_core.a --language swift`, ou `ubrn build ios --native-bindings`) et les ajouter à l'xcframework (en-têtes et `module.modulemap`).
+2. Écrire un module Expo en Swift (`modules/nexus-core-apple`, `expo-module.config.json` limité à `apple`) qui expose en `AsyncFunction` les appels à grosse granularité que l'app utilise déjà : ouverture d'une base, `exec`, `run`, `query`, `queryFirst`, transactions, et les lecteurs Xtream, M3U et XMLTV par morceaux de 64 Ko (`Data` côté Swift, `Uint8Array` côté JavaScript).
+3. Garder la même interface TypeScript (`DatabaseLike`, `XtreamSectionReaderLike`…) : `sqliteDriver.ios.ts` et les fichiers `*.native.ts` prendraient ce module sur iOS, sans toucher aux écrans ni aux dépôts.
+4. Nitro (`react-native-nitro-modules`, déjà installé) est l'autre voie, plus rapide par appel, mais demande un fichier de spécification et sa génération ; avec des appels peu nombreux qui portent chacun une page, le module Expo suffit.
+
+### Import en arrière-plan (iOS 26) : à faire ensuite
+
+`BGContinuedProcessingTask` (iOS et iPadOS 26, pas tvOS) permet de finir un import lancé par l'utilisateur après sa sortie de l'app, avec une progression affichée par le système. Ce n'est pas fait ici, car il faut :
+- un module natif en Swift (demande `BGContinuedProcessingTaskRequest` au lancement d'un import, progression, fin, expiration) et l'identifiant dans `BGTaskSchedulerPermittedIdentifiers` (plugin de config) ;
+- une progression réelle en octets ou en fiches, que le système surveille : il arrête d'abord les tâches qui avancent peu ;
+- le SDK iOS 26 (Xcode 26) sur EAS, et un iPhone sous iOS 26 pour l'essayer.
+
+Sur Apple TV, l'import ne progresse qu'app ouverte et reprend à son dernier point de contrôle.
 
 ## Règles
 
