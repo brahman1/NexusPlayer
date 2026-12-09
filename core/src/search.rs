@@ -26,14 +26,16 @@ fn separators() -> &'static Regex {
     SEPARATORS.get_or_init(|| Regex::new(r"[^\p{L}\p{N}]+").expect("valid pattern"))
 }
 
-/// `searchWords`: without accents, Arabic vowel marks or case, split on what is neither a letter nor a digit.
+/// `searchWords`: without accents, Arabic vowel marks, tatweel or case, alifs unified, the Turkish dotless `ı`
+/// read as `i`, split on what is neither a letter nor a digit.
 pub(crate) fn search_words(text: &str) -> Vec<String> {
     let folded: String = text
         .nfkd()
-        .filter(|c| !matches!(c, '\u{300}'..='\u{36f}' | '\u{64b}'..='\u{65f}' | '\u{670}'))
-        .map(|c| if matches!(c, 'أ' | 'إ' | 'آ') { 'ا' } else { c })
+        .filter(|c| !matches!(c, '\u{300}'..='\u{36f}' | '\u{64b}'..='\u{65f}' | '\u{670}' | '\u{640}'))
+        .map(|c| if matches!(c, 'أ' | 'إ' | 'آ' | 'ٱ') { 'ا' } else { c })
         .collect();
-    separators().split(&folded.to_lowercase()).filter(|word| !word.is_empty()).map(|word| crate::js::prefix_units(word, MAX_LENGTH).to_string()).collect()
+    let lower = folded.to_lowercase().replace('ı', "i");
+    separators().split(&lower).filter(|word| !word.is_empty()).map(|word| crate::js::prefix_units(word, MAX_LENGTH).to_string()).collect()
 }
 
 /// `facetTerm`: `~language:fr`, `~category:sports`.
@@ -173,7 +175,7 @@ pub fn search_documents_file(path: &str) -> Result<usize, DatabaseError> {
     let connection = Connection::open(path)?;
     connection.execute_batch(
         "DROP TABLE IF EXISTS search_documents_next; DROP TABLE IF EXISTS search_documents_rust;
-         CREATE TABLE search_documents_next(canonical_id TEXT PRIMARY KEY, search_key TEXT NOT NULL, terms TEXT NOT NULL) WITHOUT ROWID; BEGIN",
+         CREATE TABLE search_documents_next(doc INTEGER PRIMARY KEY, canonical_id TEXT NOT NULL UNIQUE, search_key TEXT NOT NULL, terms TEXT NOT NULL); BEGIN",
     )?;
     let (mut after, mut total) = (String::new(), 0);
     loop {
@@ -198,6 +200,8 @@ mod tests {
         assert_eq!(search_words("L'Équipe — Spider-Man 2 (VF) 4K"), ["l", "equipe", "spider", "man", "2", "vf", "4k"]);
         assert_eq!(search_words("الْجَزِيرَة أخبار"), ["الجزيرة", "اخبار"]);
         assert_eq!(search_words("ΟΔΟΣ"), ["οδος"]);
+        assert_eq!(search_words("الجـــزيرة ٱلرياضية"), ["الجزيرة", "الرياضية"], "tatweel and alef wasla");
+        assert_eq!(search_words("ISTANBUL İstanbul ılık Işık"), ["istanbul", "istanbul", "ilik", "isik"], "Turkish i with and without its dot");
         assert_eq!(search_words(&"a".repeat(50))[0].len(), 40);
     }
 

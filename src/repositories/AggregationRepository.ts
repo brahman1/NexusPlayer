@@ -17,6 +17,8 @@ import { parseContentSearchIntent } from '../services/contentTaxonomy';
 import { perfMark } from '../services/perfMarkers';
 import { ensureCatalogIndexes, JOINED_TITLE_INDEX } from '../storage/catalogIndexes';
 import { NORMALIZE_PAYLOAD_FIELDS } from '../aggregation/normalize';
+import { providerPayload, storedContentJson } from './storedRecords';
+import { releaseFreePages } from '../storage/freePages';
 import { getAppLanguage, translate, localize, type AppLanguage } from '../i18n';
 import { episodeLine } from '../services/episodeNames';
 import { preferences } from '../storage/preferences';
@@ -150,7 +152,7 @@ export const providerPayloadHead = 'INSERT INTO aggregation_payloads(playlist_id
 // An entry the provider sent again unchanged is left as it is: SQLite compares, no page is rewritten.
 export const providerPayloadConflict = 'ON CONFLICT(playlist_id,kind,legacy_id) DO UPDATE SET payload=excluded.payload WHERE aggregation_payloads.payload IS NOT excluded.payload';
 export function serializeProviderPayload(payload: unknown) {
-  const value = JSON.stringify(payload);
+  const value = JSON.stringify(providerPayload(payload));
   if (value.length > 128_000) throw new Error('Provider metadata record exceeds limit');
   return value;
 }
@@ -289,7 +291,7 @@ async function insertCanonical(db: DB, id: string, value: NormalizedContent, par
   const now = new Date().toISOString();
   await db.runAsync(`INSERT INTO ${canonicalUpsertHead} VALUES(?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?) ${canonicalUpsertTail}`,
   id, value.kind, value.title, value.key, value.year, parent, value.season, value.episode, value.episodeEnd,
-  JSON.stringify(value), 'unresolved', value.adult ? 1 : 0, now, now, providerRef(value));
+  storedContentJson(value), 'unresolved', value.adult ? 1 : 0, now, now, providerRef(value));
 }
 const canonicalUpsertHead = 'canonical_contents(id,kind,title,search_key,release_year,parent_id,season_number,episode_number,episode_end,metadata_json,status,adult,created_at,updated_at,provider_ref)';
 const canonicalUpsertTail = `ON CONFLICT(id) DO UPDATE SET title=excluded.title,search_key=excluded.search_key,
@@ -470,7 +472,7 @@ class AggregationBatch {
     const before = await this.row(id);
     if (!before) this.passGenres?.create(id);
     if (before && verified.has(id)) keepVerifiedFields(value, before.metadata_json);
-    const now = this.now, json = JSON.stringify(value), pending = this.canonicals.get(id);
+    const now = this.now, json = storedContentJson(value), pending = this.canonicals.get(id);
     // First write of a cycle keeps kind/created_at (INSERT), later writes only change UPDATE columns.
     this.canonicals.set(id, [id, pending?.[1] ?? value.kind, value.title, value.key, value.year, parent, value.season, value.episode, value.episodeEnd,
       json, 'unresolved', value.adult ? 1 : 0, pending?.[12] ?? now, now, providerRef(value)]);
@@ -622,7 +624,7 @@ export class AggregationRepository {
     const clauses = [`${by}c.kind=?`, catalogParental.allowed() ? '1=1' : `${by}c.adult=0`, `${filter.hidden?'':'NOT '}EXISTS(SELECT 1 FROM canonical_overrides o WHERE o.canonical_id=c.id AND json_extract(o.value_json,'$.hidden')=1)`];
     const params: (string | number)[] = [kind];
     if (filter.query?.trim() && await searchIndexReady(db)) {
-      for (const range of termRanges(filter.query, 12)) { clauses.push(`c.id IN(SELECT canonical_id FROM search_terms WHERE ${range.sql})`); params.push(...range.params); }
+      for (const range of termRanges(filter.query, 12)) { clauses.push(`c.id IN(SELECT d.canonical_id FROM search_documents d WHERE d.doc IN(SELECT doc FROM search_terms WHERE ${range.sql}))`); params.push(...range.params); }
     } else if (filter.query?.trim()) {
       const term = filter.query.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
       for (const token of term.split(/\s+/).slice(0, 12)) {
@@ -838,6 +840,8 @@ export class AggregationRepository {
         const build = await buildSearchIndex(db, task => writer.transaction(task), pause);
         const titles = await buildProgrammeIndex(db, task => writer.transaction(task));
         if (build || titles) perfMark('searchIndex', startedAt, { ...build ?? { identities: 0 }, titles });
+        // The former index and the staging tables were dropped: their pages go back to the system.
+        if (build) await releaseFreePages(task => writer.transaction(task), pause);
       } finally { await writer.close(); }
     })().catch(() => undefined).finally(() => { indexing = null; });
     return indexing;
@@ -1407,12 +1411,14 @@ export class AggregationRepository {
     // Word index when built (typed words start words of the title or of a source name), else a scan.
     const indexed = await searchIndexReady(db);
     const preferredTerms = [...viewer.countries.map(code => facetTerm('country', code)), ...viewer.languages.map(code => facetTerm('language', code))];
-    const preferred = indexed && preferredTerms.length ? `EXISTS(SELECT 1 FROM search_terms p WHERE p.term IN(${preferredTerms.map(() => '?').join(',')}) AND p.search_key=m.key AND p.canonical_id=m.id)` : '0';
+    const preferred = indexed && preferredTerms.length ? `EXISTS(SELECT 1 FROM search_documents pd CROSS JOIN search_terms p ON p.doc=pd.doc WHERE pd.canonical_id=m.id AND p.term IN(${preferredTerms.map(() => '?').join(',')}))` : '0';
     const like = (words: string[]) => ({
       sql: words.map(() => `(c.search_key LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM aggregation_sources original WHERE original.canonical_id=c.id AND original.name LIKE ? ESCAPE '\\'))`),
       params: words.flatMap(word => { const binding = `%${word.replace(/[\\%_]/g, '\\$&')}%`; return [binding, binding]; }),
     });
-    const terms = (sql: string, params: Bind[]) => ({ sql: `SELECT canonical_id,search_key FROM search_terms WHERE ${sql}`, params });
+    // A word condition reads document numbers; the identities of their intersection are read once at the end.
+    const terms = (sql: string, params: Bind[]) => ({ sql: `SELECT doc FROM search_terms WHERE ${sql}`, params });
+    const documents = (sets: { sql: string }[]) => `SELECT canonical_id,search_key FROM search_documents WHERE doc IN(${sets.map(set => set.sql).join(' INTERSECT ')})`;
     const read = async (m: { sql: string; params: Bind[] }, tier: { sql: string; params: Bind[] }, clauses: string[], params: Bind[]) => {
       const once = (limited: boolean) => db.getAllAsync<Omit<SearchCandidate, 'favorite' | 'watched'> & { seen: number }>(`WITH m(id,key) AS (${m.sql}),
         top(id,tier,preferred,len) AS (SELECT id,${tier.sql},${preferred},length(key) FROM m ORDER BY 2,3 DESC,4,key,id${limited ? ` LIMIT ${SEARCH_PREFILTER}` : ''})
@@ -1445,7 +1451,7 @@ export class AggregationRepository {
       if (indexed) {
         const ranges = termRanges(literal.join(' '), 12).map(range => terms(range.sql, range.params));
         // Compound selects run left to right: (word \u2229 word \u2229 \u2026) \u222a titles without spaces.
-        const sql = ranges.map(range => range.sql).join(' INTERSECT ') + (byJoined ? ` UNION SELECT id,search_key FROM canonical_contents WHERE replace(search_key,' ','')>=? AND replace(search_key,' ','')<?` : '');
+        const sql = documents(ranges) + (byJoined ? ` UNION SELECT id,search_key FROM canonical_contents WHERE replace(search_key,' ','')>=? AND replace(search_key,' ','')<?` : '');
         readings.push(read({ sql, params: [...ranges.flatMap(range => range.params), ...byJoined ? prefixRange(joined) : []] }, tier, [], []));
       } else {
         const scan = like(literal.slice(0, 10));
@@ -1469,7 +1475,7 @@ export class AggregationRepository {
       const sourceClauses = ['f.canonical_id=c.id', 'f.available=1'];
       for (const field of SEARCH_FACETS) if (intent[field]) { sourceClauses.push(`f.${field}=?`); params.push(intent[field]!); }
       if (sourceClauses.length > 2) clauses.push(`EXISTS(SELECT 1 FROM aggregation_sources f WHERE ${sourceClauses.join(' AND ')})`);
-      const m = sets.length ? { sql: sets.map(set => set.sql).join(' INTERSECT '), params: sets.flatMap(set => set.params) }
+      const m = sets.length ? { sql: documents(sets), params: sets.flatMap(set => set.params) }
         : genre ? { sql: 'SELECT a.canonical_id,c.search_key FROM canonical_assignments a JOIN canonical_contents c ON c.id=a.canonical_id WHERE a.category_id=?', params: [genre] }
         : { sql: `SELECT id,search_key FROM canonical_contents${kinds ? ` WHERE kind IN(${kinds})` : ''}`, params: [] };
       readings.push(read(m, { sql: '0', params: [] }, clauses, params).then(rows => rows.map(row => ({ ...row, intentOnly: true }))));

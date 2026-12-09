@@ -206,7 +206,7 @@ describe('a refresh writes only what would change', () => {
     expect(JSON.parse(payload(10).payload)).toMatchObject({ rating: 5 });
     main.prepare("UPDATE aggregation_payloads SET payload = '{}' WHERE legacy_id = ?").run(xtreamId('channel', 'p:live:11'));
     await syncXtreamCatalog('p', catalog([live(1, 10, 'TF1', { rating: 5 }), list[1]!]) as never, new Map());
-    expect(JSON.parse(payload(11).payload)).toMatchObject({ name: 'France 2' });
+    expect(JSON.parse(payload(11).payload)).toEqual({ num: 2 });
   });
 
   it('writes again a row whose derived columns follow an older rule', async () => {

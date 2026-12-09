@@ -21,6 +21,21 @@ const MAX_ENTRIES: usize = 250_000;
 /// Longest provider record kept (`serializeProviderPayload`).
 const MAX_RECORD: usize = 128_000;
 
+/// Fields of a provider record that something reads back (`PROVIDER_PAYLOAD_FIELDS` in TypeScript):
+/// classification (`NORMALIZE_PAYLOAD_FIELDS`), the provider's channel order and the days of replay. The
+/// rest (artwork, trailers, direct addresses that can carry the account) is not kept.
+pub(crate) const PROVIDER_PAYLOAD_FIELDS: [&str; 24] = [
+    "tvg-language", "language", "tvg-country", "country", "stream_type", "tvg-type", "type", "is_adult", "edition", "tmdb_id", "tmdb-id", "tmdb",
+    "original_title", "original_name", "plot", "director", "cast", "production_countries", "duration", "rating", "releaseDate", "num", "tv_archive",
+    "tv_archive_duration",
+];
+
+/// `providerPayload`: the kept fields of a record, in the record's own order, as JSON text.
+pub(crate) fn provider_payload(record: &Map<String, Value>) -> String {
+    let kept: Map<String, Value> = record.iter().filter(|(key, _)| PROVIDER_PAYLOAD_FIELDS.contains(&key.as_str())).map(|(key, value)| (key.clone(), value.clone())).collect();
+    js::stringify(&Value::Object(kept))
+}
+
 #[derive(Debug, PartialEq, uniffi::Error)]
 #[uniffi(flat_error)]
 pub enum XtreamError {
@@ -568,7 +583,7 @@ impl Reader {
         if !self.seen.insert(provider_id.clone()) {
             return Ok(());
         }
-        let record = js::stringify(&Value::Object(item.clone()));
+        let record = provider_payload(&item);
         if js::length(&record) > MAX_RECORD {
             return Err(XtreamError::RecordTooLarge);
         }
@@ -690,7 +705,7 @@ mod tests {
 
     #[test]
     fn reads_a_list_cut_anywhere_and_keeps_the_first_of_each_id() {
-        let list = "\u{FEFF} [ {\"stream_id\":1,\"name\":\"FR: TF1 HD\",\"category_id\":\"5\",\"num\":\"3\",\"epg_channel_id\":\"\",\"container_extension\":\"m3u8\"},\n {\"stream_id\":\"1\",\"name\":\"double\"}, {\"stream_id\":2,\"name\":\"é \\\"x\\\" }{\",\"category_id\":9} ]";
+        let list = "\u{FEFF} [ {\"stream_id\":1,\"name\":\"FR: TF1 HD\",\"category_id\":\"5\",\"num\":\"3\",\"epg_channel_id\":\"\",\"container_extension\":\"m3u8\"},\n {\"stream_id\":\"1\",\"name\":\"double\"}, {\"stream_id\":2,\"name\":\"é \\\"x\\\" }{\",\"category_id\":9,\"plot\":\"é \\\"y\\\" }{\",\"tv_archive\":1} ]";
         for cut in [1, 2, 3, 7, 4096] {
             let (count, staged) = read("live", r#"[{"category_id":"5","category_name":"FR| SPORTS"},{"category_id":5,"category_name":"again"}]"#, list, cut).unwrap();
             assert_eq!(count, 2, "cut {cut}");
@@ -703,7 +718,9 @@ mod tests {
             assert_eq!(channels[1][2], "Null", "unknown category");
             assert_eq!(channels[1][12], "Integer(2)", "place in the list");
             let payloads = cells(&staged.payloads, 4);
-            assert_eq!(payloads[1][3], r#"Text("{\"stream_id\":2,\"name\":\"é \\\"x\\\" }{\",\"category_id\":9}")"#);
+            // Only the fields something reads back, in the record's order.
+            assert_eq!(payloads[0][3], r#"Text("{\"num\":\"3\"}")"#);
+            assert_eq!(payloads[1][3], r#"Text("{\"plot\":\"é \\\"y\\\" }{\",\"tv_archive\":1}")"#);
         }
     }
 

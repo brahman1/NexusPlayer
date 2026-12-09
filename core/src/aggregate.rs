@@ -781,7 +781,7 @@ impl<'c> Batch<'c> {
                 keep_verified_fields(value, &before.metadata_json);
             }
         }
-        let json = js::stringify(&Value::Object(value.clone()));
+        let json = stored_content_json(value);
         let reference = provider_ref(value);
         let kind_text = text(value, "kind").to_string();
         let pending = self.canonical_index.get(id).map(|index| &self.canonicals[*index].1);
@@ -1057,6 +1057,20 @@ fn canonical_rows_uncached(connection: &Connection, sql: &str, params: &[Sql]) -
 }
 
 /// `keepVerifiedFields`: fields a person or TMDB verified stay as they are.
+/// Provider details recorded as evidence that nothing reads back from an identity (`UNSTORED_EVIDENCE`).
+const UNSTORED_EVIDENCE: [&str; 9] = ["original_title", "original_name", "plot", "director", "cast", "production_countries", "duration", "rating", "releaseDate"];
+
+/// `storedContentJson`: the JSON an identity keeps, without `UNSTORED_EVIDENCE`, keys in the same order.
+fn stored_content_json(value: &Object) -> String {
+    let mut stored = value.clone();
+    if let Some(Value::Object(metadata)) = stored.get_mut("metadata") {
+        for field in UNSTORED_EVIDENCE {
+            metadata.shift_remove(field);
+        }
+    }
+    js::stringify(&Value::Object(stored))
+}
+
 fn keep_verified_fields(value: &mut Object, metadata_json: &str) {
     let Ok(Value::Object(verified)) = serde_json::from_str::<Value>(metadata_json) else { return };
     let empty = Map::new();

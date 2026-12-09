@@ -149,15 +149,16 @@ describe('removing a source', () => {
       INSERT INTO canonical_overrides(canonical_id, value_json) VALUES ('corrected', '{"title":"Fixed"}');
       INSERT INTO canonical_categories(id, label_fr, label_en, axis) VALUES ('other', 'Autres', 'Other', 'genre');
       INSERT INTO canonical_assignments(canonical_id, category_id, origin, confidence) VALUES ('only-gone', 'other', 'folder', 60), ('shared', 'other', 'folder', 60);
-      INSERT INTO search_documents(canonical_id, search_key, terms) VALUES ('only-gone', 'film', 'film'), ('shared', 'film', 'film');
-      INSERT INTO search_terms(term, search_key, canonical_id) VALUES ('film', 'film', 'only-gone'), ('film', 'film', 'shared');`);
+      INSERT INTO search_documents(doc, canonical_id, search_key, terms) VALUES (1, 'only-gone', 'film', 'film'), (2, 'shared', 'film', 'film');
+      INSERT INTO search_terms(term, doc) VALUES ('film', 1), ('film', 2);`);
 
     await new SQLitePlaylistRepository().remove('gone');
     await finishSourceRemovals();
 
     const ids = (sql: string) => main.prepare(sql).all().map((row) => Object.values(row as object)[0]);
     expect(ids('SELECT id FROM canonical_contents ORDER BY id')).toEqual(['corrected', 'episode-kept', 'favorite', 'series-kept', 'shared']);
-    expect(ids('SELECT canonical_id FROM search_terms')).toEqual(['shared']);
+    expect(ids('SELECT d.canonical_id FROM search_terms t JOIN search_documents d ON d.doc = t.doc')).toEqual(['shared']);
+    expect(main.prepare('SELECT COUNT(*) AS n FROM search_terms').get()).toEqual({ n: 1 });
     expect(ids('SELECT canonical_id FROM search_documents')).toEqual(['shared']);
     expect(ids('SELECT canonical_id FROM canonical_assignments')).toEqual(['shared']);
     expect(ids('SELECT task FROM pending_cleanups')).toEqual([]);
