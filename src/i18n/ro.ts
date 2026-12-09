@@ -978,6 +978,17 @@ const ro: Record<string, string> = {
   "Last Xtream import": "Ultimul import Xtream",
   "Profile, sources and settings": "Profil, surse și setări",
   "Show results": "Afișează rezultatele",
+  "Languages, subtitles and quality": "Limbi, subtitrări și calitate",
+  "More options": "Mai multe opțiuni",
+  "Up next": "Urmează",
+  "Today": "Azi",
+  "Tomorrow": "Mâine",
+  "Yesterday": "Ieri",
+  "Long press: previous day": "Apăsare lungă: ziua anterioară",
+  "Earlier": "Mai devreme",
+  "Long press: next day": "Apăsare lungă: ziua următoare",
+  "Details": "Detalii",
+  "Search channels": "Caută un canal",
 };
 
 export default ro;

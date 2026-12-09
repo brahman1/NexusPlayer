@@ -978,6 +978,17 @@ const el: Record<string, string> = {
   "Last Xtream import": "Τελευταία εισαγωγή Xtream",
   "Profile, sources and settings": "Προφίλ, πηγές και ρυθμίσεις",
   "Show results": "Εμφάνιση αποτελεσμάτων",
+  "Languages, subtitles and quality": "Γλώσσες, υπότιτλοι και ποιότητα",
+  "More options": "Περισσότερες επιλογές",
+  "Up next": "Ακολουθεί",
+  "Today": "Σήμερα",
+  "Tomorrow": "Αύριο",
+  "Yesterday": "Χθες",
+  "Long press: previous day": "Παρατεταμένο πάτημα: προηγούμενη μέρα",
+  "Earlier": "Νωρίτερα",
+  "Long press: next day": "Παρατεταμένο πάτημα: επόμενη μέρα",
+  "Details": "Λεπτομέρειες",
+  "Search channels": "Αναζήτηση καναλιού",
 };
 
 export default el;

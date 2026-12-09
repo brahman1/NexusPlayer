@@ -978,6 +978,17 @@ const nl: Record<string, string> = {
   "Last Xtream import": "Laatste Xtream-import",
   "Profile, sources and settings": "Profiel, bronnen en instellingen",
   "Show results": "Resultaten tonen",
+  "Languages, subtitles and quality": "Talen, ondertitels en kwaliteit",
+  "More options": "Meer opties",
+  "Up next": "Hierna",
+  "Today": "Vandaag",
+  "Tomorrow": "Morgen",
+  "Yesterday": "Gisteren",
+  "Long press: previous day": "Lang indrukken: vorige dag",
+  "Earlier": "Eerder",
+  "Long press: next day": "Lang indrukken: volgende dag",
+  "Details": "Details",
+  "Search channels": "Zender zoeken",
 };
 
 export default nl;

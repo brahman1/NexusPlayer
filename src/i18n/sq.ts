@@ -978,6 +978,17 @@ const sq: Record<string, string> = {
   "Last Xtream import": "Importi i fundit Xtream",
   "Profile, sources and settings": "Profili, burimet dhe cilësimet",
   "Show results": "Shfaq rezultatet",
+  "Languages, subtitles and quality": "Gjuhët, titrat dhe cilësia",
+  "More options": "Më shumë opsione",
+  "Up next": "Në vijim",
+  "Today": "Sot",
+  "Tomorrow": "Nesër",
+  "Yesterday": "Dje",
+  "Long press: previous day": "Shtypje e gjatë: dita e mëparshme",
+  "Earlier": "Më herët",
+  "Long press: next day": "Shtypje e gjatë: dita tjetër",
+  "Details": "Detajet",
+  "Search channels": "Kërko një kanal",
 };
 
 export default sq;

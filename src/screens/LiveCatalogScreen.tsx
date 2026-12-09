@@ -6,7 +6,6 @@ import { ActivityIndicator, FlatList, Keyboard, Platform, ScrollView, StyleSheet
 
 import { LiveFilterSheet, LiveModal, LiveStationSheet, type LiveFacetSection } from '../components/LiveCatalogUI';
 import { LiveModeSwitch, LiveQuickFilters, ProgrammeCard, type LiveMode } from '../components/LiveBrowse';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { FocusableCard } from '../components/FocusableCard';
 import { LiveChannelEditor } from '../components/LiveChannelEditor';
 import { LiveNowCard, LiveNowRow } from '../components/LiveNowCard';
@@ -30,6 +29,7 @@ import { experience } from '../storage/experience';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import { preferences } from '../storage/preferences';
 import { colors, radii, spacing, typography } from '../theme/tokens';
+import { AppBar, FilterBar, Segmented, type FilterChipItem } from '../components/ui';
 
 const repository = new LiveCatalogRepository();
 const EMPTY_STATIONS: LiveStation[] = [];
@@ -181,33 +181,51 @@ export function LiveCatalogScreen({ playlistId }: { playlistId?: string }) {
   const clearAll = () => { setFilters({}); setQuery(''); };
   const describe = filters.theme ? contentThemeLabel(filters.theme, language) : filters.favorites ? tx('Favoris', 'Favorites') : null;
 
+  const stationsTitle = playlistId ? sourceNames.get(playlistId) ?? tx('Chaînes', 'Channels') : tx('Direct', 'Live');
+  const modeOptions: { key: LiveMode; label: string }[] = [{ key: 'now', label: tx('Maintenant', 'Now') }, { key: 'tonight', label: tx('Ce soir', 'Tonight') }, { key: 'guide', label: tx('Guide', 'Guide') }];
+  // One tap away on a phone: favourites, the viewer's countries and the themes watched most (sport first).
+  const toggleTheme = (theme: ContentThemeId) => setFilters((value) => ({ ...value, theme: value.theme === theme ? undefined : theme }));
+  const quickChips: FilterChipItem[] = [
+    { key: 'favorites', label: tx('Favoris', 'Favorites'), active: Boolean(filters.favorites), onPress: () => setFilters((value) => ({ ...value, favorites: value.favorites ? undefined : true })) },
+    { key: 'sports', label: contentThemeLabel('sports', language), active: filters.theme === 'sports', onPress: () => toggleTheme('sports') },
+    ...(choices.countries.length > 0 ? [{ key: 'countries', label: choices.countries.length === 1 ? localizedCountryName(choices.countries[0]!, language) : tx('Mes pays', 'My countries'), active: Boolean(filters.countries?.length), onPress: () => setFilters((value) => ({ ...value, countries: value.countries?.length ? undefined : choices.countries })) }] : []),
+    ...(['news', 'kids', 'cinema'] as ContentThemeId[]).map((theme) => ({ key: theme, label: contentThemeLabel(theme, language), active: filters.theme === theme, onPress: () => toggleTheme(theme) })),
+  ];
   const header = <View style={styles.listHeader}>
     <View style={styles.resultRow}>
       <Text accessibilityLiveRegion="polite" style={styles.resultCount}>{mode === 'now'
         ? tx(`${formatCount(results.length)} chaînes${describe ? ` · ${describe}` : ''}`, `${formatCount(results.length)} channels${describe ? ` · ${describe}` : ''}`)
         : tx(`Ce soir, de ${evening.from.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })} à ${evening.to.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })}`, `Tonight, ${evening.from.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })} to ${evening.to.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })}`)}</Text>
       {refreshing && <ActivityIndicator color={colors.accent} size="small" />}
+      {rows && <FocusableCard accessibilityLabel={tx('Vérifier les chaînes importées', 'Check imported channels')} accessibilityRole="button" onPress={() => setShowInventory(true)} still style={styles.link} testID="live-inventory"><Text style={styles.linkText}>{tx('Détails', 'Details')}</Text></FocusableCard>}
     </View>
+    {rows && mode === 'now' && !searchMode && <FilterBar chips={quickChips} testID="live-quick" />}
     {mode === 'now' && noFavorite && !searchMode && <Text testID="live-favorite-hint" style={styles.hint}>{Platform.isTV ? tx('Maintenez OK sur une chaîne pour l’ajouter à vos favoris', 'Hold OK on a channel to add it to your favorites') : tx('Appui long sur une chaîne pour l’ajouter à vos favoris', 'Long-press a channel to add it to your favorites')}</Text>}
     {activeEntries.length > 0 && <View style={styles.resultRow}>{activeEntries.map(([key, label]) => <FilterChip key={key} active label={`${label}  ✕`} onPress={() => removeFilter(key)} />)}{activeEntries.length > 1 && <FilterChip active={false} label={tx('Tout effacer', 'Clear all')} onPress={clearAll} />}</View>}
   </View>;
   const noMatch = <EmptyState title={tx('Aucune chaîne pour ces critères', 'No channels match these filters')} detail={tx('Essayez un autre nom ou retirez les filtres. Votre catalogue complet reste accessible.', 'Try another name or remove filters. Your complete catalog remains accessible.')} action={<ActionButton label={tx('Afficher toutes les chaînes', 'Show all channels')} onPress={clearAll} />} />;
 
   return <Screen navigation><View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={styles.root}>
-    <View style={[styles.top, { paddingHorizontal: padding }]}>
-      {!searchMode && <View style={styles.titleRow}>
-        <Text accessibilityRole="header" style={[styles.title, rows && styles.titleCompact]}>{playlistId ? sourceNames.get(playlistId) ?? tx('Chaînes', 'Channels') : tx('TV en direct', 'Live TV')}</Text>
-        {!playlistId && !rows && <LiveModeSwitch mode={mode} onChange={changeMode} />}
+    {rows && !searchMode && <>
+      <AppBar actions={[
+        { icon: 'search-outline', label: tx('Rechercher une chaîne', 'Search channels'), onPress: () => setSearchFocused(true), testID: 'live-search' },
+        { icon: 'options-outline', label: tx('Filtres', 'Filters'), active: activeEntries.length > 0, badge: activeEntries.length || undefined, onPress: () => setFilterSheet('themes'), testID: 'live-filters' },
+      ]} title={stationsTitle} />
+      {!playlistId && <View style={{ paddingHorizontal: padding }}><Segmented onChange={changeMode} options={modeOptions} testID="live-mode" value={mode} /></View>}
+    </>}
+    <View style={[styles.top, rows && !searchMode && styles.topPhone, { paddingHorizontal: padding }]}>
+      {!rows && <View style={styles.titleRow}>
+        <Text accessibilityRole="header" style={styles.title}>{stationsTitle}</Text>
+        {!playlistId && <LiveModeSwitch mode={mode} onChange={changeMode} />}
         <View style={styles.spacer} />
-        {rows ? <FocusableCard accessibilityLabel={tx('Vérifier les chaînes importées', 'Check imported channels')} accessibilityRole="button" onPress={() => setShowInventory(true)} still style={styles.iconButton}><Ionicons color={colors.textMuted} name="information-circle-outline" size={24} /></FocusableCard>
-          : <ActionButton accessibilityLabel={tx('Vérifier les chaînes importées', 'Check imported channels')} icon="information-circle-outline" label={tx('Catalogue', 'Catalog')} variant="secondary" onPress={() => setShowInventory(true)} />}
+        <ActionButton accessibilityLabel={tx('Vérifier les chaînes importées', 'Check imported channels')} icon="information-circle-outline" label={tx('Catalogue', 'Catalog')} variant="secondary" onPress={() => setShowInventory(true)} />
       </View>}
-      {!playlistId && rows && !searchMode && <LiveModeSwitch compact mode={mode} onChange={changeMode} />}
-      <View style={styles.searchRow}>
-        <TextInput onBlur={() => setSearchFocused(false)} onFocus={() => setSearchFocused(true)} returnKeyType="search" accessibilityLabel={tx('Rechercher dans toutes les chaînes', 'Search all channels')} autoCapitalize="none" autoCorrect={false} onChangeText={setQuery} placeholder={tx('Rechercher : beIN, TF1, Algérie, sport…', 'Search: beIN, BBC, Algeria, sports…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} />
+      {/* A phone shows the field only while searching: the magnifier in the bar opens it. */}
+      {(!rows || searchMode) && <View style={styles.searchRow}>
+        <TextInput autoFocus={rows} onBlur={() => setSearchFocused(false)} onFocus={() => setSearchFocused(true)} returnKeyType="search" accessibilityLabel={tx('Rechercher dans toutes les chaînes', 'Search all channels')} autoCapitalize="none" autoCorrect={false} onChangeText={setQuery} placeholder={tx('Rechercher : beIN, TF1, Algérie, sport…', 'Search: beIN, BBC, Algeria, sports…')} placeholderTextColor={colors.textMuted} style={styles.search} value={query} />
         {searchMode && <FocusableCard accessibilityRole="button" onPress={() => { setQuery(''); setSearchFocused(false); Keyboard.dismiss(); }} still style={styles.cancel}><Text style={styles.cancelText}>{tx('Annuler', 'Cancel')}</Text></FocusableCard>}
-      </View>
-      {!searchMode && <LiveQuickFilters compact={rows} filters={filters} myCountries={choices.countries} onChange={setFilters} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />}
+      </View>}
+      {!rows && <LiveQuickFilters filters={filters} myCountries={choices.countries} onChange={setFilters} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />}
       {connection.offline && <Text accessibilityRole="alert" style={styles.subtitle}>{tx('Hors ligne · catalogue enregistré disponible. La lecture nécessite une connexion.', 'Offline · saved catalog available. Playback requires a connection.')}</Text>}
       {error && <View accessibilityRole="alert" style={styles.errorRow}><Text style={styles.error}>{tx('Actualisation impossible. Le dernier catalogue reste disponible.', 'Unable to refresh. Your last catalog remains available.')}</Text><ActionButton variant="secondary" label={tx('Réessayer', 'Retry')} onPress={() => setGeneration((value) => value + 1)} /></View>}
     </View>
@@ -244,13 +262,14 @@ const styles = StyleSheet.create({
   top: { gap: spacing.sm + 2, paddingBottom: spacing.sm, paddingTop: Platform.isTV ? spacing.lg : 14 },
   titleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700' },
-  titleCompact: { fontSize: textScale.sectionTitle + 4 },
+  topPhone: { paddingTop: spacing.sm },
+  link: { backgroundColor: 'transparent', justifyContent: 'center', marginLeft: 'auto', minHeight: 36, paddingHorizontal: spacing.xs },
+  linkText: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600', textDecorationLine: 'underline' },
   cancel: { backgroundColor: 'transparent', justifyContent: 'center', minHeight: 44, paddingHorizontal: spacing.sm },
   cancelText: { color: colors.accent, fontSize: textScale.body, fontWeight: '600' },
-  iconButton: { alignItems: 'center', backgroundColor: 'transparent', height: 44, justifyContent: 'center', width: 44 },
   spacer: { flexGrow: 1 },
   searchRow: { alignItems: 'center', flexDirection: 'row', gap: 10 },
-  search: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.text, flex: 1, fontSize: textScale.body, minHeight: 48, minWidth: 0, padding: 12 },
+  search: { backgroundColor: colors.surfaceRaised, borderRadius: radii.pill, color: colors.text, flex: 1, fontSize: textScale.body, minHeight: 48, minWidth: 0, padding: 12 },
   grid: { paddingBottom: 110, paddingTop: 4 },
   listHeader: { gap: spacing.sm, marginBottom: spacing.xs },
   resultRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12 },

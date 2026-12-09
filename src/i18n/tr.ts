@@ -978,6 +978,17 @@ const tr: Record<string, string> = {
   "Last Xtream import": "Son Xtream içe aktarma",
   "Profile, sources and settings": "Profil, kaynaklar ve ayarlar",
   "Show results": "Sonuçları göster",
+  "Languages, subtitles and quality": "Diller, altyazılar ve kalite",
+  "More options": "Diğer seçenekler",
+  "Up next": "Sıradaki",
+  "Today": "Bugün",
+  "Tomorrow": "Yarın",
+  "Yesterday": "Dün",
+  "Long press: previous day": "Uzun basın: önceki gün",
+  "Earlier": "Daha erken",
+  "Long press: next day": "Uzun basın: sonraki gün",
+  "Details": "Ayrıntılar",
+  "Search channels": "Kanal ara",
 };
 
 export default tr;

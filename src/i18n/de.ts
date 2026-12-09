@@ -978,6 +978,17 @@ const de: Record<string, string> = {
   "Last Xtream import": "Letzter Xtream-Import",
   "Profile, sources and settings": "Profil, Quellen und Einstellungen",
   "Show results": "Ergebnisse anzeigen",
+  "Languages, subtitles and quality": "Sprachen, Untertitel und Qualität",
+  "More options": "Weitere Optionen",
+  "Up next": "Als Nächstes",
+  "Today": "Heute",
+  "Tomorrow": "Morgen",
+  "Yesterday": "Gestern",
+  "Long press: previous day": "Lange drücken: Vortag",
+  "Earlier": "Früher",
+  "Long press: next day": "Lange drücken: nächster Tag",
+  "Details": "Details",
+  "Search channels": "Sender suchen",
 };
 
 export default de;

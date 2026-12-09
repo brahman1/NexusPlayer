@@ -14,9 +14,10 @@ it.each(['fr', 'en'] as const)('exposes exactly five stable mobile destinations 
   initializeAppLanguage(language); mockScreens.length = 0;
   const screen = await render(<TabLayout />);
   const visible = mockScreens.filter((item) => item.options.href !== null);
-  expect(visible.map((item) => item.name)).toEqual(['index', 'live', 'explore', 'my-list', 'more']);
+  expect(visible.map((item) => item.name)).toEqual(['index', 'live', 'explore', 'search', 'my-list']);
   expect(visible.find((item) => item.name === 'explore')?.options.title).toBe(language === 'fr' ? 'Films & Séries' : 'Movies & Series');
-  expect(mockScreens.find((item) => item.name === 'search')?.options.href).toBeNull();
+  // Profile, sources and settings open from the avatar at the top of Home.
+  expect(mockScreens.find((item) => item.name === 'more')?.options.href).toBeNull();
   expect(mockScreens.find((item) => item.name === 'movies')).toBeDefined();
   await screen.unmount(); initializeAppLanguage('fr');
 });

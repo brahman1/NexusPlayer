@@ -978,6 +978,17 @@ const italian: Record<string, string> = {
   "Last Xtream import": "Ultima importazione Xtream",
   "Profile, sources and settings": "Profilo, sorgenti e impostazioni",
   "Show results": "Mostra risultati",
+  "Languages, subtitles and quality": "Lingue, sottotitoli e qualità",
+  "More options": "Altre opzioni",
+  "Up next": "A seguire",
+  "Today": "Oggi",
+  "Tomorrow": "Domani",
+  "Yesterday": "Ieri",
+  "Long press: previous day": "Pressione prolungata: giorno precedente",
+  "Earlier": "Prima",
+  "Long press: next day": "Pressione prolungata: giorno successivo",
+  "Details": "Dettagli",
+  "Search channels": "Cerca un canale",
 };
 
 export default italian;

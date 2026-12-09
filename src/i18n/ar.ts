@@ -978,6 +978,17 @@ const ar: Record<string, string> = {
   "Last Xtream import": "آخر استيراد Xtream",
   "Profile, sources and settings": "الملف الشخصي والمصادر والإعدادات",
   "Show results": "عرض النتائج",
+  "Languages, subtitles and quality": "اللغات والترجمة والجودة",
+  "More options": "خيارات إضافية",
+  "Up next": "التالي",
+  "Today": "اليوم",
+  "Tomorrow": "غدًا",
+  "Yesterday": "أمس",
+  "Long press: previous day": "ضغطة مطولة: اليوم السابق",
+  "Earlier": "أبكر",
+  "Long press: next day": "ضغطة مطولة: اليوم التالي",
+  "Details": "التفاصيل",
+  "Search channels": "البحث عن قناة",
 };
 
 export default ar;

@@ -28,6 +28,8 @@ import { experience } from '../storage/experience';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 import { preferences } from '../storage/preferences';
 import { colors, radii, spacing, typography } from '../theme/tokens';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { AppBar, Segmented } from '../components/ui';
 
 const repository = new LiveCatalogRepository();
 const textScale = Platform.isTV ? typography.tv : typography.mobile;
@@ -183,26 +185,43 @@ export function GuideScreen() {
   const slots = Array.from({ length: hours * 60 / EPG_SLOT_MINUTES }, (_, index) => windowStart.getTime() + index * EPG_SLOT_MINUTES * 60_000);
   const nowLeft = now >= windowStart.getTime() && now < windowEnd.getTime() ? (now - windowStart.getTime()) / 60_000 * perMinute : null;
   const rows = schedules.key === scheduleKey ? schedules.rows : null;
+  // A phone: « Guide · Demain », Now and Filters in the bar, the three views, then the grid. Earlier and
+  // later sit in the corner of the time ruler (a long press jumps a whole day).
+  const daysAway = Math.round((new Date(windowStart).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000);
+  const shortDay = daysAway === 0 ? tx('Aujourd’hui', 'Today') : daysAway === 1 ? tx('Demain', 'Tomorrow') : daysAway === -1 ? tx('Hier', 'Yesterday') : windowStart.toLocaleDateString(language, { weekday: 'short', day: 'numeric' });
+  const activeFilters = Object.values(filters).filter((value) => Array.isArray(value) ? value.length > 0 : Boolean(value)).length;
+  const onNow = nowLeft !== null;
 
   return <Screen navigation><View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={[styles.root, { paddingHorizontal: padding }]}>
-    <View style={styles.titleRow}>
-      <Text accessibilityRole="header" style={styles.title}>{tx('Guide TV', 'TV guide')}</Text>
-      <LiveModeSwitch mode="guide" onChange={changeMode} />
-      <View style={styles.spacer} />
-      <Text style={styles.day}>{day}</Text>
-    </View>
-    <View style={styles.toolbar}>
-      <LiveQuickFilters filters={filters} myCountries={choices.countries} onChange={setFilters} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />
-      <View style={styles.navigation}>
-        <ActionButton accessibilityLabel={tx('Jour précédent', 'Previous day')} icon="play-skip-back" label="" onPress={() => shift(-24)} variant="secondary" />
-        <ActionButton accessibilityLabel={tx('Deux heures plus tôt', 'Two hours earlier')} icon="chevron-back" label="2 h" onPress={() => shift(-2)} variant="secondary" />
-        <ActionButton icon="locate-outline" label={tx('Maintenant', 'Now')} onPress={toNow} variant="secondary" />
-        <ActionButton accessibilityLabel={tx('Deux heures plus tard', 'Two hours later')} icon="chevron-forward" label="2 h" onPress={() => shift(2)} variant="secondary" />
-        <ActionButton accessibilityLabel={tx('Jour suivant', 'Next day')} icon="play-skip-forward" label="" onPress={() => shift(24)} variant="secondary" />
+    {compact ? <View style={[styles.phoneTop, { marginHorizontal: -padding }]}>
+      <AppBar actions={[
+        { icon: 'locate-outline', label: tx('Revenir à maintenant', 'Back to now'), active: !onNow, onPress: toNow, testID: 'guide-now' },
+        { icon: 'options-outline', label: tx('Filtres', 'Filters'), active: activeFilters > 0, badge: activeFilters || undefined, onPress: () => setFilterSheet('themes'), testID: 'guide-filters' },
+      ]} title={`${tx('Guide', 'Guide')} · ${shortDay}`} />
+      <View style={{ paddingHorizontal: padding }}><Segmented onChange={changeMode} options={[{ key: 'now', label: tx('Maintenant', 'Now') }, { key: 'tonight', label: tx('Ce soir', 'Tonight') }, { key: 'guide', label: tx('Guide', 'Guide') }]} testID="guide-mode" value={'guide' as LiveMode} /></View>
+    </View> : <>
+      <View style={styles.titleRow}>
+        <Text accessibilityRole="header" style={styles.title}>{tx('Guide TV', 'TV guide')}</Text>
+        <LiveModeSwitch mode="guide" onChange={changeMode} />
+        <View style={styles.spacer} />
+        <Text style={styles.day}>{day}</Text>
       </View>
-    </View>
+      <View style={styles.toolbar}>
+        <LiveQuickFilters filters={filters} myCountries={choices.countries} onChange={setFilters} onCountries={() => setFilterSheet('countries')} onMore={() => setFilterSheet('networks')} />
+        <View style={styles.navigation}>
+          <ActionButton accessibilityLabel={tx('Jour précédent', 'Previous day')} icon="play-skip-back" label="" onPress={() => shift(-24)} variant="secondary" />
+          <ActionButton accessibilityLabel={tx('Deux heures plus tôt', 'Two hours earlier')} icon="chevron-back" label="2 h" onPress={() => shift(-2)} variant="secondary" />
+          <ActionButton icon="locate-outline" label={tx('Maintenant', 'Now')} onPress={toNow} variant="secondary" />
+          <ActionButton accessibilityLabel={tx('Deux heures plus tard', 'Two hours later')} icon="chevron-forward" label="2 h" onPress={() => shift(2)} variant="secondary" />
+          <ActionButton accessibilityLabel={tx('Jour suivant', 'Next day')} icon="play-skip-forward" label="" onPress={() => shift(24)} variant="secondary" />
+        </View>
+      </View>
+    </>}
     {width > 0 && <View style={styles.timeline}>
-      <View style={{ width: channelWidth }} />
+      {compact ? <View style={[styles.pager, { width: channelWidth }]}>
+        <FocusableCard accessibilityHint={tx('Appui long : jour précédent', 'Long press: previous day')} accessibilityLabel={tx('Plus tôt', 'Earlier')} accessibilityRole="button" onLongPress={() => shift(-24)} onPress={() => shift(-hours)} still style={styles.pagerButton} testID="guide-earlier"><Ionicons color={colors.text} name="chevron-back" size={20} /></FocusableCard>
+        <FocusableCard accessibilityHint={tx('Appui long : jour suivant', 'Long press: next day')} accessibilityLabel={tx('Plus tard', 'Later')} accessibilityRole="button" onLongPress={() => shift(24)} onPress={() => shift(hours)} still style={styles.pagerButton} testID="guide-later"><Ionicons color={colors.text} name="chevron-forward" size={20} /></FocusableCard>
+      </View> : <View style={{ width: channelWidth }} />}
       <View style={[styles.lane, { width: laneWidth }]}>
         {slots.map((slot) => <Text key={slot} style={[styles.slot, { left: (slot - windowStart.getTime()) / 60_000 * perMinute }]}>{time(slot)}</Text>)}
         {nowLeft !== null && <View style={[styles.nowMark, { left: nowLeft - 4 }]} />}
@@ -265,14 +284,17 @@ function GuideRow({ station, slots, first, channelWidth, laneWidth, perMinute, w
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, gap: spacing.sm, paddingTop: Platform.isTV ? spacing.lg : 14 },
+  root: { flex: 1, gap: spacing.sm, paddingTop: Platform.isTV ? spacing.lg : spacing.xs },
   titleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   title: { color: colors.text, fontSize: textScale.pageTitle, fontWeight: '700' },
   spacer: { flexGrow: 1 },
   day: { color: colors.textMuted, fontSize: textScale.label, fontWeight: '600' },
   toolbar: { gap: spacing.sm },
   navigation: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  timeline: { flexDirection: 'row', height: 28, marginTop: spacing.xs },
+  timeline: { alignItems: 'center', flexDirection: 'row', minHeight: 28, marginTop: spacing.xs },
+  phoneTop: { gap: spacing.xs },
+  pager: { flexDirection: 'row', gap: spacing.xs },
+  pagerButton: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radii.pill, height: 40, justifyContent: 'center', width: 48 },
   lane: { overflow: 'hidden', position: 'relative' },
   slot: { color: colors.textMuted, fontSize: textScale.meta, fontWeight: '600', paddingLeft: 6, position: 'absolute', top: 4 },
   nowMark: { backgroundColor: colors.live, borderRadius: radii.xs, bottom: 0, height: 8, position: 'absolute', width: 8 },
