@@ -3,7 +3,7 @@ import { DoubleTapSeekLayer } from './PlayerGestures';
 import { useScreenSize, touchTarget } from '../theme/screen';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LibVlcPlayerView, type LibVlcPlayerViewRef, type MediaTrack, type Tracks } from '../platform/vlc';
-import * as ScreenOrientation from 'expo-screen-orientation';
+import { enterPlayerLandscape, restoreAppOrientation } from '../services/orientation';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -215,15 +215,8 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
     setFullscreen(next);
     setTrackPanel(null);
     onFullscreenChange?.(next);
-    if (!Platform.isTV) {
-      try {
-        if (next) await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
-        else await ScreenOrientation.unlockAsync();
-      } catch {
-        setNotice(tx('La rotation automatique est indisponible sur cet appareil.', 'Automatic rotation is unavailable on this device.'));
-      }
-    }
-  }, [clearControlsTimer, fullscreen, onFullscreenChange, tx]);
+    if (!Platform.isTV) await (next ? enterPlayerLandscape() : restoreAppOrientation());
+  }, [clearControlsTimer, fullscreen, onFullscreenChange]);
 
   const startPictureInPicture = useCallback(async (silent = false) => {
     try {
@@ -252,7 +245,7 @@ export function TrackedVideoPlayer({ mediaId, mediaKind, name, nextEpisode, onEn
     clearSeekWatchdog();
     clearControlsTimer();
     onFullscreenChange?.(false);
-    if (!Platform.isTV) void ScreenOrientation.unlockAsync().catch(() => undefined);
+    if (!Platform.isTV) void restoreAppOrientation();
   }, [clearBufferingTimer, clearControlsTimer, clearSeekWatchdog, onFullscreenChange]);
 
   const selectAudioTrack = useCallback((id: number) => {

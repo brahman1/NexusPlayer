@@ -6,6 +6,7 @@ import { Text } from './NexusText';
 import { runAutomaticSourceSync } from '../services/automaticSourceSync';
 import { startupMark, watchMemory } from '../services/perfMarkers';
 import { installImportTimings } from '../services/importTimings';
+import { restoreAppOrientation } from '../services/orientation';
 import { getAppLanguage, initializeAppLanguage, useI18n } from '../i18n';
 import { applyLanguageDirection } from '../platform/direction';
 import { initializeDatabase } from '../storage/database';
@@ -82,6 +83,8 @@ export function AppBootstrap({ children }: PropsWithChildren) {
     const stopBackgroundWork = watchBackgroundWork();
     // The heap in logcat when it moves by 16 MB: what an import or a long session leaves behind.
     const stopMemory = watchMemory();
+    // A phone shows the app upright; only the player in full screen turns it.
+    void restoreAppOrientation();
     // The Rust core, loaded after the first screen: `perf:app:core` in logcat.
     checkNativeCore();
     const appStateSubscription: NativeEventSubscription = AppState.addEventListener(

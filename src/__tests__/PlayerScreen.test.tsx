@@ -4,6 +4,7 @@ import { NativeLiveSurface, VlcLiveSurface } from '../components/LivePlaybackSur
 import { PlayerScreen } from '../screens/PlayerScreen';
 import { SQLiteChannelRepository } from '../repositories/SQLiteChannelRepository';
 import * as ScreenOrientation from 'expo-screen-orientation';
+import { Dimensions } from 'react-native';
 import { liveCatalogPreferences } from '../storage/liveCatalogPreferences';
 
 jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: () => null }));
@@ -11,7 +12,7 @@ jest.mock('../hooks/useViewingConnection', () => ({ useViewingConnection: () => 
 jest.mock('../storage/experience', () => ({ experience: { get: () => ({ dataMode: 'auto' }), record: jest.fn() } }));
 
 jest.mock('expo-router', () => ({ Stack: { Screen: () => null }, useLocalSearchParams: () => ({ channelId: 'one' }), useRouter: () => ({ canGoBack: () => true, back: jest.fn(), replace: jest.fn() }) }));
-jest.mock('expo-screen-orientation', () => ({ getOrientationLockAsync: jest.fn().mockResolvedValue(2), lockAsync: jest.fn().mockResolvedValue(undefined), OrientationLock: { LANDSCAPE: 1 } }));
+jest.mock('expo-screen-orientation', () => ({ getOrientationLockAsync: jest.fn().mockResolvedValue(2), lockAsync: jest.fn().mockResolvedValue(undefined), OrientationLock: { PORTRAIT_UP: 2, LANDSCAPE: 1 } }));
 jest.mock('../components/LivePlaybackSurface', () => ({ NativeLiveSurface: jest.fn(() => null), VlcLiveSurface: jest.fn(() => null) }));
 jest.mock('../components/LiveWatchLayout', () => ({ LiveWatchLayout: jest.fn((props) => jest.requireActual('react').createElement(jest.requireActual('react-native').View, null, props.children)) }));
 jest.mock('../components/LiveCatalogUI', () => ({ LiveStationSheet: () => null }));
@@ -36,8 +37,10 @@ beforeEach(() => {
   jest.mocked(SQLiteChannelRepository.prototype.setFavorites).mockResolvedValue(undefined);
 });
 
-it('controls pause/mute and restores the original rotation policy after fullscreen', async () => {
+it('controls pause/mute and puts a phone upright again after fullscreen', async () => {
   liveCatalogPreferences.save([{ playlistId: 'source', id: 'one' }], { name: 'My live HD+' });
+  // An iPhone: the app is upright again once full screen ends.
+  const screenSize = jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1 });
   const screen = await render(<PlayerScreen />);
   expect(layout().displayTitle).toBe('My live HD+');
   expect(native().channel.name).toBe('FR | TF1 HD');
@@ -50,6 +53,7 @@ it('controls pause/mute and restores the original rotation policy after fullscre
   expect(SQLiteChannelRepository.prototype.findById).toHaveBeenCalledTimes(1);
   await screen.unmount();
   liveCatalogPreferences.save([{ playlistId: 'source', id: 'one' }], null);
+  screenSize.mockRestore();
 });
 
 it('retains protocol fallback then switches to the alternate engine only once', async () => {

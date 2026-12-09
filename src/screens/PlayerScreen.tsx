@@ -2,7 +2,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { CastStage } from '../components/CastStage';
 import { castHeaderRight } from '../components/CastHeaderButton';
 import { useCastSession } from '../platform/cast';
-import * as ScreenOrientation from 'expo-screen-orientation';
+import { enterPlayerLandscape, restoreAppOrientation } from '../services/orientation';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Platform, StyleSheet, View } from 'react-native';
 import { Text } from '../components/NexusText';
@@ -137,23 +137,14 @@ export function PlayerScreen() {
     if (viewing.current.seconds >= 30) { experience.record(id, viewing.current.seconds); viewing.current.seconds = 0; }
   }, [viewingStationId]);
 
-  // Serialize rotation requests and restore the app's original orientation policy.
-  const rotation = useRef(Promise.resolve());
-  const previousLock = useRef<Promise<ScreenOrientation.OrientationLock> | null>(null);
+  // Landscape in full screen; leaving it, or the player, puts a phone upright again.
+  const turned = useRef(false);
   useEffect(() => {
-    if (Platform.isTV || !fullscreen && !previousLock.current) return;
-    previousLock.current ??= Promise.resolve().then(() => ScreenOrientation.getOrientationLockAsync()).catch(() => ScreenOrientation.OrientationLock.DEFAULT);
-    const original = previousLock.current;
-    rotation.current = rotation.current.catch(() => undefined).then(async () => {
-      if (fullscreen) await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
-      else await ScreenOrientation.lockAsync(await original);
-    }).catch(() => undefined);
+    if (Platform.isTV || !fullscreen && !turned.current) return;
+    turned.current = fullscreen;
+    void (fullscreen ? enterPlayerLandscape() : restoreAppOrientation());
   }, [fullscreen]);
-  useEffect(() => () => {
-    const original = previousLock.current;
-    if (Platform.isTV || !original) return;
-    void rotation.current.catch(() => undefined).then(async () => ScreenOrientation.lockAsync(await original)).catch(() => undefined);
-  }, []);
+  useEffect(() => () => { if (!Platform.isTV) void restoreAppOrientation(); }, []);
   useEffect(() => {
     // On a phone Back leaves full screen first; on a TV the player is full screen and Back leaves it.
     if (!fullscreen || Platform.isTV) return;
