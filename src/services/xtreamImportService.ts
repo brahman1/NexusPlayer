@@ -88,14 +88,18 @@ async function importXtreamNow(name: string, serverUrl: string, credentials: Xtr
   subscriptions.set(playlistId, account);
   try { await saveCredentials(playlistId, credentials); cacheXtreamAccess(playlistId, endpoint, credentials); }
   catch (error) { await getDatabase().then((db) => db.runAsync('DELETE FROM playlists WHERE id = ?', playlistId)); throw error; }
+  // The channels show at once and their pass starts (classification, then the word index): a channel can be
+  // searched before the movies arrive.
   invalidateCatalogData();
   try {
     report('movies', playlistId);
     const movies = await downloadXtreamSection(playlistId, endpoint, credentials, 'vod');
     perfMark('movies-downloaded', startedAt, { movies: movies.count });
+    // Written while the Live pass runs, the movies would change the catalog under it and make it start over.
+    await aggregationRepository.idle();
     counts.movies = await movies.save();
     perfMark('movies-ready', startedAt, { movies: counts.movies });
-    invalidateCatalogData();
+    // No pass between the movies and the series: one pass classifies both, once the series are written.
     report('series', playlistId);
     counts.series = await (await downloadXtreamSection(playlistId, endpoint, credentials, 'series')).save();
   } catch (error) {

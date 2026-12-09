@@ -791,6 +791,13 @@ export class AggregationRepository {
     perfMark('overview-language', mark, { items: inLanguage?.items.length ?? 0 }, 'vod');
     return { added: { days: addedDays, items: addedItems }, topRated, inLanguage };
   }
+  /**
+   * Resolves once no pass is running (failed or not). A first import waits on it before writing its movies:
+   * written during the Live pass, they would change the catalog under it and make it start over.
+   */
+  idle(): Promise<void> {
+    return (pending ?? Promise.resolve()).then(() => undefined, () => undefined);
+  }
   async ensure(): Promise<AggregationMetrics> {
     if (pending) { again = true; return pending; }
     catalogOrganizing.set(true);

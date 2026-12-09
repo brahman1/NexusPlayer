@@ -3,6 +3,7 @@ import { fetchXtreamSection, verifyXtreamAccount } from '../services/xtreamClien
 import { finishXtreamStagedImport, storeXtreamLiveSource, storeXtreamSection } from '../repositories/XtreamImportRepository';
 import { saveCredentials } from '../storage/credentialVault';
 import { invalidateCatalogData } from '../services/catalogInvalidation';
+import { aggregationRepository } from '../repositories/AggregationRepository';
 import { subscriptions } from '../storage/subscriptions';
 import type { SubscriptionStatus } from '../services/subscriptionStatus';
 
@@ -10,7 +11,7 @@ jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
 jest.mock('../services/xtreamClient', () => ({ ...jest.requireActual('../services/xtreamClient'), verifyXtreamAccount: jest.fn(), fetchXtreamSection: jest.fn() }));
 jest.mock('../repositories/XtreamImportRepository', () => ({ storeXtreamLiveSource: jest.fn(), storeXtreamSection: jest.fn(), finishXtreamStagedImport: jest.fn() }));
 jest.mock('../repositories/XtreamSyncRepository', () => ({ syncXtreamCatalog: jest.fn() }));
-jest.mock('../repositories/AggregationRepository', () => ({ aggregationRepository: { ensure: jest.fn() }, providerPayloadHead: '', providerPayloadConflict: '', serializeProviderPayload: JSON.stringify }));
+jest.mock('../repositories/AggregationRepository', () => ({ aggregationRepository: { ensure: jest.fn(), idle: jest.fn(async () => undefined) }, providerPayloadHead: '', providerPayloadConflict: '', serializeProviderPayload: JSON.stringify }));
 jest.mock('../storage/credentialVault', () => ({ saveCredentials: jest.fn(), loadCredentials: jest.fn(), deleteCredentials: jest.fn() }));
 jest.mock('../storage/database', () => ({ getDatabase: jest.fn() }));
 jest.mock('../services/catalogInvalidation', () => ({ invalidateCatalogData: jest.fn() }));
@@ -26,12 +27,14 @@ beforeEach(() => {
   jest.mocked(storeXtreamLiveSource).mockImplementation(async () => { events.push('store:live'); return 3; });
   jest.mocked(storeXtreamSection).mockImplementation(async (_id, section) => { events.push(`store:${section}`); return section === 'vod' ? 5 : 2; });
   jest.mocked(saveCredentials).mockImplementation(async () => { events.push('credentials'); });
+  jest.mocked(aggregationRepository.idle).mockImplementation(async () => { events.push('live-pass-done'); });
 });
 
 it('commits Live and makes it browsable before downloading movies, then series', async () => {
   const stages: string[] = [];
   const result = await importXtream('Source', 'https://iptv.example.test/', credentials, progress => stages.push(`${progress.stage}:${progress.channels}/${progress.movies}/${progress.series}`));
-  expect(events).toEqual(['verify', 'fetch:live', 'store:live', 'credentials', 'fetch:vod', 'store:vod', 'fetch:series', 'store:series']);
+  // The movies are written once the Live pass is over: written during it, they would make it start over.
+  expect(events).toEqual(['verify', 'fetch:live', 'store:live', 'credentials', 'fetch:vod', 'live-pass-done', 'store:vod', 'fetch:series', 'store:series']);
   // The account answer is kept for the source card: end date and screens.
   expect(subscriptions.set).toHaveBeenCalledWith(result.playlistId, account);
   // The channels received are counted while they are saved (none in this fake list).
@@ -39,8 +42,8 @@ it('commits Live and makes it browsable before downloading movies, then series',
   expect(result).toEqual(expect.objectContaining({ channels: 3, movies: 5, series: 2 }));
   expect(jest.mocked(storeXtreamLiveSource).mock.calls[0]![2]).toBe('https://iptv.example.test');
   expect(finishXtreamStagedImport).toHaveBeenCalledWith(result.playlistId, null);
-  // Live, movies and the final state each refresh the catalog screens.
-  expect(invalidateCatalogData).toHaveBeenCalledTimes(3);
+  // Live, then the final state refresh the catalog screens: one pass for the channels, one for movies and series.
+  expect(invalidateCatalogData).toHaveBeenCalledTimes(2);
 });
 
 it('keeps an installed Live source usable when a later section fails', async () => {
