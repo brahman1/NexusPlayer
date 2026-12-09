@@ -150,6 +150,13 @@ Une partie du travail consiste donc à brancher et réordonner, pas à tout recr
    - `deadEventStations` est appliqué au Direct et à la recherche, pas seulement à l'Accueil.
    - Un événement réapparaît dès que son nom annonce un match.
 
+**État (9 décembre 2026) :** fait.
+- **Langue :** sur la liste réelle, la langue manquait pour 67 % des chaînes du Direct. Il n'en manque plus que 7 %. La langue vient du code pays en tête du groupe, puis du nom ; Belgique, Suisse, Inde et Maghreb sont écartés parce que leur code seul ne dit pas la langue.
+- **Familles :** 2 130 noms couvrent plusieurs chaînes, dont 488 en plusieurs langues.
+  - **Écart avec le plan :** la clé de famille est calculée là où le Direct construit ses chaînes (`src/services/liveFamilies.ts`), pas dans le classement Rust. Le Direct n'utilise pas ce classement : le cœur reste inchangé, et `verify:core-xtream` aussi.
+  - Une famille ne réunit que des chaînes du même thème, au plus 8 versions, avec des libellés différents. Au-delà, le nom est générique (« Sport 1 ») et chaque chaîne garde sa ligne.
+- **Parcourir par langue :** le panneau de filtres avait déjà « Langues ». Il devient utile maintenant que les langues sont connues, et « C'est prêt » l'ouvre directement.
+
 **Critères d'acceptation :**
 - Tests : une famille réunit les versions AR, FR et ES sans les fusionner ; la version par défaut suit l'ordre prévu ; un faux préfixe n'est pas pris pour une langue ; un événement vide n'apparaît ni dans le Direct ni dans la recherche.
 - `verify:core-xtream` identique entre Rust et TypeScript.
