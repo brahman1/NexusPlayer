@@ -236,6 +236,10 @@ extern "C" {
         RustBuffer chunk, 
         RustCallStatus *uniffi_out_err
     );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_method_xmltvreader_push_async(
+        /*handle*/ uint64_t ptr, 
+        RustBuffer chunk
+    );
     uint32_t uniffi_nexus_core_fn_method_xmltvreader_title_count(
         /*handle*/ uint64_t ptr, 
         RustCallStatus *uniffi_out_err
@@ -295,6 +299,10 @@ extern "C" {
         /*handle*/ uint64_t ptr, 
         RustBuffer chunk, 
         RustCallStatus *uniffi_out_err
+    );
+    /*handle*/ uint64_t uniffi_nexus_core_fn_method_xtreamsectionreader_push_async(
+        /*handle*/ uint64_t ptr, 
+        RustBuffer chunk
     );
     RustBuffer uniffi_nexus_core_fn_func_core_version(RustCallStatus *uniffi_out_err
     );
@@ -563,6 +571,8 @@ extern "C" {
     );
     uint16_t uniffi_nexus_core_checksum_method_xmltvreader_push(
     );
+    uint16_t uniffi_nexus_core_checksum_method_xmltvreader_push_async(
+    );
     uint16_t uniffi_nexus_core_checksum_method_xmltvreader_title_count(
     );
     uint16_t uniffi_nexus_core_checksum_method_xmltvreader_titles(
@@ -576,6 +586,8 @@ extern "C" {
     uint16_t uniffi_nexus_core_checksum_method_xtreamsectionreader_listed_series(
     );
     uint16_t uniffi_nexus_core_checksum_method_xtreamsectionreader_push(
+    );
+    uint16_t uniffi_nexus_core_checksum_method_xtreamsectionreader_push_async(
     );
     uint16_t uniffi_nexus_core_checksum_constructor_xmltvreader_new(
     );
@@ -2277,6 +2289,14 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_fn_method_xmltvreader_push(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_fn_method_xmltvreader_push_async"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_xmltvreader_push_async"),
+        2,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_method_xmltvreader_push_async(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_nexus_core_fn_method_xmltvreader_title_count"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_xmltvreader_title_count"),
@@ -2379,6 +2399,14 @@ NativeNexusCore::NativeNexusCore(
         2,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_uniffi_nexus_core_fn_method_xtreamsectionreader_push(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_push_async"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_push_async"),
+        2,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_fn_method_xtreamsectionreader_push_async(rt, thisVal, args, count);
         }
     );
     props["ubrn_uniffi_nexus_core_fn_func_core_version"] = jsi::Function::createFromHostFunction(
@@ -3013,6 +3041,14 @@ NativeNexusCore::NativeNexusCore(
             return this->cpp_uniffi_nexus_core_checksum_method_xmltvreader_push(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_nexus_core_checksum_method_xmltvreader_push_async"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_xmltvreader_push_async"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_method_xmltvreader_push_async(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_nexus_core_checksum_method_xmltvreader_title_count"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_xmltvreader_title_count"),
@@ -3067,6 +3103,14 @@ NativeNexusCore::NativeNexusCore(
         0,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_push(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_push_async"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_push_async"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_push_async(rt, thisVal, args, count);
         }
     );
     props["ubrn_uniffi_nexus_core_checksum_constructor_xmltvreader_new"] = jsi::Function::createFromHostFunction(
@@ -3517,6 +3561,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_xmltvreader_push(jsi
         
         return uniffi_jsi::Bridging<uint32_t>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_xmltvreader_push_async(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_fn_method_xmltvreader_push_async(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1])
+        );
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_xmltvreader_title_count(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
         auto value = uniffi_nexus_core_fn_method_xmltvreader_title_count(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), 
@@ -3646,6 +3697,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_xtreamsectionreader_
 
         
         return jsi::Value::undefined();
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_method_xtreamsectionreader_push_async(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_fn_method_xtreamsectionreader_push_async(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::nexus_core::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1])
+        );
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
 }
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_fn_func_core_version(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         RustCallStatus status = uniffi::nexus_core::Bridging<RustCallStatus>::rustSuccess(rt);
@@ -4246,6 +4304,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_xmltvreader_pu
         
         return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_xmltvreader_push_async(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_method_xmltvreader_push_async(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_xmltvreader_title_count(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_checksum_method_xmltvreader_title_count(
         );
@@ -4290,6 +4355,13 @@ jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_xtreamsectionr
 }
 jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_push(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_nexus_core_checksum_method_xtreamsectionreader_push(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeNexusCore::cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_push_async(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_nexus_core_checksum_method_xtreamsectionreader_push_async(
         );
 
         

@@ -1407,6 +1407,7 @@ export interface XtreamSectionReaderLike {
  * The next bytes of the list, cut anywhere.
  */
     push(chunk: ArrayBuffer) /*throws*/: void;
+    pushAsync(chunk: ArrayBuffer, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<void>;
 }
 /**
  * @deprecated Use `XtreamSectionReaderLike` instead.
@@ -1498,6 +1499,33 @@ export class XtreamSectionReader extends UniffiAbstractObject implements XtreamS
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     );
+    }
+    
+    async pushAsync(chunk: ArrayBuffer, asyncOpts_?: { signal: AbortSignal }): Promise<void> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_xtreamsectionreader_push_async(
+                    uniffiTypeXtreamSectionReaderObjectFactory.clonePointer(this),FfiConverterArrayBuffer.lower(chunk, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_void,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_void,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_void,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_void,
+            /*liftFunc:*/ (_v) => {},
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeXtreamError.lift.bind(FfiConverterTypeXtreamError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
     }
     
 
@@ -1746,6 +1774,11 @@ export interface XmltvReaderLike {
  */
     push(chunk: ArrayBuffer) /*throws*/: number;
 /**
+ * `push` on a thread of the core (Android, iOS, Apple TV): the guide, unpacked and read, no longer holds the
+ * app's screens. The app awaits each piece before the next.
+ */
+    pushAsync(chunk: ArrayBuffer, asyncOpts_?: { signal: AbortSignal }) /*throws*/: Promise<number>;
+/**
  * How many distinct titles.
  */
     titleCount() /*throws*/: number;
@@ -1833,6 +1866,40 @@ export class XmltvReader extends UniffiAbstractObject implements XmltvReaderLike
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     ));
+    }
+    
+/**
+ * `push` on a thread of the core (Android, iOS, Apple TV): the guide, unpacked and read, no longer holds the
+ * app's screens. The app awaits each piece before the next.
+ */
+    async pushAsync(chunk: ArrayBuffer, asyncOpts_?: { signal: AbortSignal }): Promise<number> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().ubrn_uniffi_nexus_core_fn_method_xmltvreader_push_async(
+                    uniffiTypeXmltvReaderObjectFactory.clonePointer(this),FfiConverterArrayBuffer.lower(chunk, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_poll_u32,
+            /*cancelFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_cancel_u32,
+            /*completeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_complete_u32,
+            /*freeFunc:*/ nativeModule().ubrn_ffi_nexus_core_rust_future_free_u32,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            /*liftFunc:*/ FfiConverterUInt32.lift.bind(FfiConverterUInt32),
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeGuideError.lift.bind(FfiConverterTypeGuideError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
+    }
     }
     
 /**
@@ -2830,6 +2897,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xmltvreader_push() !== 51342) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xmltvreader_push");
     }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xmltvreader_push_async() !== 32229) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xmltvreader_push_async");
+    }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xmltvreader_title_count() !== 3122) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xmltvreader_title_count");
     }
@@ -2847,6 +2917,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_push() !== 32664) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xtreamsectionreader_push");
+    }
+    if (nativeModule().ubrn_uniffi_nexus_core_checksum_method_xtreamsectionreader_push_async() !== 28661) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_nexus_core_checksum_method_xtreamsectionreader_push_async");
     }
 
     }

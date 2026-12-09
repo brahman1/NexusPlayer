@@ -35,8 +35,24 @@ it('reads the same entries as JSON.parse whatever the size of the pieces, escape
 test('pumpCatalogBytes hands the bytes over in pieces of 64 KB at most and keeps the size limit', async () => {
   const body = new Uint8Array(200 * 1024).map((_, index) => index % 251);
   const pieces: Uint8Array[] = [];
-  await pumpCatalogBytes(new Response(body), (bytes) => pieces.push(bytes.slice()));
+  await pumpCatalogBytes(new Response(body), (bytes) => { pieces.push(bytes.slice()); });
   expect(pieces.every((piece) => piece.length <= 64 * 1024)).toBe(true);
   expect(pieces.flatMap((piece) => [...piece])).toEqual([...body]);
   await expect(pumpCatalogBytes(new Response(body), () => undefined, 100 * 1024)).rejects.toThrow(/128 Mo|128 MB/);
+});
+
+test('pumpCatalogBytes waits for a reader working off the JavaScript thread, piece after piece and in order', async () => {
+  const body = new Uint8Array(3 * 1024 * 1024 + 10).map((_, index) => index % 251);
+  const pieces: Uint8Array[] = [];
+  let reading = 0, overlapped = false;
+  await pumpCatalogBytes(new Response(body), async (bytes) => {
+    if (reading) overlapped = true;
+    reading++;
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    pieces.push(bytes.slice());
+    reading--;
+  }, undefined, undefined, undefined, 1024 * 1024);
+  expect(overlapped).toBe(false);
+  expect(pieces.every((piece) => piece.length <= 1024 * 1024)).toBe(true);
+  expect(pieces.flatMap((piece) => [...piece])).toEqual([...body]);
 });

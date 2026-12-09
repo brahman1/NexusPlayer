@@ -19,6 +19,8 @@ mod database;
 #[cfg(feature = "database")]
 mod m3u_store;
 #[cfg(feature = "database")]
+mod off_thread;
+#[cfg(feature = "database")]
 mod refresh;
 #[cfg(feature = "database")]
 mod search;

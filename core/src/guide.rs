@@ -331,6 +331,16 @@ impl XmltvReader {
     }
 }
 
+#[cfg(feature = "database")]
+#[uniffi::export]
+impl XmltvReader {
+    /// `push` on a thread of the core (Android, iOS, Apple TV): the guide, unpacked and read, no longer holds the
+    /// app's screens. The app awaits each piece before the next.
+    pub async fn push_async(self: Arc<Self>, chunk: Vec<u8>) -> Result<u32, GuideError> {
+        crate::off_thread::run("nexus-guide-read", move || self.push(chunk)).await.unwrap_or_else(|| Err(GuideError::Usage("guide reader thread stopped".into())))
+    }
+}
+
 impl XmltvReader {
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Reader>, GuideError> {
         self.reader.lock().map_err(|_| GuideError::Usage("guide reader poisoned".into()))

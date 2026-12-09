@@ -77,13 +77,18 @@ export async function readCatalogJson(response:Response,maxBytes=XTREAM_CATALOG_
  * The bytes of a catalog list as they arrive, 64 KB at a time, to `push` (Android: the Rust core reads them),
  * with the same size limit as `readCatalogJson`. Nothing of the list stays in JavaScript.
  */
-export async function pumpCatalogBytes(response:Response,push:(bytes:Uint8Array)=>void,maxBytes=XTREAM_CATALOG_MAX_BYTES,onProgress:()=>void=()=>{},tooLarge:()=>Error=catalogTooLarge):Promise<void> {
+/**
+ * `push` may answer a promise (the Rust core reading off the JavaScript thread): each piece then waits for the previous
+ * one, and `sliceBytes` can be larger since reading no longer holds the screens.
+ */
+export async function pumpCatalogBytes(response:Response,push:(bytes:Uint8Array)=>void|Promise<void>,maxBytes=XTREAM_CATALOG_MAX_BYTES,onProgress:()=>void=()=>{},tooLarge:()=>Error=catalogTooLarge,sliceBytes=64*1024):Promise<void> {
   if(Number(response.headers.get('content-length')??0)>maxBytes)throw tooLarge();
   const reader=response.body?.getReader();
   let bytes=0,sliceStarted=Date.now();
   const deliver=async(chunk:Uint8Array)=>{
-    for(let offset=0;offset<chunk.length;offset+=64*1024){
-      push(chunk.subarray(offset,offset+64*1024));
+    for(let offset=0;offset<chunk.length;offset+=sliceBytes){
+      const pending=push(chunk.subarray(offset,offset+sliceBytes));
+      if(pending)await pending;
       if(Date.now()-sliceStarted>=8){await new Promise<void>(resolve=>setTimeout(resolve,0));sliceStarted=Date.now();}
     }
   };

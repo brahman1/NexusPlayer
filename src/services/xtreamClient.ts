@@ -201,7 +201,8 @@ export async function fetchXtreamSection<S extends XtreamSection>(serverUrl: str
  * Where a section's list goes as it downloads (Android: the Rust core), opened once its categories are read.
  * `abandon`: the list stalled and is read again into a new sink; this one, half fed, is dropped.
  */
-export type XtreamListSink<T> = { push(bytes: Uint8Array): void; finish(): T; abandon?(): void };
+/** `push` may answer a promise (read by the core off the JavaScript thread); `sliceBytes`: the size of each piece. */
+export type XtreamListSink<T> = { push(bytes: Uint8Array): void | Promise<void>; finish(): T; abandon?(): void; sliceBytes?: number };
 /** A section downloaded into `open`'s sink rather than parsed here: JavaScript never holds the list. */
 export async function streamXtreamSection<T>(serverUrl: string, credentials: XtreamCredentials, section: XtreamSection, open: (categories: unknown) => XtreamListSink<T>): Promise<T> {
   const [categoryAction, itemAction] = sectionActions[section];
@@ -213,7 +214,7 @@ export async function streamXtreamSection<T>(serverUrl: string, credentials: Xtr
     sink = current;
     return apiRequest<T>(serverUrl, credentials, itemAction, {}, async (response, progress) => {
       // The stalled attempt's last bytes must not reach the next sink, nor a sink already dropped.
-      await pumpCatalogBytes(response, (bytes) => { if (sink !== current) throw new Error('Xtream list read again'); current.push(bytes); }, undefined, progress);
+      await pumpCatalogBytes(response, (bytes) => { if (sink !== current) throw new Error('Xtream list read again'); return current.push(bytes); }, undefined, progress, undefined, current.sliceBytes);
       return current.finish();
     });
   });

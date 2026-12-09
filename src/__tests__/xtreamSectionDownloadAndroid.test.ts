@@ -18,6 +18,8 @@ jest.mock('nexus-core', () => {
         mockReaders.push(this.record);
       }
       push(chunk: ArrayBuffer) { this.record.bytes.push(...new Uint8Array(chunk)); }
+      // The core reads off the JavaScript thread: each piece is awaited.
+      async pushAsync(chunk: ArrayBuffer) { for (const byte of new Uint8Array(chunk)) this.record.bytes.push(byte); }
       finish() {
         if (mockFailWith && (!mockFailSection || this.record.args[0] === mockFailSection)) throw Object.assign(new Error(mockFailWith), { tag: mockFailWith });
         return 2;

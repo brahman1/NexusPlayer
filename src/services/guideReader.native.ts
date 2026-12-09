@@ -15,7 +15,8 @@ function explain(error: unknown) {
 export function createCoreGuideReader(channels: string[], from: string, to: string): CoreGuideReader | null {
   const reader = new XmltvReader(channels, from, to);
   return {
-    push(bytes) { try { return reader.push(arrayBuffer(bytes)); } catch (error) { throw explain(error); } },
+    // Unpacked and read on a thread of the core: the screens stay smooth while the guide arrives.
+    push: (bytes) => reader.pushAsync(arrayBuffer(bytes)).catch((error: unknown) => { throw explain(error); }),
     finish: () => reader.finish(),
     programmes: () => reader.programmes(),
     titles: () => JSON.parse(reader.titles()) as string[],

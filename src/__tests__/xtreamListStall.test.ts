@@ -12,6 +12,8 @@ jest.mock('nexus-core', () => ({
     private readonly record = { bytes: [] as number[], destroyed: false };
     constructor() { mockReaders.push(this.record); }
     push(chunk: ArrayBuffer) { this.record.bytes.push(...new Uint8Array(chunk)); }
+    // The core reads off the JavaScript thread: each piece is awaited.
+    async pushAsync(chunk: ArrayBuffer) { for (const byte of new Uint8Array(chunk)) this.record.bytes.push(byte); }
     finish() { return JSON.parse(new TextDecoder().decode(new Uint8Array(this.record.bytes))).length; }
     uniffiDestroy() { this.record.destroyed = true; }
   },

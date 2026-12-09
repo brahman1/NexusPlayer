@@ -189,7 +189,7 @@ export async function syncXtreamGuide(playlistId: string, serverUrl: string, cre
           stats.bytes += value.byteLength;
           if (stats.bytes > MAX_GUIDE_BYTES) throw new Error(translate('Le guide TV dépasse la taille maximale autorisée.', 'The TV guide exceeds the maximum allowed size.'));
           if (core) {
-            waiting = core.push(value);
+            waiting = await core.push(value);
             await giveTurn();
             if (waiting >= ROWS_PER_TRANSACTION) await write();
             continue;

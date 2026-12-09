@@ -7,8 +7,8 @@ import type { SQLiteDatabase } from '../storage/sqliteTypes';
  * (`createXmltvStream`).
  */
 export type CoreGuideReader = {
-  /** The next bytes as downloaded, cut anywhere; returns how many programmes wait to be written. */
-  push(bytes: Uint8Array): number;
+  /** The next bytes as downloaded, cut anywhere; returns how many programmes wait to be written (read off the JavaScript thread on devices). */
+  push(bytes: Uint8Array): number | Promise<number>;
   /** The guide is complete; returns how many programmes wait to be written. */
   finish(): number;
   /** Programmes kept so far, written or not. */

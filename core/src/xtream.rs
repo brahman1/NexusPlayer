@@ -335,6 +335,17 @@ impl XtreamSectionReader {
     }
 }
 
+/// The same reading, off the app's JavaScript thread: Android, iOS and Apple TV hand each piece of a large list
+/// (the movies, the series) to a thread of the core, so that the screens stay smooth while it is read.
+/// The app awaits each piece before the next, which keeps them in order.
+#[cfg(feature = "database")]
+#[uniffi::export]
+impl XtreamSectionReader {
+    pub async fn push_async(self: Arc<Self>, chunk: Vec<u8>) -> Result<(), XtreamError> {
+        crate::off_thread::run("nexus-xtream-read", move || self.push(chunk)).await.unwrap_or_else(|| Err(XtreamError::Usage("Xtream reader thread stopped".into())))
+    }
+}
+
 /// A series of a list, for `XtreamSectionReader::listed_series`.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct XtreamListedSeries {
@@ -722,6 +733,24 @@ mod tests {
             assert_eq!(payloads[0][3], r#"Text("{\"num\":\"3\"}")"#);
             assert_eq!(payloads[1][3], r#"Text("{\"plot\":\"é \\\"y\\\" }{\",\"tv_archive\":1}")"#);
         }
+    }
+
+    #[cfg(feature = "database")]
+    #[test]
+    fn reads_the_same_list_off_the_javascript_thread() {
+        let list = "[{\"stream_id\":1,\"name\":\"FR: A\",\"category_id\":\"5\"},{\"stream_id\":2,\"name\":\"AR: B\"},{\"stream_id\":1,\"name\":\"again\"}]";
+        let categories = r#"[{"category_id":"5","category_name":"FR| SPORTS"}]"#;
+        let (count, expected) = read("live", categories, list, 5).unwrap();
+        let reader = XtreamSectionReader::new("live".into(), "playlist2_test".into(), categories.into(), Some("FR".into()), 0).unwrap();
+        for piece in list.as_bytes().chunks(5) {
+            futures_executor::block_on(reader.clone().push_async(piece.to_vec())).unwrap();
+        }
+        assert_eq!(reader.finish().unwrap(), count);
+        let staged = reader.take().unwrap();
+        assert_eq!(cells(&staged.entities, 13), cells(&expected.entities, 13));
+        assert_eq!(cells(&staged.payloads, 4), cells(&expected.payloads, 4));
+        // Bytes after the end are refused there too.
+        assert!(futures_executor::block_on(reader.clone().push_async(b"[]".to_vec())).is_err());
     }
 
     #[test]

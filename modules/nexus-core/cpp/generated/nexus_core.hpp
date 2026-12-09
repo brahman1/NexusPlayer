@@ -46,6 +46,7 @@ class NativeNexusCore : public jsi::HostObject {
     jsi::Value cpp_uniffi_nexus_core_fn_method_xmltvreader_finish(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_fn_method_xmltvreader_programmes(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_fn_method_xmltvreader_push(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
+    jsi::Value cpp_uniffi_nexus_core_fn_method_xmltvreader_push_async(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_fn_method_xmltvreader_title_count(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_fn_method_xmltvreader_titles(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_fn_clone_m3ureader(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
@@ -59,6 +60,7 @@ class NativeNexusCore : public jsi::HostObject {
     jsi::Value cpp_uniffi_nexus_core_fn_method_xtreamsectionreader_finish(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_fn_method_xtreamsectionreader_listed_series(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_fn_method_xtreamsectionreader_push(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
+    jsi::Value cpp_uniffi_nexus_core_fn_method_xtreamsectionreader_push_async(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_fn_func_core_version(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_fn_func_count_catalog_entries(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_fn_func_open_database(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
@@ -138,6 +140,7 @@ class NativeNexusCore : public jsi::HostObject {
     jsi::Value cpp_uniffi_nexus_core_checksum_method_xmltvreader_finish(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_checksum_method_xmltvreader_programmes(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_checksum_method_xmltvreader_push(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
+    jsi::Value cpp_uniffi_nexus_core_checksum_method_xmltvreader_push_async(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_checksum_method_xmltvreader_title_count(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_checksum_method_xmltvreader_titles(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_checksum_method_m3ureader_finish(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
@@ -145,6 +148,7 @@ class NativeNexusCore : public jsi::HostObject {
     jsi::Value cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_finish(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_listed_series(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_push(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
+    jsi::Value cpp_uniffi_nexus_core_checksum_method_xtreamsectionreader_push_async(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_checksum_constructor_xmltvreader_new(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_checksum_constructor_m3ureader_new(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_nexus_core_checksum_constructor_xtreamsectionreader_new(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
