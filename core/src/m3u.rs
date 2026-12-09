@@ -89,8 +89,6 @@ fn encoding_of(charset: Option<&str>) -> Result<Encoding, M3uError> {
 
 /// A channel's details from its `#EXTINF` line (`metadataFromExtinf`).
 struct Pending {
-    from_extinf: bool,
-    raw_line: String,
     attributes: Map<String, Value>,
     name: String,
     group: String,
@@ -352,10 +350,6 @@ fn fallback_name(line: &str) -> String {
     decode_uri_component(last).unwrap_or_else(|| NO_NAME.into())
 }
 
-fn text_value(value: Option<&str>) -> Value {
-    value.map_or(Value::Null, |text| Value::String(text.to_string()))
-}
-
 impl State {
     fn decode(&mut self, end: bool) -> Result<(), M3uError> {
         if let Some(error) = self.charset_error.take() {
@@ -476,8 +470,6 @@ impl State {
             let title = title_after_comma(line);
             let name = if !title.is_empty() { title.to_string() } else { tvg_name.clone().unwrap_or_else(|| NO_NAME.into()) };
             self.pending = Some(Pending {
-                from_extinf: true,
-                raw_line: original.to_string(),
                 name,
                 group: trimmed(&attributes, "group-title").unwrap_or_else(|| DEFAULT_GROUP.into()),
                 tvg_id: trimmed(&attributes, "tvg-id"),
@@ -510,8 +502,6 @@ impl State {
         }
         let repeated = !self.stream_urls.insert(line.to_string());
         let pending = pending.unwrap_or_else(|| Pending {
-            from_extinf: false,
-            raw_line: String::new(),
             attributes: Map::new(),
             name: fallback_name(line),
             group: DEFAULT_GROUP.into(),
@@ -528,30 +518,9 @@ impl State {
 
     /// `insertChannels` for one channel: its category when new, its row and its provider record.
     fn add_channel(&mut self, url: &str, channel: &Pending, entry_key: Option<&str>) -> Result<(), M3uError> {
-        let had_extinf = channel.from_extinf;
-        // The record the app keeps: the line's attributes, the line, and the channel as parsed.
-        let mut original = Map::new();
-        if had_extinf {
-            original.insert("rawLine".into(), Value::String(channel.raw_line.clone()));
-            original.insert("attributes".into(), Value::Object(channel.attributes.clone()));
-        }
-        original.insert("name".into(), Value::String(channel.name.clone()));
-        original.insert("groupTitle".into(), Value::String(channel.group.clone()));
-        original.insert("tvgId".into(), text_value(channel.tvg_id.as_deref()));
-        original.insert("tvgName".into(), text_value(channel.tvg_name.as_deref()));
-        original.insert("logoUrl".into(), text_value(channel.logo.as_deref()));
-        original.insert("language".into(), text_value(channel.language.as_deref()));
-        original.insert("country".into(), text_value(channel.country.as_deref()));
-        original.insert("streamUrl".into(), Value::String(url.to_string()));
-        if let Some(key) = entry_key {
-            original.insert("entryKey".into(), Value::String(key.to_string()));
-        }
-        let mut record = channel.attributes.clone();
-        if had_extinf {
-            record.insert("rawLine".into(), Value::String(channel.raw_line.clone()));
-        }
-        record.insert("original".into(), Value::Object(original));
-        let record = js::stringify(&Value::Object(record));
+        // The record the app keeps: the kept fields of the line's attributes (`providerPayload`); the line and
+        // the channel as parsed (`rawLine`, `original`) were never read back.
+        let record = crate::xtream::provider_payload(&channel.attributes);
         if js::length(&record) > MAX_RECORD {
             return Err(M3uError::RecordTooLarge);
         }
@@ -670,8 +639,9 @@ mod tests {
             assert_eq!(channels[2][14], "Integer(3)");
             assert_eq!(cells(&staged.categories, 7).len(), 3);
             let payloads = cells(&staged.payloads, 4);
-            assert!(payloads[0][3].starts_with(r#"Text("{\"tvg-id\":\"tf1.fr\",\"tvg-name\":\"TF1\",\"tvg-country\":\"france\",\"group-title\":\"FR | Généraliste\",\"rawLine\":"#));
-            assert!(payloads[2][3].starts_with(r#"Text("{\"original\":{\"name\":\"Le Filmé.mp4\",\"groupTitle\":\"Sans catégorie\""#));
+            // Only the attributes something reads back; the line and the parsed channel are not kept.
+            assert_eq!(payloads[0][3], r#"Text("{\"tvg-country\":\"france\"}")"#);
+            assert_eq!(payloads[2][3], r#"Text("{}")"#);
         }
     }
 

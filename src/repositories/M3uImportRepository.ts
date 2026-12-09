@@ -94,7 +94,7 @@ async function insertChannels(
       logo_url, language, country, is_favorite, last_watched_at, provider_order
     )`, rows, (item) => item.row);
   await insertRows(database, providerPayloadHead, rows, ({ id, channel }) =>
-    [playlistId, 'channel', id, serializeProviderPayload({ ...channel.attributes, rawLine: channel.rawLine, original: channel })],
+    [playlistId, 'channel', id, serializeProviderPayload(channel.attributes ?? {})],
   providerPayloadConflict);
 }
 

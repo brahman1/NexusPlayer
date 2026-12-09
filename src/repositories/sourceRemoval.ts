@@ -2,6 +2,8 @@ import { getDatabase, openBatchWriter } from '../storage/database';
 import { backgroundTurn } from '../services/foregroundWork';
 import { perfMark } from '../services/perfMarkers';
 import { liveCatalogSnapshot } from '../storage/liveCatalogSnapshot';
+import { releaseFreePages } from '../storage/freePages';
+import { providerPayload, UNSTORED_EVIDENCE } from './storedRecords';
 
 type Writer = Awaited<ReturnType<typeof openBatchWriter>>;
 type Connection = Parameters<Parameters<Writer['transaction']>[0]>[0];
@@ -51,12 +53,15 @@ export function finishSourceRemovals(): Promise<void> {
         const sources = await database.getAllAsync<{ id: string }>("SELECT id FROM playlists WHERE sync_status = 'deleting'");
         const cleanup = await database.getFirstAsync("SELECT 1 FROM pending_cleanups WHERE task = 'orphan-identities'");
         const unindexed = await database.getFirstAsync(`SELECT 1 FROM pending_cleanups WHERE task LIKE '${INDEX_TASK}%'`);
-        if (!sources.length && !cleanup && !unindexed) continue;
+        const compaction = await database.getFirstAsync("SELECT 1 FROM pending_cleanups WHERE task = 'compact-records'");
+        if (!sources.length && !cleanup && !unindexed && !compaction) continue;
         const writer = await openBatchWriter();
         try {
           if (unindexed) await writer.transaction(async (connection) => { await restoreIndexes(connection); });
           for (const { id } of sources) await deleteSourceRows(writer, id);
           if (sources.length || cleanup) await deleteOrphanIdentities(writer);
+          if (compaction) await compactStoredRecords(writer);
+          if (sources.length || cleanup || compaction) await releaseFreePages((task) => writer.transaction(task), backgroundTurn);
         } finally {
           await writer.close();
         }
@@ -198,20 +203,23 @@ async function deleteOrphanIdentities(writer: Writer) {
 }
 
 /**
- * Words whose identity no longer exists, in index order: the words of one identity are spread over the
- * whole index, so deleting them identity by identity rewrote most of it at every commit (99 s instead
- * of 11 s on PC for 203k identities).
+ * Words whose document no longer has an identity, in index order: the words of one document are spread over
+ * the whole index, so deleting them document by document rewrote most of it at every commit (99 s instead of
+ * 11 s on PC for 203k identities). Documents of identities deleted otherwise go first.
  */
 async function deleteOrphanSearchTerms(writer: Writer, stats: Stats) {
-  let after: [string, string, string] = ['', '', ''];
+  await writer.transaction(async (connection) => {
+    await connection.runAsync('DELETE FROM search_documents WHERE NOT EXISTS (SELECT 1 FROM canonical_contents c WHERE c.id = search_documents.canonical_id)');
+  });
+  let after: [string, number] = ['', -1];
   let done = false;
   await inBatches(writer, stats, { first: 20_000, min: 5000, max: 500_000 }, async (connection, size) => {
     if (done) return 0;
-    const last = await connection.getFirstAsync<{ term: string; search_key: string; canonical_id: string }>(
-      'SELECT term, search_key, canonical_id FROM search_terms WHERE (term, search_key, canonical_id) > (?, ?, ?) ORDER BY term, search_key, canonical_id LIMIT 1 OFFSET ?', ...after, size - 1);
-    const upper: [string, string, string] | null = last ? [last.term, last.search_key, last.canonical_id] : null;
-    await connection.runAsync(`DELETE FROM search_terms WHERE (term, search_key, canonical_id) > (?, ?, ?)${upper ? ' AND (term, search_key, canonical_id) <= (?, ?, ?)' : ''}
-      AND NOT EXISTS (SELECT 1 FROM canonical_contents c WHERE c.id = search_terms.canonical_id)`, ...after, ...(upper ?? []));
+    const last = await connection.getFirstAsync<{ term: string; doc: number }>(
+      'SELECT term, doc FROM search_terms WHERE (term, doc) > (?, ?) ORDER BY term, doc LIMIT 1 OFFSET ?', ...after, size - 1);
+    const upper: [string, number] | null = last ? [last.term, last.doc] : null;
+    await connection.runAsync(`DELETE FROM search_terms WHERE (term, doc) > (?, ?)${upper ? ' AND (term, doc) <= (?, ?)' : ''}
+      AND NOT EXISTS (SELECT 1 FROM search_documents d WHERE d.doc = search_terms.doc)`, ...after, ...(upper ?? []));
     if (!upper) {
       done = true;
       return 0;
@@ -220,4 +228,56 @@ async function deleteOrphanSearchTerms(writer: Writer, stats: Stats) {
     // The size of the window read, so the batch size follows the device.
     return size;
   });
+}
+
+/** Provider records rewritten per statement (two parameters each). */
+const COMPACTED_PER_STATEMENT = 400;
+
+/**
+ * Trims what databases written before V38 keep and nothing reads: provider records down to
+ * `PROVIDER_PAYLOAD_FIELDS`, identities without `UNSTORED_EVIDENCE`. In rowid order, a batch per transaction.
+ * What classification and the screens read does not change: the payload trigger stays quiet
+ * (`storage_compaction`) and so do the presentation clocks (`aggregation_bulk`), set inside each transaction only.
+ */
+export async function compactStoredRecords(writer: Writer) {
+  const startedAt = Date.now();
+  const stats: Stats = { rows: 0, transactions: 0, longestMs: 0 };
+  let after = 0;
+  await inBatches(writer, stats, { first: 1000, min: 250, max: 8000 }, async (connection, size) => {
+    const rows = await connection.getAllAsync<{ rid: number; payload: string }>('SELECT rowid AS rid, payload FROM aggregation_payloads WHERE rowid > ? ORDER BY rowid LIMIT ?', after, size);
+    if (!rows.length) return 0;
+    after = rows.at(-1)!.rid;
+    const changed: [number, string][] = [];
+    for (const row of rows) {
+      let trimmed: string;
+      try { trimmed = JSON.stringify(providerPayload(JSON.parse(row.payload))); } catch { continue; }
+      if (trimmed !== row.payload) changed.push([row.rid, trimmed]);
+    }
+    if (changed.length) {
+      await connection.runAsync('UPDATE storage_compaction SET active = 1 WHERE id = 1');
+      for (let at = 0; at < changed.length; at += COMPACTED_PER_STATEMENT) {
+        const part = changed.slice(at, at + COMPACTED_PER_STATEMENT);
+        await connection.runAsync(`UPDATE aggregation_payloads SET payload = v.column2 FROM (VALUES ${part.map(() => '(?, ?)').join(',')}) AS v WHERE aggregation_payloads.rowid = v.column1`, ...part.flat());
+      }
+      await connection.runAsync('UPDATE storage_compaction SET active = 0 WHERE id = 1');
+    }
+    return rows.length;
+  });
+  const paths = UNSTORED_EVIDENCE.map((field) => `'$.metadata.${field}'`);
+  let identity = 0;
+  await inBatches(writer, stats, { first: 2000, min: 500, max: 16_000 }, async (connection, size) => {
+    const last = await connection.getFirstAsync<{ rid: number }>('SELECT rowid AS rid FROM canonical_contents WHERE rowid > ? ORDER BY rowid LIMIT 1 OFFSET ?', identity, size - 1);
+    const upper = last?.rid ?? null;
+    await connection.runAsync('UPDATE aggregation_bulk SET active = 1 WHERE id = 1');
+    await connection.runAsync(`UPDATE canonical_contents SET metadata_json = json_remove(metadata_json, ${paths.join(', ')})
+      WHERE rowid > ?${upper === null ? '' : ' AND rowid <= ?'} AND json_valid(metadata_json) AND (${paths.map((path) => `json_type(metadata_json, ${path}) IS NOT NULL`).join(' OR ')})`, identity, ...(upper === null ? [] : [upper]));
+    await connection.runAsync('UPDATE aggregation_bulk SET active = 0 WHERE id = 1');
+    if (upper === null) return 0;
+    identity = upper;
+    return size;
+  });
+  await writer.transaction(async (connection) => {
+    await connection.runAsync("DELETE FROM pending_cleanups WHERE task = 'compact-records'");
+  });
+  perfMark('compaction', startedAt, stats);
 }

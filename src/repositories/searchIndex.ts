@@ -4,9 +4,13 @@ type DB = Awaited<ReturnType<typeof getDatabase>>;
 
 /**
  * Word index of the aggregated catalog: every word of an identity's title and of the names its
- * sources carry, without accents or case. A search reads the identities whose words start with
- * each typed word from the (term, search_key, canonical_id) key instead of reading every source's JSON.
- * A plain table (no FTS module): the same rows work in node:sqlite tools and in other stores.
+ * sources carry, without accents or case. A search reads the documents whose words start with each
+ * typed word from the (term, doc) key, then the identities of their intersection.
+ * An inverted index without positions, like FTS5 with `detail=none`: a word holds the number of its
+ * document (`search_documents.doc`), not the identity's id and title key (110 bytes a word for 1.2 million
+ * words on a real catalog, 134 MB). A plain table rather than the FTS5 module: node:sqlite (Node 22), which
+ * the tests, the import bench and the parity scripts run on, is built without FTS5, and a prefix is a range
+ * of the key at any length (FTS5 would need a prefix index per length).
  */
 const MAX_TERMS = 64;
 const MAX_LENGTH = 40;
@@ -14,7 +18,9 @@ const CHUNK = 400;
 
 /** Words of a text as the index stores them (same folding as aggregation keys). */
 export function searchWords(text: string) {
-  return text.normalize('NFKD').replace(/[\u0300-\u036f\u064B-\u065F\u0670]/g, '').replace(/[أإآ]/g, 'ا').toLowerCase()
+  // Also folded: the Arabic tatweel (`ـ`, a stretching stroke), alef wasla and the Turkish dotless `ı`
+  // (`İ` already loses its dot with the other marks). Same rules in `core/src/search.rs`.
+  return text.normalize('NFKD').replace(/[\u0300-\u036f\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').toLowerCase().replace(/ı/g, 'i')
     .split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(word => word.slice(0, MAX_LENGTH));
 }
 
@@ -117,10 +123,9 @@ function identityRows(db: DB, ids: readonly string[]) {
 }
 
 /**
- * Brings the words of these identities in line with their current title, sources and categories. Each
- * word carries the identity's title key, so matches can be put in title order from the index alone.
- * `search_documents` keeps each identity's current words: only rows that changed are written, and a
- * reindex that keeps names and titles unchanged writes nothing.
+ * Brings the words of these identities in line with their current title, sources and categories.
+ * `search_documents` keeps each identity's number and current words: only words that changed are written,
+ * and a reindex that keeps names and titles unchanged writes nothing.
  */
 export async function refreshSearchTerms(db: DB, ids: Iterable<string>) {
   const list = [...ids];
@@ -131,38 +136,44 @@ export async function refreshSearchTerms(db: DB, ids: Iterable<string>) {
   if (await searchIndexReady(db)) await writeSearchTerms(db, list);
 }
 
+type StoredDocument = { doc: number; canonical_id: string; search_key: string; terms: string };
 async function writeSearchTerms(db: DB, ids: Iterable<string>) {
   const all = [...new Set(ids)];
   for (let i = 0; i < all.length; i += CHUNK) {
     const chunk = all.slice(i, i + CHUNK), marks = chunk.map(() => '?').join(',');
     const rows = await identityRows(db, chunk);
-    const stored = new Map((await db.getAllAsync<{ canonical_id: string; search_key: string; terms: string }>(`SELECT canonical_id,search_key,terms FROM search_documents WHERE canonical_id IN(${marks})`, ...chunk))
+    const stored = new Map((await db.getAllAsync<StoredDocument>(`SELECT doc,canonical_id,search_key,terms FROM search_documents WHERE canonical_id IN(${marks})`, ...chunk))
       .map(row => [row.canonical_id, row]));
-    const removed: [string, string, string][] = [], added: [string, string, string][] = [], documents: [string, string, string][] = [], gone: string[] = [];
+    const removed: [string, number][] = [], added: [string, number][] = [], updated: [number, string, string, string][] = [];
+    const created: [string, string, string][] = [], newTerms = new Map<string, string[]>(), gone: number[] = [];
     for (const row of rows) {
       const before = stored.get(row.id), terms = identityTerms(row.title, row.sources, row.categories);
       stored.delete(row.id);
       const joined = terms.join(' ');
-      if (before?.search_key === row.search_key && before.terms === joined) continue;
-      const kept = before?.search_key === row.search_key ? new Set(words(before.terms)) : new Set<string>();
-      const wanted = new Set(terms);
-      if (before) for (const term of words(before.terms)) if (!kept.has(term) || !wanted.has(term)) removed.push([term, before.search_key, row.id]);
-      for (const term of terms) if (!kept.has(term)) added.push([term, row.search_key, row.id]);
-      documents.push([row.id, row.search_key, joined]);
+      if (!before) { created.push([row.id, row.search_key, joined]); newTerms.set(row.id, terms); continue; }
+      if (before.search_key === row.search_key && before.terms === joined) continue;
+      // The title key is not part of a word: a renamed identity only writes the words that changed.
+      const kept = new Set(words(before.terms)), wanted = new Set(terms);
+      for (const term of kept) if (!wanted.has(term)) removed.push([term, before.doc]);
+      for (const term of wanted) if (!kept.has(term)) added.push([term, before.doc]);
+      updated.push([before.doc, row.id, row.search_key, joined]);
     }
     // Left in `stored`: identities that no longer exist.
     for (const before of stored.values()) {
-      for (const term of words(before.terms)) removed.push([term, before.search_key, before.canonical_id]);
-      gone.push(before.canonical_id);
+      for (const term of words(before.terms)) removed.push([term, before.doc]);
+      gone.push(before.doc);
     }
-    await writeRows(db, 'DELETE FROM search_terms WHERE (term,search_key,canonical_id) IN(VALUES', ')', removed);
-    await writeRows(db, 'INSERT OR IGNORE INTO search_terms(term,search_key,canonical_id) VALUES', '', added);
-    await writeRows(db, 'INSERT OR REPLACE INTO search_documents(canonical_id,search_key,terms) VALUES', '', documents);
-    if (gone.length) await db.runAsync(`DELETE FROM search_documents WHERE canonical_id IN(${gone.map(() => '?').join(',')})`, ...gone);
+    await writeRows(db, 'DELETE FROM search_terms WHERE (term,doc) IN(VALUES', ')', removed);
+    if (gone.length) await db.runAsync(`DELETE FROM search_documents WHERE doc IN(${gone.map(() => '?').join(',')})`, ...gone);
+    await writeRows(db, 'INSERT OR REPLACE INTO search_documents(doc,canonical_id,search_key,terms) VALUES', '', updated);
+    if (created.length) {
+      await writeRows(db, 'INSERT INTO search_documents(canonical_id,search_key,terms) VALUES', '', created);
+      const numbers = await db.getAllAsync<{ doc: number; canonical_id: string }>(`SELECT doc,canonical_id FROM search_documents WHERE canonical_id IN(${created.map(() => '?').join(',')})`, ...created.map(row => row[0]));
+      for (const { doc, canonical_id } of numbers) for (const term of newTerms.get(canonical_id) ?? []) added.push([term, doc]);
+    }
+    await writeRows(db, 'INSERT OR IGNORE INTO search_terms(term,doc) VALUES', '', added);
   }
 }
-
-
 
 /** Words of guide programme titles: titles repeat across days and channels, so they are indexed once. */
 export async function indexProgrammeTitles(db: DB, titles: Iterable<string>) {
@@ -296,7 +307,6 @@ export async function markSearchIndexStale(db: DB, readable: boolean) {
 }
 
 const STAGED_TERMS = 'search_terms_staged';
-const STAGED_DOCUMENTS = 'search_documents_staged';
 const NEXT_TERMS = 'search_terms_next';
 const NEXT_DOCUMENTS = 'search_documents_next';
 /** Identities whose words are staged per transaction. */
@@ -325,8 +335,8 @@ export type SearchIndexBuild = { identities: number; stagingMs: number; idsMs: n
  * staged in arrival order, appended to their sort bucket, then written in index order a group of buckets
  * at a time: updating the index batch by batch dirtied most of its pages at every commit (64 s for
  * 125,000 identities on a PC, against 13 s), and sorting the whole catalog at once held every word in
- * memory (190 MB). A staged word carries its identity's number, not its id and title key (130 characters
- * on average, written and read back for 1.2 million words). Returns null when the index needs no rebuild.
+ * memory (190 MB). Words carry their document's number, not its id and title key. Returns null when the
+ * index needs no rebuild.
  */
 export async function buildSearchIndex(db: DB, transaction: Transaction, pause: () => Promise<void>): Promise<SearchIndexBuild | null> {
   const state = await db.getFirstAsync<{ ready: number; rebuild: number }>('SELECT ready,rebuild FROM search_index_state WHERE id=1');
@@ -349,7 +359,7 @@ export async function buildSearchIndex(db: DB, transaction: Transaction, pause: 
         await tx.execAsync(`DROP TABLE IF EXISTS search_terms_old; DROP TABLE IF EXISTS search_documents_old;
           ALTER TABLE search_terms RENAME TO search_terms_old; ALTER TABLE ${NEXT_TERMS} RENAME TO search_terms;
           ALTER TABLE search_documents RENAME TO search_documents_old; ALTER TABLE ${NEXT_DOCUMENTS} RENAME TO search_documents;
-          DROP TABLE IF EXISTS ${STAGED_TERMS}; DROP TABLE IF EXISTS ${STAGED_DOCUMENTS};`);
+          DROP TABLE IF EXISTS ${STAGED_TERMS};`);
         await writeSearchTerms(tx, replayed);
         await tx.runAsync("UPDATE search_index_state SET ready=1,rebuild=0,cursor='' WHERE id=1");
         replaced = true;
@@ -371,15 +381,16 @@ export async function buildSearchIndex(db: DB, transaction: Transaction, pause: 
   } finally { rebuilding = false; }
 }
 
+/** Tables of a rebuild, created beside the index searches read. */
+const NEXT_TABLES = `CREATE TABLE ${NEXT_DOCUMENTS}(doc INTEGER PRIMARY KEY, canonical_id TEXT NOT NULL UNIQUE, search_key TEXT NOT NULL, terms TEXT NOT NULL);
+    CREATE TABLE ${STAGED_TERMS}(bucket TEXT NOT NULL, doc INTEGER NOT NULL, term TEXT NOT NULL, PRIMARY KEY(bucket, doc, term)) WITHOUT ROWID;
+    CREATE TABLE ${NEXT_TERMS}(term TEXT NOT NULL, doc INTEGER NOT NULL, PRIMARY KEY(term, doc)) WITHOUT ROWID;`;
+
 /** One rebuild attempt into the `_next` tables; null when a pass left the index stale meanwhile (`stale`). */
 async function stageAndWriteIndex(db: DB, transaction: Transaction, pause: () => Promise<void>, stale: () => boolean, build: SearchIndexBuild) {
   let at = Date.now();
-  await transaction(tx => tx.execAsync(`DROP TABLE IF EXISTS ${STAGED_TERMS}; DROP TABLE IF EXISTS ${STAGED_DOCUMENTS}; DROP TABLE IF EXISTS ${NEXT_TERMS}; DROP TABLE IF EXISTS ${NEXT_DOCUMENTS};
-    CREATE TABLE ${STAGED_DOCUMENTS}(n INTEGER PRIMARY KEY, canonical_id TEXT NOT NULL, search_key TEXT NOT NULL);
-    CREATE TABLE ${STAGED_TERMS}(bucket TEXT NOT NULL, n INTEGER NOT NULL, term TEXT NOT NULL, PRIMARY KEY(bucket, n, term)) WITHOUT ROWID;
-    CREATE TABLE ${NEXT_TERMS}(term TEXT NOT NULL, search_key TEXT NOT NULL, canonical_id TEXT NOT NULL, PRIMARY KEY(term, search_key, canonical_id)) WITHOUT ROWID;
-    CREATE TABLE ${NEXT_DOCUMENTS}(canonical_id TEXT PRIMARY KEY, search_key TEXT NOT NULL, terms TEXT NOT NULL) WITHOUT ROWID;`));
-  let indexed = 0, numbered = 0, after = '';
+  await transaction(tx => tx.execAsync(`DROP TABLE IF EXISTS ${STAGED_TERMS}; DROP TABLE IF EXISTS ${NEXT_TERMS}; DROP TABLE IF EXISTS ${NEXT_DOCUMENTS}; ${NEXT_TABLES}`));
+  let indexed = 0, staged = 0, after = '';
   for (;;) {
     if (stale()) return null;
     let ids: string[] = [], stagedCount = 0;
@@ -394,11 +405,11 @@ async function stageAndWriteIndex(db: DB, transaction: Transaction, pause: () =>
       if (tx.stageSearchDocuments) {
         // Android: the core reads the identities and writes their words (`core/src/search.rs`), the same
         // words as below (`npm run verify:search-index`), without each identity crossing to JavaScript.
-        const staged = JSON.parse(await tx.stageSearchDocuments(after, STAGE_BATCH)) as { count: number; last: string; idsMs: number; readMs: number; termsMs: number; insertMs: number };
-        build.idsMs += staged.idsMs; build.readMs += staged.readMs; build.termsMs += staged.termsMs; build.insertMs += staged.insertMs;
-        if (!staged.count) return;
-        stagedCount = staged.count;
-        last = staged.last;
+        const result = JSON.parse(await tx.stageSearchDocuments(after, STAGE_BATCH)) as { count: number; last: string; idsMs: number; readMs: number; termsMs: number; insertMs: number };
+        build.idsMs += result.idsMs; build.readMs += result.readMs; build.termsMs += result.termsMs; build.insertMs += result.insertMs;
+        if (!result.count) return;
+        stagedCount = result.count;
+        last = result.last;
       } else {
         ids = (await tx.getAllAsync<{ id: string }>('SELECT id FROM canonical_contents WHERE id>? ORDER BY id LIMIT ?', after, STAGE_BATCH)).map(row => row.id);
         build.idsMs += Date.now() - listed;
@@ -418,18 +429,16 @@ async function stageAndWriteIndex(db: DB, transaction: Transaction, pause: () =>
         await writeRows(tx, `INSERT INTO ${NEXT_DOCUMENTS}(canonical_id,search_key,terms) VALUES`, '', documents);
         build.insertMs += Date.now() - step;
       }
-      // The identities of this batch are numbered in key order, then SQLite splits their words itself:
-      // no word crosses from JavaScript, and a staged word keeps a number instead of the id and title key.
-      // Words never hold a space (`searchWords`, `facetTerm`), as the identity-by-identity diff relies on.
+      // Each document got its number on insert; SQLite splits the words of this batch's documents itself:
+      // no word crosses from JavaScript. Words never hold a space (`searchWords`, `facetTerm`), as the
+      // identity-by-identity diff relies on.
       const step = Date.now();
-      const staged = await tx.runAsync(`INSERT INTO ${STAGED_DOCUMENTS}(n,canonical_id,search_key)
-        SELECT ?+row_number() OVER (ORDER BY canonical_id),canonical_id,search_key FROM ${NEXT_DOCUMENTS} WHERE canonical_id>? AND canonical_id<=?`, numbered, after, last);
-      await tx.runAsync(`INSERT OR IGNORE INTO ${STAGED_TERMS}(bucket,n,term)
-        WITH RECURSIVE split(n,rest,term) AS (
-          SELECT d.n,x.terms||' ',NULL FROM ${STAGED_DOCUMENTS} d CROSS JOIN ${NEXT_DOCUMENTS} x ON x.canonical_id=d.canonical_id WHERE d.n>?
-          UNION ALL SELECT n,substr(rest,instr(rest,' ')+1),substr(rest,1,instr(rest,' ')-1) FROM split WHERE rest<>'')
-        SELECT ${SORT_BUCKET},n,term FROM split WHERE term<>''`, numbered);
-      numbered += staged.changes;
+      await tx.runAsync(`INSERT OR IGNORE INTO ${STAGED_TERMS}(bucket,doc,term)
+        WITH RECURSIVE split(doc,rest,term) AS (
+          SELECT doc,terms||' ',NULL FROM ${NEXT_DOCUMENTS} WHERE doc>?
+          UNION ALL SELECT doc,substr(rest,instr(rest,' ')+1),substr(rest,1,instr(rest,' ')-1) FROM split WHERE rest<>'')
+        SELECT ${SORT_BUCKET},doc,term FROM split WHERE term<>''`, staged);
+      staged = (await tx.getFirstAsync<{ doc: number | null }>(`SELECT MAX(doc) AS doc FROM ${NEXT_DOCUMENTS}`))?.doc ?? staged;
       build.splitMs += Date.now() - step;
       after = last;
       done = Date.now();
@@ -453,9 +462,9 @@ async function stageAndWriteIndex(db: DB, transaction: Transaction, pause: () =>
     const first = buckets[next]!.bucket;
     let words = 0, last = first;
     while (next < buckets.length && (words === 0 || words + buckets[next]!.words <= SORT_GROUP)) { words += buckets[next]!.words; last = buckets[next]!.bucket; next++; }
-    await transaction(tx => tx.runAsync(`INSERT OR IGNORE INTO ${NEXT_TERMS}(term,search_key,canonical_id)
-      SELECT s.term,d.search_key,d.canonical_id FROM ${STAGED_TERMS} s CROSS JOIN ${STAGED_DOCUMENTS} d ON d.n=s.n WHERE s.bucket>=? AND s.bucket<=?
-        AND EXISTS(SELECT 1 FROM canonical_contents c WHERE c.id=d.canonical_id) ORDER BY s.term,d.search_key,d.canonical_id`, first, last).then(() => undefined));
+    await transaction(tx => tx.runAsync(`INSERT OR IGNORE INTO ${NEXT_TERMS}(term,doc)
+      SELECT s.term,s.doc FROM ${STAGED_TERMS} s WHERE s.bucket>=? AND s.bucket<=?
+        AND EXISTS(SELECT 1 FROM ${NEXT_DOCUMENTS} d CROSS JOIN canonical_contents c ON c.id=d.canonical_id WHERE d.doc=s.doc) ORDER BY s.term,s.doc`, first, last).then(() => undefined));
     await pause();
   }
   await transaction(tx => tx.runAsync(`DELETE FROM ${NEXT_DOCUMENTS} WHERE NOT EXISTS(SELECT 1 FROM canonical_contents c WHERE c.id=${NEXT_DOCUMENTS}.canonical_id)`).then(() => undefined));

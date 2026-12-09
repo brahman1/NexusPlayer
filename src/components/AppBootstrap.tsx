@@ -22,6 +22,7 @@ import { syncXtreamGuides } from '../services/xtreamGuide';
 import { onGuideNetwork } from '../services/guideNetwork';
 import { watchBackgroundWork } from '../services/backgroundWork';
 import { checkXtreamSubscriptions } from '../services/xtreamImportService';
+import { resumeInterruptedXtreamImports } from '../services/xtreamImportResume';
 import { vodEnrichment } from '../services/vodEnrichment';
 import { checkNativeCore } from '../services/nativeCore';
 
@@ -68,7 +69,9 @@ export function AppBootstrap({ children }: PropsWithChildren) {
     // The end date and screens of each subscription, read again twice a day at most.
     void checkXtreamSubscriptions().catch(() => undefined);
     // Preserve identities/state before an automatic refresh can remove old source rows.
-    void aggregationRepository.ensure().then(() => {
+    void aggregationRepository.ensure().then(async () => {
+      // A first import the app was closed during goes on from its last saved section.
+      await resumeInterruptedXtreamImports().catch(() => undefined);
       // Upgrades from a build without it: the live catalog's channel index is built once, in the background.
       void buildChannelIdentityIndex().catch(() => undefined);
       return runAutomaticSourceSync();

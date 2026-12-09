@@ -1,5 +1,5 @@
 import { buildProgrammeIndex, buildSearchIndex, facetTerm, indexProgrammeTitles, indexTerms, markProgrammeIndexStale, markSearchIndexStale, pruneProgrammeTitles, refreshSearchTerms, searchIndexReady, searchProgrammes, searchWords, termRanges } from '../repositories/searchIndex';
-import { migrationV21, migrationV22, migrationV23, migrationV36 } from '../storage/migrations';
+import { migrationV21, migrationV22, migrationV23, migrationV36, searchTablesV38 } from '../storage/migrations';
 
 type Sqlite = { exec(sql: string): void; prepare(sql: string): { all(...params: unknown[]): unknown[]; get(...params: unknown[]): unknown; run(...params: unknown[]): unknown } };
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -24,6 +24,7 @@ function database() {
   db.exec(migrationV22);
   db.exec(migrationV23);
   db.exec(migrationV36);
+  db.exec(searchTablesV38);
   const store = {
     getAllAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).all(...params),
     getFirstAsync: async (sql: string, ...params: unknown[]) => db.prepare(sql).get(...params) ?? null,
@@ -32,12 +33,19 @@ function database() {
   };
   return { db, store: store as unknown as Parameters<typeof refreshSearchTerms>[0] };
 }
-const words = (db: Sqlite, id: string) => (db.prepare('SELECT term FROM search_terms WHERE canonical_id=? ORDER BY term').all(id) as { term: string }[]).map(row => row.term);
+// Words are kept against an identity's number (`search_documents.doc`): these read them back by identity.
+const words = (db: Sqlite, id: string) => (db.prepare('SELECT t.term FROM search_terms t JOIN search_documents d ON d.doc=t.doc WHERE d.canonical_id=? ORDER BY t.term').all(id) as { term: string }[]).map(row => row.term);
 const matching = (db: Sqlite, query: string) => {
   const ranges = termRanges(query);
-  return (db.prepare(ranges.map(range => `SELECT canonical_id FROM search_terms WHERE ${range.sql}`).join(' INTERSECT ') + ' ORDER BY 1')
+  if (!ranges.length) return [];
+  return (db.prepare(`SELECT canonical_id FROM search_documents WHERE doc IN(${ranges.map(range => `SELECT doc FROM search_terms WHERE ${range.sql}`).join(' INTERSECT ')}) ORDER BY 1`)
     .all(...ranges.flatMap(range => range.params)) as { canonical_id: string }[]).map(row => row.canonical_id);
 };
+const searchKey = (db: Sqlite, id: string) => db.prepare('SELECT search_key FROM search_documents WHERE canonical_id=?').all(id);
+/** The index as identities and words: numbers may differ between an index updated and one rebuilt. */
+const rows = (db: Sqlite, table: 'search_terms' | 'search_documents') => db.prepare(table === 'search_terms'
+  ? 'SELECT d.canonical_id, t.term FROM search_terms t JOIN search_documents d ON d.doc=t.doc ORDER BY 1,2'
+  : 'SELECT canonical_id, search_key, terms FROM search_documents ORDER BY 1').all();
 
 describe('catalog word index', () => {
   it('folds accents, case and Arabic hamza forms, splitting on punctuation', () => {
@@ -75,7 +83,7 @@ describe('catalog word index', () => {
     // A renamed identity moves in title order: every word follows its new title key.
     db.exec(`UPDATE canonical_contents SET title='Heist Story', search_key='heist story' WHERE id='c2';`);
     await refreshSearchTerms(store, ['c2']);
-    expect(db.prepare("SELECT DISTINCT search_key FROM search_terms WHERE canonical_id='c2'").all()).toEqual([{ search_key: 'heist story' }]);
+    expect(searchKey(db, 'c2')).toEqual([{ search_key: 'heist story' }]);
     expect(words(db, 'c2')).toEqual(['en', 'heist', 'money', 'phenomenon', 'story', 'the']);
   });
 
@@ -112,7 +120,7 @@ describe('catalog word index', () => {
     for (const { db } of [updated, rebuilt]) { db.exec(catalog); db.exec(many); }
     await refreshSearchTerms(updated.store, ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']);
     // Words of a former catalog go: the rebuild starts from nothing.
-    rebuilt.db.exec("INSERT INTO search_terms VALUES('stale','x','gone'); INSERT INTO search_documents VALUES('gone','x','stale')");
+    rebuilt.db.exec("INSERT INTO search_terms VALUES('stale',99); INSERT INTO search_documents VALUES(99,'gone','x','stale')");
     await markSearchIndexStale(rebuilt.store, false);
     let staged: unknown[] = [];
     expect(await buildSearchIndex(rebuilt.store, task => task(rebuilt.store), async () => {
@@ -120,9 +128,8 @@ describe('catalog word index', () => {
       if (!staged.length) staged = [rebuilt.db.prepare("SELECT name FROM pragma_table_info('search_terms_staged') ORDER BY cid").all().map(row => (row as { name: string }).name),
         rebuilt.db.prepare("SELECT term,bucket FROM search_terms_staged WHERE term IN('elite','الحب','名探偵コナン','ω','~language:es','24') ORDER BY term").all()];
     })).toMatchObject({ identities: 6, attempts: 1 });
-    expect(staged).toEqual([['bucket', 'n', 'term'], [{ term: '24', bucket: '2' }, { term: 'elite', bucket: 'e' }, { term: '~language:es', bucket: '~language:es' },
+    expect(staged).toEqual([['bucket', 'doc', 'term'], [{ term: '24', bucket: '2' }, { term: 'elite', bucket: 'e' }, { term: '~language:es', bucket: '~language:es' },
       { term: 'ω', bucket: 'ω' }, { term: 'الحب', bucket: 'ال' }, { term: '名探偵コナン', bucket: '名探' }]]);
-    const rows = (db: Sqlite, table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY 1,2,3`).all();
     expect(rows(rebuilt.db, 'search_terms')).toEqual(rows(updated.db, 'search_terms'));
     expect(rows(rebuilt.db, 'search_documents')).toEqual(rows(updated.db, 'search_documents'));
     const kept = (rebuilt.db.prepare("SELECT terms FROM search_documents WHERE canonical_id='c6'").get() as { terms: string }).terms.split(' ');
@@ -147,7 +154,6 @@ describe('catalog word index', () => {
     let pauses = 0;
     expect(await buildSearchIndex(rebuilt.store, task => task(rebuilt.store), async () => { pauses++; })).toMatchObject({ identities: 8500, attempts: 1 });
     expect(pauses).toBeGreaterThanOrEqual(3);
-    const rows = (db: Sqlite, table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY 1,2,3`).all();
     expect(rows(rebuilt.db, 'search_terms')).toEqual(rows(updated.db, 'search_terms'));
     expect(rows(rebuilt.db, 'search_documents')).toEqual(rows(updated.db, 'search_documents'));
   });
@@ -171,7 +177,6 @@ describe('catalog word index', () => {
     await markSearchIndexStale(rebuilt.store, false);
     expect(await buildSearchIndex(core, task => task(core), async () => {})).toMatchObject({ identities: 8500, termsMs: 12 });
     expect(calls).toEqual(['', 't03999', 't07999', 't08499']);
-    const rows = (db: Sqlite, table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY 1,2,3`).all();
     expect(rows(rebuilt.db, 'search_terms')).toEqual(rows(updated.db, 'search_terms'));
     expect(rows(rebuilt.db, 'search_documents')).toEqual(rows(updated.db, 'search_documents'));
   });
@@ -196,7 +201,7 @@ describe('catalog word index', () => {
     });
     expect(build).toMatchObject({ attempts: 1, replayed: 1 });
     expect(words(db, 'c1')).toEqual(['2', 'casa', 'de', 'heist', 'la', 'money', 'papel']);
-    expect(db.prepare("SELECT DISTINCT search_key FROM search_terms WHERE canonical_id='c1'").all()).toEqual([{ search_key: 'money heist 2' }]);
+    expect(searchKey(db, 'c1')).toEqual([{ search_key: 'money heist 2' }]);
     expect(await searchIndexReady(store)).toBe(true);
   });
 

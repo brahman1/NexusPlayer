@@ -8,6 +8,7 @@ import { translate } from '../i18n';
 import type { XtreamCredentials } from '../types/domain';
 import { catalogOrganizing } from './catalogOrganizing';
 import { guideNetworkAllowed } from './guideNetwork';
+import { GUIDE_KEPT_AHEAD_MS, GUIDE_KEPT_PAST_MS } from './guideWindow';
 import { backgroundTurn } from './foregroundWork';
 import { createCoreGuideReader } from './guideReader';
 import { notifyGuideUpdated, setGuideLoading } from './guideUpdates';
@@ -18,8 +19,9 @@ import { normalizeXtreamServer } from './xtreamClient';
 
 // What the Live screen, the player and the guide show: the evening already started and the next two
 // days. A provider guide often lists a week for every channel it has: most of it is never looked at.
-const GUIDE_PAST_MS = 3 * 60 * 60 * 1000;
-const GUIDE_AHEAD_MS = 48 * 60 * 60 * 1000;
+// Both stay inside the window any guide is kept in (`guideWindow.ts`).
+const GUIDE_PAST_MS = Math.min(3 * 60 * 60 * 1000, GUIDE_KEPT_PAST_MS);
+const GUIDE_AHEAD_MS = Math.min(48 * 60 * 60 * 1000, GUIDE_KEPT_AHEAD_MS);
 const GUIDE_TTL_MS = 6 * 60 * 60 * 1000;
 const RETRY_MS = 60 * 60 * 1000;
 const MAX_GUIDE_BYTES = 1024 * 1024 * 1024;

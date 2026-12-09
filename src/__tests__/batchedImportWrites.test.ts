@@ -39,7 +39,8 @@ describe('batched import writes', () => {
     expect(rows[0]).toEqual({ name: 'FR| Chaîne 0', provider_order: 1, grp: 'Info', position: 0 });
     expect(rows[1]).toEqual({ name: 'FR| Chaîne 1', provider_order: 2, grp: 'Sport', position: 1 });
     expect((db.prepare("SELECT COUNT(*) AS n FROM aggregation_payloads WHERE kind='channel'").get() as { n: number }).n).toBe(600);
-    expect(JSON.parse((db.prepare("SELECT payload FROM aggregation_payloads LIMIT 1").get() as { payload: string }).payload).rawLine).toMatch(/^#EXTINF/);
+    // Only the attributes classification reads are kept: not the M3U line itself, nor the parsed copy.
+    expect((db.prepare("SELECT payload FROM aggregation_payloads LIMIT 1").get() as { payload: string }).payload).toBe('{}');
     // Before: two or three native calls per channel (1,800 here).
     expect(calls).toBeLessThan(20);
   });

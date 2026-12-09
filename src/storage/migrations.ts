@@ -1,4 +1,4 @@
-export const DATABASE_VERSION = 37;
+export const DATABASE_VERSION = 38;
 // V19: viewing history kept after a title is finished (Continue watching forgets it), keyed by the
 // stable catalog ids like watch_progress so reindexing never loses it. Local suggestions learn from it.
 export const migrationV19 = `
@@ -618,4 +618,43 @@ export const migrationV37 = `
   CREATE TRIGGER canonical_assignment_removed AFTER DELETE ON canonical_assignments WHEN ${BULK_OFF} BEGIN UPDATE aggregation_presentation_clock SET value=value+1; END;
   CREATE TRIGGER live_assignment_added AFTER INSERT ON canonical_assignments WHEN ${BULK_OFF} AND ${CHANNEL_OF('NEW.canonical_id')} ${BUMP_LIVE}
   CREATE TRIGGER live_assignment_removed AFTER DELETE ON canonical_assignments WHEN ${BULK_OFF} AND ${CHANNEL_OF('OLD.canonical_id')} ${BUMP_LIVE}
+`;
+
+// V38: a lighter database (step 2 of the 2027 roadmap, `docs/RUST_CORE.md`).
+// - A search word keeps the number of its document (`search_documents.doc`) instead of the identity's id and title
+//   key: 110 bytes a word before, for 1.2 million words on a real catalog. The former tables are renamed and dropped
+//   by the rebuild that follows (`buildSearchIndex`); searches read the former scan until then.
+// - Provider records and identities written before still hold fields nothing reads (`PROVIDER_PAYLOAD_FIELDS`,
+//   `UNSTORED_EVIDENCE`): they are trimmed in the background (`compactStoredRecords`), not here, since rewriting
+//   200,000 rows would hold the start screen. While it writes, `storage_compaction.active` keeps the payload trigger
+//   from starting a classification pass: what classification reads does not change.
+// - The sections a first import committed (`import_checkpoints`): an import killed after Live goes on from there.
+// - Indexes a longer one starts with are dropped ((category_id) is the start of (category_id, sort_name, id)); the
+//   favorite indexes, one entry per title, become partial ones built in the background (`catalogIndexes.ts`).
+/** V38's word index: a number per identity, and each word kept once per number (tests build it alone). */
+export const searchTablesV38 = `
+  DROP TABLE IF EXISTS search_terms_staged; DROP TABLE IF EXISTS search_documents_staged;
+  DROP TABLE IF EXISTS search_terms_next; DROP TABLE IF EXISTS search_documents_next;
+  DROP TABLE IF EXISTS search_terms_old; DROP TABLE IF EXISTS search_documents_old;
+  ALTER TABLE search_terms RENAME TO search_terms_old;
+  ALTER TABLE search_documents RENAME TO search_documents_old;
+  CREATE TABLE search_documents (doc INTEGER PRIMARY KEY, canonical_id TEXT NOT NULL UNIQUE, search_key TEXT NOT NULL, terms TEXT NOT NULL);
+  CREATE TABLE search_terms (term TEXT NOT NULL, doc INTEGER NOT NULL, PRIMARY KEY(term, doc)) WITHOUT ROWID;
+  UPDATE search_index_state SET ready = NOT EXISTS(SELECT 1 FROM canonical_contents), rebuild = EXISTS(SELECT 1 FROM canonical_contents), cursor = '';
+`;
+export const migrationV38 = `${searchTablesV38}
+  CREATE TABLE IF NOT EXISTS storage_compaction (id INTEGER PRIMARY KEY CHECK(id = 1), active INTEGER NOT NULL DEFAULT 0);
+  INSERT OR IGNORE INTO storage_compaction(id, active) VALUES (1, 0);
+  DROP TRIGGER IF EXISTS aggregation_payload_update;
+  CREATE TRIGGER aggregation_payload_update AFTER UPDATE ON aggregation_payloads WHEN OLD.payload IS NOT NEW.payload AND (SELECT active FROM storage_compaction WHERE id = 1) = 0
+  BEGIN UPDATE aggregation_clock SET value=value+1; END;
+  INSERT OR IGNORE INTO pending_cleanups(task) SELECT 'compact-records' WHERE EXISTS(SELECT 1 FROM aggregation_payloads) OR EXISTS(SELECT 1 FROM canonical_contents);
+  CREATE TABLE IF NOT EXISTS import_checkpoints (
+    playlist_id TEXT PRIMARY KEY NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    sections TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL
+  );
+  DROP INDEX IF EXISTS idx_movies_category;
+  DROP INDEX IF EXISTS idx_series_category;
+  DROP INDEX IF EXISTS idx_movies_favorite_sort;
+  DROP INDEX IF EXISTS idx_series_favorite_sort;
 `;

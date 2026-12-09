@@ -50,7 +50,7 @@ export async function downloadXtreamSection(playlistId: string, endpoint: string
     return {
       count,
       save: async (source) => {
-        try { return await storeXtreamSectionFromCore(playlistId, read, source && { ...source, channels: count }); }
+        try { return await storeXtreamSectionFromCore(playlistId, section, read, source && { ...source, channels: count }); }
         finally { read.uniffiDestroy(); }
       },
     };
