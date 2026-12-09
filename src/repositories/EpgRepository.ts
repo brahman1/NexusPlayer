@@ -6,6 +6,7 @@ import type { HttpValidators } from '../services/httpValidators';
 import type { ParsedXmltvProgramme } from '../services/xmltvParser';
 import { channelDisplayName } from '../services/channelPresentation';
 import { indexProgrammeTitles, pruneProgrammeTitles } from './searchIndex';
+import { guideKeptWindow } from '../services/guideWindow';
 
 type EpgRow = { id: string; playlist_id: string; channel_tvg_id: string; title: string; description: string | null; starts_at: string; ends_at: string };
 export type GuideProgramme = EpgProgramme & { channelId: string; channelName: string; logoUrl: string | null };
@@ -16,8 +17,8 @@ function map(row: EpgRow): EpgProgramme {
 export async function replaceEpg(playlistId: string, endpoint: string, programmes: ParsedXmltvProgramme[], validators: HttpValidators) {
   const database = await getDatabase();
   const now = new Date();
-  const cutoff = new Date(now.getTime() - 6 * 60 * 60 * 1000).toISOString();
-  const ceiling = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000).toISOString();
+  // Only what the screens and replay read: a day ago to a week ahead (`guideWindow.ts`).
+  const { from: cutoff, until: ceiling } = guideKeptWindow(now.getTime());
   await database.withExclusiveTransactionAsync(async (database) => {
     await database.runAsync('DELETE FROM epg_programmes WHERE playlist_id = ?', playlistId);
     const kept = programmes.filter((programme) => programme.endsAt >= cutoff && programme.startsAt <= ceiling);
