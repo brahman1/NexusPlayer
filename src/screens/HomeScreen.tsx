@@ -12,6 +12,9 @@ import { showToast } from '../components/Toast';
 import { Text } from '../components/NexusText';
 import { Screen } from '../components/Screen';
 import { ProfileShortcut } from '../components/ProfileShortcut';
+import { QuickAccess } from '../components/QuickAccess';
+import { RoundButton } from '../components/ui';
+import { homeHints } from '../storage/homeHints';
 import { WideCard } from '../components/Showcase';
 import { RevealProvider, RevealRow, useFocusReveal } from '../hooks/useFocusReveal';
 import { useViewingConnection } from '../hooks/useViewingConnection';
@@ -27,7 +30,7 @@ import { airingLabel } from '../services/airingTime';
 import { subscribeCatalogInvalidation } from '../services/catalogInvalidation';
 import { localizedCountryName } from '../services/channelPresentation';
 import { contentThemeLabel, type ContentThemeId } from '../services/contentTaxonomy';
-import { airedShare, featuredLiveTile, guideByStream, homeLiveRows, homeRowsShown, liveTileNamed, plausibleYear, type LiveTile } from '../services/homeFeed';
+import { airedShare, featuredLiveTile, guideByStream, homeLiveRows, HOME_ROW_LIMIT, homeRowsShown, liveTileNamed, plausibleYear, type LiveTile } from '../services/homeFeed';
 import { bestLiveVariant, type LiveStation } from '../services/liveCatalog';
 import { perfMark, startupMark } from '../services/perfMarkers';
 import { sagaTitle } from '../services/sagas';
@@ -184,6 +187,7 @@ export function HomeScreen() {
     const first = setTimeout(() => { refresh(); timer = setInterval(refresh, 60_000); }, last && fresh ? 60_000 - (Date.now() - last.at) : 60_000);
     return () => { active = false; clearTimeout(first); if (timer) clearInterval(timer); };
   }, [stations, countries]));
+  const [personalizeClosed, setPersonalizeClosed] = useState(homeHints.personalizeClosed);
   const hasPersonalization = preferences.getPreferredCountries().length + preferences.getPreferredLanguages().length + preferences.getPreferredThemes().length > 0;
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -279,13 +283,13 @@ export function HomeScreen() {
   });
   const matchFeature = (match: SportMatch): HomeFeature => ({
     key: `match:${match.key}`, live: match.live, logoUrl: match.station.logoUrl,
-    eyebrow: [tx('MATCH', 'MATCH'), match.detail].filter(Boolean).join(' · '), title: match.title,
+    eyebrow: [tx('Match', 'Match'), match.detail].filter(Boolean).join(' · '), title: match.title,
     meta: [match.live ? tx('En direct', 'Live') : airingLabel(match.startsAt, match.endsAt, clock, language), match.station.name].filter((part, at) => at === 0 || part !== match.detail),
     progress: match.live && match.endsAt ? airedShare({ startsAt: new Date(match.startsAt).toISOString(), endsAt: new Date(match.endsAt).toISOString() }, clock) : undefined,
     primary: { label: tx('Regarder', 'Watch'), icon: 'play', onPress: () => playStation(match.station) },
   });
   const resumeFeature = (item: ContinueWatchingItem): HomeFeature => ({
-    key: `resume:${item.mediaKind}:${item.mediaId}`, eyebrow: item.newEpisode ? tx('NOUVEL ÉPISODE', 'NEW EPISODE') : item.upNext ? tx('ÉPISODE SUIVANT', 'NEXT EPISODE') : tx('REPRENDRE', 'RESUME'),
+    key: `resume:${item.mediaKind}:${item.mediaId}`, eyebrow: item.newEpisode ? tx('Nouvel épisode', 'New episode') : item.upNext ? tx('Épisode suivant', 'Next episode') : tx('Reprendre', 'Resume'),
     title: item.title, meta: item.subtitle ? [item.subtitle] : [], imageUrl: item.imageUrl,
     progress: !item.upNext && item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined,
     primary: { label: item.upNext ? tx('Regarder', 'Watch') : tx('Reprendre', 'Resume'), icon: 'play', onPress: () => resume(item) },
@@ -315,7 +319,8 @@ export function HomeScreen() {
   const rowSizes: Record<HomeRow, number> = { onNow: rows.onNow.length, channels: stations.length === 0 ? fallbackChannels.length : 0, resume: continueWatching.length,
     matches: matches.length, sport: rows.sport.length, mine: rows.mine.length, fromHome: rows.fromHome.length, moviesForYou: showSuggestions ? suggestedMovies.length : 0,
     seriesForYou: showSuggestions ? suggestedSeries.length : 0, because: because?.items.length ?? 0, sagas: sagas.length, moviesFeatured: featuredMovies.length, seriesFeatured: featuredSeries.length };
-  const shownRows = homeRowsShown((Object.keys(rowSizes) as HomeRow[]).filter((key) => rowSizes[key] > 0), HOME_ROW_PRIORITY);
+  // A phone keeps six rows in a stable order: beyond, the page only scrolls past what the tabs already open.
+  const shownRows = homeRowsShown((Object.keys(rowSizes) as HomeRow[]).filter((key) => rowSizes[key] > 0), HOME_ROW_PRIORITY, compact ? 6 : HOME_ROW_LIMIT);
   const show = (key: HomeRow) => shownRows.has(key);
   const countryNames = choices.countries.slice(0, 2).map((code) => localizedCountryName(code, language));
   const cardWidth = compact ? 160 : Platform.isTV ? layout.tvCard.medium + 24 : 240;
@@ -368,25 +373,26 @@ export function HomeScreen() {
         {endingNotice && <Text accessibilityRole="alert" style={[styles.reminder, ending?.status.state !== 'active' && styles.reminderOver]}>{endingNotice}</Text>}
         {error && <Text accessibilityRole="alert" style={styles.notice}>{tx('Actualisation impossible. Vos données locales restent conservées.', 'Unable to refresh. Your local data is preserved.')}</Text>}
         {hero && !pinned && <HomeHero autoFocus bleed={compact ? 0 : gutter} feature={hero} />}
+        {compact && <QuickAccess />}
         {show('onNow') && liveRow(rows.onNow, tx('En direct maintenant', 'On now'), rows.onNow.some((item) => item.routine) ? tx('Vos habitudes à cette heure d’abord', 'What you usually watch at this time first') : rows.onNow.some((item) => item.station.isFavorite) ? tx('Vos favoris d’abord', 'Your favorites first') : null)}
         {show('channels') && <ContentRail data={fallbackChannels} keyExtractor={(item) => item.id} renderItem={({ item, index }) => <ChannelTile autoFocus={Platform.isTV && index === 0} channel={item} onPress={() => play(item)} />} title={tx('Vos chaînes', 'Your channels')} />}
         {show('resume') && <ContentRail data={continueWatching} keyExtractor={(item) => `${item.mediaKind}:${item.mediaId}`} renderItem={({ item }) => <WideCard badge={item.newEpisode ? tx('Nouvel épisode', 'New episode') : item.upNext ? tx('Épisode suivant', 'Next episode') : null} imageUrl={item.imageUrl} onFocus={feature(resumeFeature(item))} onPress={() => resume(item)} progress={item.durationSeconds > 0 ? item.positionSeconds / item.durationSeconds : undefined} subtitle={item.upNext ? item.subtitle : `${item.subtitle ? `${item.subtitle} · ` : ''}${tx(`Reprendre à ${Math.floor(item.positionSeconds / 60)} min`, `Resume at ${Math.floor(item.positionSeconds / 60)} min`)}`} title={item.title} />} title={tx('Reprendre', 'Continue watching')} />}
         {/* Comes in whole like a row: else its button lands on the bottom edge, its text cut. */}
-        {!hasPersonalization && <RevealRow><Panel style={styles.welcomePanel}><View style={styles.welcomeCopy}><Text style={styles.welcomeTitle}>{tx('Créez votre univers en moins d’une minute', 'Build your world in under a minute')}</Text><Text style={styles.notice}>{tx('Choisissez vos sports, genres, langues et pays : l’accueil met en avant leurs chaînes et leurs programmes.', 'Choose your sports, genres, languages and countries: home puts their channels and programmes first.')}</Text></View><ActionButton icon="sparkles-outline" label={tx('Personnaliser', 'Personalize')} onPress={() => router.push('/(tabs)/content-preferences' as Href)} /></Panel></RevealRow>}
+        {!hasPersonalization && !personalizeClosed && <RevealRow><Panel style={styles.welcomePanel}><View style={styles.welcomeCopy}><Text style={styles.welcomeTitle}>{tx('Créez votre univers en moins d’une minute', 'Build your world in under a minute')}</Text><Text style={styles.notice}>{tx('Choisissez vos sports, genres, langues et pays : l’accueil met en avant leurs chaînes et leurs programmes.', 'Choose your sports, genres, languages and countries: home puts their channels and programmes first.')}</Text></View><ActionButton icon="sparkles-outline" label={tx('Personnaliser', 'Personalize')} onPress={() => router.push('/(tabs)/content-preferences' as Href)} /><RoundButton icon="close" label={tx('Masquer cette carte', 'Hide this card')} onPress={() => { homeHints.closePersonalize(); setPersonalizeClosed(true); }} testID="home-personalize-close" /></Panel></RevealRow>}
         {show('matches') && <ContentRail data={matches} keyExtractor={(item) => item.key} subtitle={matches.some((item) => item.live) ? tx('En direct d’abord, puis les prochaines heures', 'Live first, then the next hours') : tx('Dans les prochaines heures', 'In the next hours')}
           renderItem={({ item }) => <MatchCard match={item} now={clock} onFocus={feature(matchFeature(item))} onPress={() => playStation(item.station)} width={cardWidth} />} title={tx('Matchs en direct et ce soir', 'Live and upcoming matches')} />}
         {show('sport') && liveRow(rows.sport, tx('Sport en direct', 'Live sport'))}
         {show('mine') && liveRow(rows.mine, tx('Mes chaînes', 'My channels'))}
         {show('fromHome') && liveRow(rows.fromHome, countryNames.length ? tx(`Chaînes : ${countryNames.join(', ')}`, `Channels: ${countryNames.join(', ')}`) : tx('Chaînes de vos pays', 'Channels from your countries'))}
-        {show('moviesForYou') && posterRow('movie', suggestedMovies, tx('Films pour vous', 'Movies for you'), tx('FILM · POUR VOUS', 'MOVIE · FOR YOU'))}
-        {show('seriesForYou') && posterRow('series', suggestedSeries, tx('Séries pour vous', 'Series for you'), tx('SÉRIE · POUR VOUS', 'SERIES · FOR YOU'))}
-        {because && show('because') && posterRow(because.kind, because.items, tx(`Parce que vous avez regardé « ${because.title} »`, `Because you watched “${because.title}”`), tx('DANS LA MÊME VEINE', 'MORE LIKE THIS'))}
+        {show('moviesForYou') && posterRow('movie', suggestedMovies, tx('Films pour vous', 'Movies for you'), tx('Film', 'Movie'))}
+        {show('seriesForYou') && posterRow('series', suggestedSeries, tx('Séries pour vous', 'Series for you'), tx('Série', 'Series'))}
+        {because && show('because') && posterRow(because.kind, because.items, tx(`Parce que vous avez regardé « ${because.title} »`, `Because you watched “${because.title}”`), tx('Dans la même veine', 'More like this'))}
         {/* The card and the featured area say the saga; the featured area also says the film it opens. */}
         {show('sagas') && <ContentRail data={sagas} keyExtractor={(item) => item.movie.id} subtitle={tx('Chaque saga reprend au premier film non vu', 'Each saga starts at the first film not seen yet')}
           renderItem={({ item }) => <MediaPoster badge={tx('Saga', 'Saga')} caption={captions} imageUrl={item.movie.posterUrl} meta={tx(`${item.films} films`, `${item.films} movies`)}
             onFocus={feature(sagaFeature(item))} onPress={() => openMedia('movie', item.movie.id)} title={item.name} width={posterWidth} />} title={tx('Sagas', 'Sagas')} />}
-        {show('moviesFeatured') && posterRow('movie', featuredMovies, tx('Films à l’affiche', 'Movies now showing'), tx('FILM · À L’AFFICHE', 'MOVIE · NOW SHOWING'))}
-        {show('seriesFeatured') && posterRow('series', featuredSeries, tx('Séries à découvrir', 'Series to discover'), tx('SÉRIE · À DÉCOUVRIR', 'SERIES · TO DISCOVER'))}
+        {show('moviesFeatured') && posterRow('movie', featuredMovies, tx('Films à l’affiche', 'Movies now showing'), `${tx('Film', 'Movie')} · ${tx('À l’affiche', 'Now showing')}`)}
+        {show('seriesFeatured') && posterRow('series', featuredSeries, tx('Séries à découvrir', 'Series to discover'), tx('Série', 'Series'))}
       </>}
   </ScrollView></RevealProvider></Screen>;
 }
@@ -401,7 +407,7 @@ const styles = StyleSheet.create({
   notice: { color: colors.textMuted, fontSize: textScale.body, lineHeight: 23, marginTop: spacing.sm },
   reminder: { color: colors.warning, fontSize: textScale.body, fontWeight: '600', lineHeight: 26 },
   reminderOver: { color: colors.danger },
-  welcomePanel: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.accentDeep, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, justifyContent: 'space-between' },
+  welcomePanel: { alignItems: 'center', backgroundColor: colors.surface, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, justifyContent: 'space-between' },
   welcomeCopy: { flex: 1, minWidth: 220 },
   welcomeTitle: { color: colors.text, fontSize: textScale.sectionTitle, fontWeight: '700' },
 });
